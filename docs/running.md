@@ -3,8 +3,8 @@
 ## Running TOGSim
 
 ```text
-build/bin/Simulator --config <yml> --tog_so <so> --cycle_table <tsv> [--unit_table <tsv>] [--attribute_path <dir>] [--result <json>] [--log_level <level>]
-build/bin/Simulator --config <yml> --models_list <file> [--result <json>] [--log_level <level>]
+build/bin/Simulator --config <yml> --tog_so <so> --cycle_table <tsv> [--unit_table <tsv>] [--attribute_path <dir>] [--result <json>] [--log_level <level>] [--dram_threads <n>]
+build/bin/Simulator --config <yml> --models_list <file> [--result <json>] [--log_level <level>] [--dram_threads <n>]
 ```
 
 | Flag | Meaning |
@@ -17,6 +17,7 @@ build/bin/Simulator --config <yml> --models_list <file> [--result <json>] [--log
 | `--models_list <file>` | Simulate a command stream (a file or a FIFO) instead of one TOG. |
 | `--result <json>` | Write the run's results to `<json>` when it ends: the values of the end-of-run lines, as data a program reads instead of the lines ([the file](output-lines.md#the-result-file)). A path that cannot be written is refused, exit 1. |
 | `--log_level <level>` | `info` (the default), `debug` or `trace`. Any other value is treated as `info`. |
+| `--dram_threads <n>` | Simulate the Ramulator2 DRAM channels on `<n>` threads ([below](#threads)). 1 by default, or what `TOGSIM_DRAM_THREADS` states; anything but a count of 1 or more is refused, exit 1. |
 | `--help`, `-h` | Print the options. |
 
 If both `--tog_so` and `--models_list` are given, the TOG is simulated and the stream ignored.
@@ -179,3 +180,21 @@ Behaviour of the simulator that a user runs into. Each was reproduced with this 
   says `Failed to open trace file`. The file is the command stream.
 - **The log calls a work-item a tile** (`TILE_SCHEDULED`, `tile=N`), and the type of a body is
   `togsim_tile_fn`.
+
+## Threads
+
+A run takes most of its time in the DRAM model, and no DRAM channel reads or writes another's state within
+a cycle. `--dram_threads <n>` splits the channels of every DRAM cycle over `<n>` threads. The cycles, the
+statistics and every other line are those of a run on one thread; the run adds one line,
+`[Config/DRAM] 32 channels simulated on 4 threads`.
+
+- The default is 1, so that a caller that runs one Simulator per processor keeps doing so. The environment
+  variable `TOGSIM_DRAM_THREADS` states the count for a caller that does not build the command line;
+  `--dram_threads` wins over it.
+- The threads wait for each cycle by spinning, so each occupies a processor for the whole run: state no more
+  than the processors the run may use. A container limited with `--cpus` still shows every processor of its
+  host.
+- More threads than channels are not started. With `dram_type: simple` the option does nothing.
+- A `--log_level trace` run stays on one thread, since its lines are in channel order.
+- The gain ends where the rest of the cycle, which stays on one thread, takes over: on tpuv6e's 32 channels,
+  4 threads ran five kernels 2.3 to 2.9 times as fast as 1, and 8 threads no faster than 4.

@@ -12,6 +12,7 @@
 #include "Cache.h"
 #include "DelayQueue.h"
 #include "L2Cache.h"
+#include "ChannelThreads.h"
 
 class Dram {
  public:
@@ -73,7 +74,10 @@ class DramRamulator2 : public Dram {
   void print_cache_stats() override;
 
  private:
+  void cycle_channel(uint32_t ch);
   std::vector<std::unique_ptr<Ramulator2>> _mem;
+  // Set when --dram_threads is more than 1: thread t simulates the channels [_n_ch * t / n, _n_ch * (t + 1) / n).
+  std::unique_ptr<ChannelThreads> _threads;
   std::vector<uint64_t> _wr_inflight;
   int _tx_ch_log2;
   int _tx_log2;

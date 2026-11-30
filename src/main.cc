@@ -1,6 +1,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <chrono>
+#include <climits>
 #include <filesystem>
 #include <optional>
 #include <sstream>
@@ -290,12 +291,33 @@ void process_trace_file(Simulator* simulator, std::string trace_file_path, const
   simulator->cycle();
 }
 
-Simulator* create_simulator(const std::string& config_path) {
+// --dram_threads, else TOGSIM_DRAM_THREADS (for a caller that does not build the command line), else 1. Anything
+// but a count of 1 or more is refused.
+uint32_t stated_dram_threads(CommandLineParser& cmd_parser) {
+  int threads = 1;
+  std::string from = "--dram_threads";
+  if (cmd_parser.is_set("dram_threads")) {
+    cmd_parser.set_if_defined("dram_threads", &threads);
+  } else if (const char* env = std::getenv("TOGSIM_DRAM_THREADS")) {
+    from = "TOGSIM_DRAM_THREADS";
+    char* end = nullptr;
+    const long value = std::strtol(env, &end, 10);
+    threads = (*env && !*end && value >= 1 && value <= INT_MAX) ? static_cast<int>(value) : 0;
+  }
+  if (threads < 1) {
+    spdlog::error("[TOGSim] {} needs a count of threads, 1 or more", from);
+    exit(EXIT_FAILURE);
+  }
+  return static_cast<uint32_t>(threads);
+}
+
+Simulator* create_simulator(const std::string& config_path, uint32_t dram_threads) {
   YAML::Node config_yaml;
   if (!loadConfig(config_path, config_yaml)) {
     return nullptr;
   }
   SimulationConfig config = initialize_config(config_yaml, config_path);
+  config.dram_threads = dram_threads;
   return new Simulator(config, std::move(config_yaml));
 }
 
@@ -321,6 +343,9 @@ int main(int argc, char** argv) {
   cmd_parser.add_command_line_option<std::string>(
       "result", "Path for the run's results as JSON (the values the end-of-run lines print), "
                 "written when the run ends");
+  cmd_parser.add_command_line_option<int>(
+      "dram_threads", "Threads the Ramulator2 DRAM channels are simulated on: TOGSIM_DRAM_THREADS when not "
+                      "given, else 1. The cycles do not depend on it");
   cmd_parser.add_command_line_option<std::string>(
       "attribute_path", "Directory of the functional run's runtime attribute records (programs.bin, "
                         "attr_<key>_<id>.bin) for --tog_so; required when the TOG declares attributes");
@@ -368,7 +393,7 @@ int main(int argc, char** argv) {
   /* Create simulator */
   cmd_parser.set_if_defined("config", &config_path);
 
-  auto simulator = create_simulator(config_path);
+  auto simulator = create_simulator(config_path, stated_dram_threads(cmd_parser));
   if (!simulator) {
     spdlog::error("[TOGSim] Failed to load config file: {}", config_path);
     exit(1);

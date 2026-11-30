@@ -138,8 +138,8 @@ matter; `examples/<name>/expected.txt` is that output.
 ## Running
 
 ```text
-build/bin/Simulator --config <yml> --tog_so <so> --cycle_table <tsv> [--unit_table <tsv>] [--result <json>] [--log_level <level>]
-build/bin/Simulator --config <yml> --models_list <file> [--result <json>] [--log_level <level>]
+build/bin/Simulator --config <yml> --tog_so <so> --cycle_table <tsv> [--unit_table <tsv>] [--result <json>] [--log_level <level>] [--dram_threads <n>]
+build/bin/Simulator --config <yml> --models_list <file> [--result <json>] [--log_level <level>] [--dram_threads <n>]
 ```
 
 The first form simulates one TOG; the second a command stream that launches several. The
