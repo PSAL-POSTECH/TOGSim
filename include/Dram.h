@@ -76,7 +76,7 @@ class DramRamulator2 : public Dram {
  private:
   void cycle_channel(uint32_t ch);
   std::vector<std::unique_ptr<Ramulator2>> _mem;
-  // Set when --dram_threads is more than 1: thread t simulates the channels [_n_ch * t / n, _n_ch * (t + 1) / n).
+  // Set when the run takes more than one thread: thread t simulates the channels [_n_ch * t / n, _n_ch * (t + 1) / n).
   std::unique_ptr<ChannelThreads> _threads;
   std::vector<uint64_t> _wr_inflight;
   int _tx_ch_log2;

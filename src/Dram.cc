@@ -290,15 +290,16 @@ DramRamulator2::DramRamulator2(SimulationConfig config, cycle_type* core_cycle) 
   _tx_log2 = log2(_req_size);
   _tx_ch_log2 = log2(_n_ch_per_partition) + _tx_log2;
   _wr_inflight.assign(_n_ch, 0);
-  const uint32_t threads = std::min<uint32_t>(_config.dram_threads, _n_ch);
+  // A traced run stays on one thread: its lines are in channel order.
+  const uint32_t threads = core_trace_log::trace_enabled() ? 1 : std::min<uint32_t>(_config.dram_threads, _n_ch);
   if (threads > 1) {
     _threads = std::make_unique<ChannelThreads>(threads, [this, threads](uint32_t part) {
       const uint32_t end = static_cast<uint64_t>(_n_ch) * (part + 1) / threads;
       for (uint32_t ch = static_cast<uint64_t>(_n_ch) * part / threads; ch < end; ch++)
         cycle_channel(ch);
     });
-    spdlog::info("[Config/DRAM] {} channels simulated on {} threads", _n_ch, threads);
   }
+  spdlog::info("[Config/DRAM] {} channels simulated on {} thread(s)", _n_ch, threads);
 }
 
 bool DramRamulator2::running() {
@@ -335,10 +336,10 @@ void DramRamulator2::cycle_channel(uint32_t ch) {
   }
 }
 
-// The channels of a cycle run in channel order on one thread, or split over --dram_threads threads; the result is
-// the same, since no channel touches another. A traced run stays on one thread: its lines are in channel order.
+// The channels of a cycle run in channel order on one thread, or split over the run's threads; the result is the
+// same, since no channel touches another.
 void DramRamulator2::cycle() {
-  if (_threads && !core_trace_log::trace_enabled()) {
+  if (_threads) {
     _threads->run();
   } else {
     for (uint32_t ch = 0; ch < _n_ch; ch++)

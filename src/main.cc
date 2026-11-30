@@ -1,10 +1,15 @@
 #include <cstdlib>
 #include <fstream>
+#include <algorithm>
 #include <chrono>
 #include <climits>
 #include <filesystem>
 #include <optional>
 #include <sstream>
+#include <thread>
+#ifdef __linux__
+#include <sched.h>
+#endif
 
 #include "Simulator.h"
 #include "helper/CommandLineParser.h"
@@ -291,10 +296,21 @@ void process_trace_file(Simulator* simulator, std::string trace_file_path, const
   simulator->cycle();
 }
 
-// --dram_threads, else TOGSIM_DRAM_THREADS (for a caller that does not build the command line), else 1. Anything
-// but a count of 1 or more is refused.
+static constexpr unsigned kDefaultDramThreads = 4;
+
+// The processors this process may run on (its affinity mask, where there is one), 0 when that cannot be told.
+unsigned processors() {
+#ifdef __linux__
+  cpu_set_t set;
+  if (sched_getaffinity(0, sizeof(set), &set) == 0) return static_cast<unsigned>(CPU_COUNT(&set));
+#endif
+  return std::thread::hardware_concurrency();
+}
+
+// --dram_threads, else TOGSIM_DRAM_THREADS (for a caller that does not build the command line), else 4 or the
+// processors this process may run on when those are fewer. Anything but a count of 1 or more is refused.
 uint32_t stated_dram_threads(CommandLineParser& cmd_parser) {
-  int threads = 1;
+  int threads = static_cast<int>(std::clamp(processors(), 1u, kDefaultDramThreads));
   std::string from = "--dram_threads";
   if (cmd_parser.is_set("dram_threads")) {
     cmd_parser.set_if_defined("dram_threads", &threads);
@@ -345,7 +361,7 @@ int main(int argc, char** argv) {
                 "written when the run ends");
   cmd_parser.add_command_line_option<int>(
       "dram_threads", "Threads the Ramulator2 DRAM channels are simulated on: TOGSIM_DRAM_THREADS when not "
-                      "given, else 1. The cycles do not depend on it");
+                      "given, else 4 (the processors, when fewer). The cycles do not depend on it");
   cmd_parser.add_command_line_option<std::string>(
       "attribute_path", "Directory of the functional run's runtime attribute records (programs.bin, "
                         "attr_<key>_<id>.bin) for --tog_so; required when the TOG declares attributes");
