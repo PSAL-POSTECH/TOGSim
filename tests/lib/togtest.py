@@ -310,10 +310,11 @@ class Ctx:
         """<work dir>/<name>.tsv holding `rows`, tab-separated."""
         return write_table(self.work_dir / f"{name}.tsv", rows)
 
-    def execute(self, binary, args, timeout=TIMEOUT_S):
+    def execute(self, binary, args, timeout=TIMEOUT_S, env=None):
         """Run build/bin/<binary> with `args` in the work directory: stdout and stderr to sim.log (sim2.log, ... for a
-        case's later runs), the exit status as a shell reports it (134 for an abort) to sim.exit. A typed TOG fails
-        a case outside tests/typed/, and a Simulator run without the typed warning fails a case inside it."""
+        case's later runs), the exit status as a shell reports it (134 for an abort) to sim.exit; `env` adds to the
+        environment. A typed TOG fails a case outside tests/typed/, and a Simulator run without the typed warning
+        fails a case inside it."""
         exe = self.build_dir / "bin" / binary
         if not exe.is_file():
             raise Failure(f"{exe} is absent: build the default target (make), not Simulator alone")
@@ -323,8 +324,8 @@ class Ctx:
         start = time.monotonic()
         with open(log_path, "wb") as log:
             try:
-                rc = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, cwd=self.work_dir,
-                                    timeout=timeout).returncode
+                rc = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, cwd=self.work_dir, timeout=timeout,
+                                    env=None if env is None else {**os.environ, **env}).returncode
                 rc = 128 - rc if rc < 0 else rc
             except subprocess.TimeoutExpired:
                 rc = None

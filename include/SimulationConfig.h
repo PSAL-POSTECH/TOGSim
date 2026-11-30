@@ -62,6 +62,9 @@ struct SimulationConfig {
   uint32_t dram_latency;
   float dram_bandwidth_gbps_per_channel = 0.f;
   uint32_t dram_print_interval;
+  // The threads the DRAM channels are simulated on, as main.cc settles it (--dram_threads). Of the run, not of the
+  // machine: no config key.
+  uint32_t dram_threads = 1;
   std::string dram_config_path;
 
   /* L2 Cache config */

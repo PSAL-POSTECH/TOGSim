@@ -35,6 +35,7 @@ systolic_array_unit: TPUV6E_MXU
 [info] [Config/DRAM] Ramulator2 configuration :
 [info] [Config/DRAM] Total bandwidth N.N GB/s, N MHz, N channels, N bytes per request
 [info] [Config/L2Cache] Total Size: N KB, Partition Size: N KB, Set: N, Assoc: N, Line Size: NB Sector Size: NB
+[info] [Config/DRAM] N channels simulated on N thread(s)
 [info] [Config/Interconnect] interconnect_freq_mhz: N
 [info] [Config/Interconnect] Simple interconnect selected
 [info] [TOGSim] <path>: no tog_tensor_addrs.txt, N tensors laid out from address N
