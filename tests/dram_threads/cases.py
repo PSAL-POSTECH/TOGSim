@@ -1,4 +1,4 @@
-"""--dram_threads N (else TOGSIM_DRAM_THREADS, else 4 or the processors when fewer) simulates the Ramulator2 DRAM
+"""--dram_threads N (else TOGSIM_DRAM_THREADS, else 2, or 1 on one processor) simulates the Ramulator2 DRAM
 channels on N threads: the run logs what one thread logs, line for line, at any count; a count that is not 1 or
 more is refused."""
 import os
@@ -58,7 +58,7 @@ def same_log(kernel, level):
         one = replay(t, kernel, "--dram_threads", 1, log_level=level).expect_ok()
         if threads(one) != (32, 1):
             one.fail(f"expected --dram_threads 1 to say 32 channels on 1 thread, got {threads(one)}")
-        for n in (2, 3):
+        for n in (2, 3, 4):
             run = replay(t, kernel, "--dram_threads", n, log_level=level)
             expect_same(run, one)
             said = (32, 1 if level == "trace" else n)
@@ -68,11 +68,11 @@ def same_log(kernel, level):
 
 
 def default(t):
-    """Without the flag and the variable: 4 threads, or the processors of this process when fewer."""
+    """Without the flag and the variable: 2 threads, or 1 when this process has one processor."""
     one = replay(t, "gemm", "--dram_threads", 1).expect_ok()
     run = replay(t, "gemm")
     expect_same(run, one)
-    n = min(4, len(os.sched_getaffinity(0)))
+    n = min(2, len(os.sched_getaffinity(0)))
     if threads(run) != (32, n):
         run.fail(f"expected the default to be {n} threads, got {threads(run)}")
 
@@ -87,13 +87,13 @@ def no_more_threads_than_channels(t):
 
 def environment(t):
     one = replay(t, "gemm", "--dram_threads", 1).expect_ok()
-    run = replay(t, "gemm", env={"TOGSIM_DRAM_THREADS": "2"})
+    run = replay(t, "gemm", env={"TOGSIM_DRAM_THREADS": "3"})
     expect_same(run, one)
-    if threads(run) != (32, 2):
-        run.fail(f"expected TOGSIM_DRAM_THREADS=2 to run on 2 threads, got {threads(run)}")
-    run = replay(t, "gemm", "--dram_threads", 1, env={"TOGSIM_DRAM_THREADS": "2"}).expect_ok()
+    if threads(run) != (32, 3):
+        run.fail(f"expected TOGSIM_DRAM_THREADS=3 to run on 3 threads, got {threads(run)}")
+    run = replay(t, "gemm", "--dram_threads", 1, env={"TOGSIM_DRAM_THREADS": "3"}).expect_ok()
     if threads(run) != (32, 1):
-        run.fail(f"expected --dram_threads 1 to win over TOGSIM_DRAM_THREADS=2, got {threads(run)}")
+        run.fail(f"expected --dram_threads 1 to win over TOGSIM_DRAM_THREADS=3, got {threads(run)}")
 
 
 def refused(more, env, name):
@@ -106,7 +106,7 @@ CASES = [
     Case("gemm_logs_the_same", same_log("gemm", "info")),
     Case("attention_logs_the_same", same_log("attention", "info")),
     Case("a_traced_run_logs_the_same", same_log("gemm", "trace")),
-    Case("the_default_is_4_or_the_processors", default),
+    Case("the_default_is_2_or_the_one_processor", default),
     Case("no_more_threads_than_channels", no_more_threads_than_channels),
     Case("the_environment_states_it_and_the_flag_wins", environment),
     Case("zero_threads_is_refused", refused(("--dram_threads", 0), None, "--dram_threads")),

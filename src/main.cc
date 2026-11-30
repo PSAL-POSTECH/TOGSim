@@ -296,7 +296,7 @@ void process_trace_file(Simulator* simulator, std::string trace_file_path, const
   simulator->cycle();
 }
 
-static constexpr unsigned kDefaultDramThreads = 4;
+static constexpr unsigned kDefaultDramThreads = 2;
 
 // The processors this process may run on (its affinity mask, where there is one), 0 when that cannot be told.
 unsigned processors() {
@@ -307,8 +307,8 @@ unsigned processors() {
   return std::thread::hardware_concurrency();
 }
 
-// --dram_threads, else TOGSIM_DRAM_THREADS (for a caller that does not build the command line), else 4 or the
-// processors this process may run on when those are fewer. Anything but a count of 1 or more is refused.
+// --dram_threads, else TOGSIM_DRAM_THREADS (for a caller that does not build the command line), else 2 or the
+// one processor this process may run on. Anything but a count of 1 or more is refused.
 uint32_t stated_dram_threads(CommandLineParser& cmd_parser) {
   int threads = static_cast<int>(std::clamp(processors(), 1u, kDefaultDramThreads));
   std::string from = "--dram_threads";
@@ -361,7 +361,7 @@ int main(int argc, char** argv) {
                 "written when the run ends");
   cmd_parser.add_command_line_option<int>(
       "dram_threads", "Threads the Ramulator2 DRAM channels are simulated on: TOGSIM_DRAM_THREADS when not "
-                      "given, else 4 (the processors, when fewer). The cycles do not depend on it");
+                      "given, else 2 (1 on one processor). The cycles do not depend on it");
   cmd_parser.add_command_line_option<std::string>(
       "attribute_path", "Directory of the functional run's runtime attribute records (programs.bin, "
                         "attr_<key>_<id>.bin) for --tog_so; required when the TOG declares attributes");
