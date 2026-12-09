@@ -87,7 +87,7 @@ TOGSim accepts these keys without a warning and does not read them.
 | `isa` | no | | The ISA the compiler targets, with the accelerator `pytorchsim_<model>`. Read by the compiler and the [frontend](frontend.md) (`zvl<N>b` for the vector length), not by TOGSim. |
 | `num_systolic_array_per_core` | no | | The systolic arrays of a core. Read by the compiler and the power model, not by TOGSim: a compute takes its cycle table's cycles. |
 | `systolic_array_unit` | no | | The name of the array's unit (`TPUV3_MXU`). Read by the compiler, the power model and the [frontend](frontend.md) (its unit table's array unit is `<name>.rows`; none without the key), not by TOGSim. |
-| `vcix` | no | | The vcix model's own keys, passed to it as they are. Read by the compiler, not by TOGSim. |
+| `cp` | no | | The coprocessor model's own keys, passed to it as they are. Read by the compiler, not by TOGSim. |
 | `address_map` | no | | Where the spad and DRAM sit in the address space. Read by the compiler, not by TOGSim. |
 | `compiler` | no | | The compiler's own settings (tpuv6e: `spad_scoped_kb_per_lane`, the scratchpad kept for the kernels beside a resident operand). Read by the compiler, not by TOGSim. |
 
@@ -110,13 +110,13 @@ that needs more sets `num_cores` (and `partition`) over one of them. All 7 use
 | `tpuv3_8x8` | 1 | 940 | 8 | 256 | 16 | `HBM2_TPUv3.yaml` | none | simple, 10 cycles |
 
 - `tpuv6e` is the machine the tests and the examples use: one TPU v6e
-  TensorCore as libtpu drives it, two 256x256 arrays (timed together by its vcix model, `tpu_mxu_units: 2`),
+  TensorCore as libtpu drives it, two 256x256 arrays (timed together by its coprocessor model, `tpu_mxu_units: 2`),
   128 lanes of 1024 KB (VMEM 128 MB) and 256-bit vectors (8 sublanes x 32 bit); the examples' unit tables name
   its array unit `TPUV6E_MXU.rows`. It prints statistics every 200 cycles; the others every 10000.
-- Every shipped config states `isa`, `vcix`, `address_map` and `num_systolic_array_per_core`, and all but
+- Every shipped config states `isa`, `cp`, `address_map` and `num_systolic_array_per_core`, and all but
   tpuv6e `systolic_array_unit`: `TPUV3_MXU` on the `tpuv3` ones, `TPUV4_MXU` on the `tpuv4` ones. `tpuv3` states its model's (Coprocessor `libtpuv3.so`) keys,
   each tpuv6e's value, none measured on a v3 (its comments say which); the other `tpuv3` ones and `tpuv4` (no
-  `pytorchsim_tpuv4` model yet) have `vcix: {}`.
+  `pytorchsim_tpuv4` model yet) have `cp: {}`.
 - `tpuv3_half` is `tpuv3` with half the DRAM channels.
 - `examples/minimal.yml` is not one of the 7: it is a `dram_type: simple` machine that needs no
   other file.

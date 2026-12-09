@@ -127,7 +127,7 @@ def misspelled_key_warned_once(t):
 
 
 def keys_other_tools_read_are_quiet(t):
-    """tpuv6e as shipped carries isa (the compiler's, and the frontend's vector length), vcix, address_map and
+    """tpuv6e as shipped carries isa (the compiler's, and the frontend's vector length), cp, address_map and
     num_systolic_array_per_core: none of them is named."""
     replay(t, None).expect_no_warning(UNREAD_KEY)
 
