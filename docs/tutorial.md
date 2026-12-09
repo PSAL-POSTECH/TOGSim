@@ -339,7 +339,7 @@ array takes `vpu_num_lanes` rows (128 on tpuv6e) before a compute tile is split.
 split (`systolic_array_split: round_robin`), for a table measured on one array, TOGSim spreads 512
 rows over both arrays, 256 rows each, and the compute takes 600 - 512 + 256 = 344 cycles
 ([the formula](tog-abi.md#the-unit-table-and-the-array-split)). tpuv6e as shipped has the split
-off: its gem5 times both arrays (`vcix` `tpu_mxu_units: 2`), so a tile's cycles already hold them.
+off: its gem5 times both arrays (`cp` `tpu_mxu_units: 2`), so a tile's cycles already hold them.
 This table is one array's rows, so the script runs it on a copy of tpuv6e with the split on.
 
 ```bash

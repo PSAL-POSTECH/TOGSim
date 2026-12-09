@@ -1,5 +1,5 @@
-# tpuv3 with 32 lanes of 32 KB. The array unit TPUV3_MXU and the ISA's pytorchsim_tpuv3 name a vcix model and compiler support
-# that do not exist yet; vcix holds that model's keys once it states them.
+# tpuv3 with 32 lanes of 32 KB. The array unit TPUV3_MXU and the ISA's pytorchsim_tpuv3 name a coprocessor model and compiler support
+# that do not exist yet; cp holds that model's keys once it states them.
 num_cores: 1
 core_freq_mhz: 940
 core_stats_print_period_cycles: 10000
@@ -10,7 +10,7 @@ vpu_num_lanes: 32
 vpu_spad_size_kb_per_lane: 32
 
 isa: [m, a, f, d, c, v, zvfh, zvfbfmin, zvl256b, pytorchsim_tpuv3, spad-vector-memory]
-vcix: {}
+cp: {}
 address_map: {spad_vaddr: 0x40000000, dram_base: 0x80000000, dram_size: 17179869184}
 
 dram_type: ramulator2

@@ -6,7 +6,7 @@ what changing one does; this page is the full list.
 - A required key that is missing, or a value TOGSim does not implement, aborts the run with exit
   status 134 and a `what():  <reason>` line on stderr.
 - A key that is not in this list is named in a `[warning]` line and otherwise ignored, unless another tool
-  reads it: `isa`, `vcix`, `address_map` (the compiler; the frontend takes the vector length from the
+  reads it: `isa`, `cp`, `address_map` (the compiler; the frontend takes the vector length from the
   `zvl<N>b` entry of `isa`).
 - The config is echoed at the top of the log, so a run shows which values it used.
 
@@ -84,7 +84,7 @@ what changing one does; this page is the full list.
 | Key | Required | Default | Meaning |
 |---|---|---|---|
 | `isa` | no | | The ISA the compiler targets, ending in the accelerator `pytorchsim_<model>`. Read by the compiler, not by TOGSim. |
-| `vcix` | no | | The vcix model's own keys, passed to it as they are. Read by the compiler, not by TOGSim. |
+| `cp` | no | | The coprocessor model's own keys, passed to it as they are. Read by the compiler, not by TOGSim. |
 | `address_map` | no | | Where the spad and DRAM sit in the address space. Read by the compiler, not by TOGSim. |
 
 ## The shipped configs
@@ -109,10 +109,10 @@ that needs more sets `num_cores` (and `partition`) over one of them. All 7 use
   TensorCore as libtpu drives it, two 256x256 arrays, 128 lanes of 1024 KB (VMEM 128 MB) and 256-bit
   vectors (8 sublanes x 32 bit), and `systolic_array_split: round_robin` over the array unit
   `TPUV6E_MXU.rows` (`systolic_array_unit: TPUV6E_MXU`). It prints statistics every 200 cycles; the others every 10000.
-- Every shipped config states `isa`, `vcix` and `address_map` and names its array's component: `TPUV3_MXU` on the
+- Every shipped config states `isa`, `cp` and `address_map` and names its array's component: `TPUV3_MXU` on the
   `tpuv3` ones, `TPUV4_MXU` on the `tpuv4` ones. `tpuv3` states its model's (Coprocessor `libtpuv3.so`) keys,
   each tpuv6e's value, none measured on a v3 (its comments say which); the other `tpuv3` ones and `tpuv4` (no
-  `pytorchsim_tpuv4` model yet) have `vcix: {}`.
+  `pytorchsim_tpuv4` model yet) have `cp: {}`.
 - `tpuv3_half` is `tpuv3` with half the DRAM channels.
 - `examples/minimal.yml` is not one of the 7: it is a `dram_type: simple` machine that needs no
   other file and no unit table.
