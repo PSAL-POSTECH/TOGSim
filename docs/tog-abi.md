@@ -27,7 +27,8 @@ Two rules follow, and nothing checks them:
 - **A body must be pure.** It may read only its `Item`, its arguments and its runtime attributes,
   and must make the same calls every time. A counter, a static variable or I/O in a body happens twice.
 - **Call order is not execution order.** An instruction depends only on instructions that were
-  called *before* it in the same work-item and wrote a buffer it reads; a load depends on nothing.
+  called *before* it in the same work-item and wrote a buffer it reads; a load reads only the buffers in its
+  `after` (an index it reads, a buffer it must not overtake), and depends on nothing without them.
   Write the producer before the consumer: otherwise the consumer waits for nothing, as if its data
   were on the chip already. Two instructions that share no buffer are not ordered at all.
 

@@ -278,7 +278,8 @@ struct BuildState {
         // store reads the result buffer(s) -> link() JOINs all their writers.
         link(inst, t.read_bufs, t.write_bufs);
       } else {                                           // LOAD
-        tile->append_instuction(inst);
+        // a load follows the writers of its `after` buffers (togsim.hpp Load.after); link() appends it.
+        link(inst, t.read_bufs, {});
         if (t.is_async) {
           auto& sem = signaled[t.sem];
           sem.dmas.push_back(inst);
