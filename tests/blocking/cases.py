@@ -8,9 +8,9 @@ RAW, API = "blocking_tog.cpp", "blocking_api_tog.cpp"
 
 
 def replay(t, tog, *defines):
-    """`tog` on tpuv6e without the array split: tile 0 computes 500 cycles, tile 1 200, tile 2 none."""
+    """`tog` on tpuv6e: tile 0 computes 500 cycles, tile 1 200, tile 2 none."""
     tensors = (1024,) if tog == RAW else (4096,)
-    return t.simulate(t.tog(tog, defines, tensors=tensors), t.machine(systolic_array_split="none"),
+    return t.simulate(t.tog(tog, defines, tensors=tensors), t.machine(),
                       cycles=[500, 200, 0])
 
 

@@ -7,8 +7,7 @@ no API macros and no `extern "C"`; build it with
 C ABI have one version, 2.0.0 ([version numbers](compatibility.md#version-numbers)), defined once
 as `TOGSIM_VERSION_MAJOR`, `_MINOR`, `_PATCH` in `togsim_runtime.h`; togsim.hpp derives
 `togsim::API_MAJOR`, `API_MINOR`, `API_PATCH` (2, 0, 0), `togsim::API_VERSION` (`"2.0.0"`) and
-`togsim::VERSION` (the encoded `TOGSIM_VERSION`, `0x20000`) from it. What 2.0.0 changed from 1.x is
-in [compatibility.md](compatibility.md#changes-in-200).
+`togsim::VERSION` (the encoded `TOGSIM_VERSION`, `0x20000`) from it.
 
 ## A TOG
 
@@ -120,9 +119,8 @@ Generated code uses the same types and calls. EmitC has no base classes and no d
 initializers for run-time values, so a compiler registers a free entry function and builds
 run-time structs with parenthesized initialization, in field order.
 
-PyTorchSim's generator emits TOGs for ABI 1.x and must be updated to ABI 2.0.0 before its TOGs
-build against this header ([what changes](compatibility.md#changes-in-200)), so this page quotes
-none of its output. Its work-item and entry are free
+PyTorchSim's generator does not emit TOGs for this ABI yet, so this page quotes none of its
+output. Its work-item and entry are free
 functions, `static void tog_work_item(togsim::Item&, WorkItemArgs)` and
 `static void tog_entry(togsim::Kernel&)`, and its keys are program ids. Lines of the forms
 generated code takes, written for this page, not taken from a compiler's output:
@@ -176,13 +174,3 @@ A rule broken at compile time stops the build; these messages need a word:
 
 TOGSim refuses some runs itself: [what gets a run refused](tog-abi.md#what-gets-a-run-refused), and
 [a record that is missing or not the TOG's](tog-abi.md#what-togsim-checks).
-
-## From the integer ABIs to 1.0.0
-
-Before 1.0.0 the C ABI had an integer version of its own, 1 to 17. 1.0.0 is the first version
-that is both, and it adds `Attribute`, `Gather`, `scalar`, `element`, `extent`, `Tog::attributes`
-and the second list of `register_tog`, and removes `Desc.indirect`: an indirect DMA (a gather or
-scatter) takes its offsets from a runtime attribute through `Desc.gather`; TOGSim reads no index
-dump, and the `indirect_access` path is gone. A TOG that never named `.indirect` builds unchanged;
-any TOG must be rebuilt, as one built against an integer ABI is refused at load
-([the message](tog-abi.md#what-gets-a-run-refused)).

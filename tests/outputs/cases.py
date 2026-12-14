@@ -68,12 +68,12 @@ def tog_so_with_unit_table(t):
     expect_golden(t, run, "tog_so_with_unit_table")
 
 
-def tog_so_without_array_split(t):
-    """--tog_so with systolic_array_split: none and no unit table, at info: the per-array and per-unit lines."""
+def tog_so_without_unit_table(t):
+    """--tog_so on tpuv6e as shipped without a unit table, at info: the built-in Vector unit line."""
     run = t.simulate(t.tog("every_instruction_tog.cpp", tensors=[1 << 20] * 5),
-                     t.machine(systolic_array_split="none"), cycles=[600], log_level="info").expect_ok()
-    expect_golden(t, run, "tog_so_without_array_split")
+                     t.machine(), cycles=[600], log_level="info").expect_ok()
+    expect_golden(t, run, "tog_so_without_unit_table")
 
 
 CASES = [Case("tog_so_with_unit_table", tog_so_with_unit_table),
-         Case("tog_so_without_array_split", tog_so_without_array_split)]
+         Case("tog_so_without_unit_table", tog_so_without_unit_table)]

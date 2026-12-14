@@ -50,9 +50,8 @@ dram_stats_print_period_cycles: 0
 icnt_type: simple
 icnt_freq_mhz: 1000
 icnt_latency_cycles: 1
-systolic_array_split: none
 [info] [Config/Core] core_id: 0, partition_id: 0 (no partition section)
-[info] [Config/Core] Core 0: core_freq_mhz: 1000, systolic_arrays_per_core: 1
+[info] [Config/Core] Core 0: core_freq_mhz: 1000
 [info] [Config/DRAM] Total bandwidth 0.00 GB/s, 1000 MHz, 1 channels, 32 bytes per request
 [info] [Config/L2Cache] No L2 cache
 [info] [SimpleDRAM] DRAM latency: 10

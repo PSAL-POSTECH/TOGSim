@@ -1,6 +1,6 @@
 // Four work-items, each a 16 KB load, one compute and a 16 KB store; work-item i names tile id TILE_IDS[i]
 // ({0, 0, 1, 1} unless defined). The load names arg_id LOAD_ARG (0), the store STORE_ARG (1).
-// compute_type 0: the segment grouping.
+// compute_type 0, the only one accepted.
 #include "togsim_runtime.h"
 #define SPAD_PER_LANE (((ROWS * COLS * 4) + (ROWS * COLS * 4) + 127) / 128)
 

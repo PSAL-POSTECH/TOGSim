@@ -3,13 +3,15 @@
 TOGSim tells you how many cycles a kernel takes on a modeled accelerator. Its input is a
 tile-operation-graph (TOG): a small shared object whose function calls are the kernel's memory
 transfers, computes and waits. A compiler emits a TOG, or you write one by hand in C++. TOGSim
-loads it, simulates those calls on a machine you describe in a YAML file (cores with systolic arrays
-and a vector unit, DRAM, an interconnect), and reports the total cycles, how busy each unit was and
+loads it, simulates those calls on a machine you describe in a YAML file (cores, DRAM, an
+interconnect), and reports the total cycles, how busy each unit was and
 how much DRAM bandwidth the kernel used.
 
 A TOG moves no data and contains no timing. What one compute costs comes from a table you supply.
-A work-item's calls run in the order it makes them: a compute and a wait hold the work-item until
-they are done, and loads and stores go on in the background.
+A work-item's calls issue in the order it makes them, one instruction per core per cycle, the
+work-items of a core taking turns. A compute and a wait hold the work-item until they are done;
+loads and stores go on in the background, and a core's DMA engine starts them in the order they
+issued.
 
 ```
   a compiler, or you by hand
@@ -116,7 +118,7 @@ Three files go with it:
 | `tog_unit_table.tsv`, `--unit_table` | `0<TAB>TPUV6E_MXU.rows<TAB>rows<TAB>1<TAB>128`<br>`0<TAB>Vpu<TAB>cycles<TAB>1<TAB>100` | What each hardware unit did during one run of row 0. |
 
 [docs/tutorial.md](docs/tutorial.md) reads this TOG and its trace line by line, then builds up to
-loads waited together, many work-items, the array split and sessions.
+loads waited together, many work-items, two kinds of compute and sessions.
 
 ## Writing a TOG
 
@@ -133,11 +135,11 @@ matter; `examples/<name>/expected.txt` is that output.
 
 | Example | What it shows | Total cycles |
 |---|---|---|
-| `hello` | One load, one compute, one store. | 2437 |
+| `hello` | One load, its wait, one compute, one store. | 2437 |
 | `async_barrier` | Two loads and the one wait for both. | 2479 |
 | `tiles` | Eight work-items on one, two and four cores. | 8301, 4824, 3086 |
-| `gemm` | Two kinds of compute, the unit table and the array split. | 5675 |
-| `session` | Two kernels from a command stream, on one partition and on two. | 4916, 2483 |
+| `gemm` | Two kinds of compute and the unit table. | 6208 |
+| `session` | Two kernels from a command stream, on one partition and on two. | 5172, 2739 |
 | `mistakes` | What TOGSim refuses, what it warns about, and what it does not notice. | |
 
 ## Running
@@ -166,7 +168,7 @@ The machine is the YAML file given to `--config`. `configs/` ships 7 of them, an
 | [docs/running.md](docs/running.md) | The command line, the command stream, how to read the output, troubleshooting and known limitations. |
 | [docs/machine.md](docs/machine.md), [docs/config-keys.md](docs/config-keys.md) | The knobs of a machine config, and how to change and sweep them. Every machine config key. |
 | [docs/output-lines.md](docs/output-lines.md) | A whole log line by line, and the lines a script may rely on. |
-| [docs/compatibility.md](docs/compatibility.md) | What a compiler or a script may depend on, and how another repository pins TOGSim. |
+| [docs/compatibility.md](docs/compatibility.md) | What a compiler or a script may depend on, how another repository pins TOGSim, and what changed between versions. |
 | [docs/kernels.md](docs/kernels.md), [docs/frontend.md](docs/frontend.md) | The kernel library: fourteen hand-written kernels, their shape arguments and their tiles. The optional frontend layer: ACS, an analytic cycle model, and the ONNX frontend. |
 | [docs/glossary.md](docs/glossary.md) | The terms. |
 

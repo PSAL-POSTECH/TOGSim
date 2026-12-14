@@ -38,10 +38,9 @@ SYNC = "DEVICE_SYNC,0,0,0,-,-,0"
 
 
 def two_kernels_one_after_the_other(t):
-    """On tpuv6e (2 arrays, 128 lanes) kernel 0 then kernel 1, a DEVICE_SYNC after each: both are enqueued from
-    <dir>/tog.so, kernel 0's computes run 472 = 600 - 256 + 256/2, then kernel 1's run 644 = 900 - 512 + 512/2, which
-    only its own tog_unit_table.tsv gives (kernel 0's 256 rows would leave 772); and the session's closing lines are
-    printed."""
+    """On tpuv6e kernel 0 then kernel 1, a DEVICE_SYNC after each: both are enqueued from
+    <dir>/tog.so, kernel 0's computes run its cycle table's 600, then kernel 1's its own 900; and the session's
+    closing lines are printed."""
     homes = [kernel(t, 0), kernel(t, 1)]
     run = session(t, t.machine(), ["# two kernels", launch(homes[0], 0), SYNC, launch(homes[1], 1), SYNC]).expect_ok()
     for kernel_id, home in enumerate(homes):
@@ -49,8 +48,8 @@ def two_kernels_one_after_the_other(t):
         if enqueued not in run.log:
             run.fail(f'expected the line "{enqueued} ..."')
     ran = [(c.cycles, c.start, c.finish) for c in run.computes()]
-    if [c[0] for c in ran] != [472, 472, 644, 644] or not max(c[2] for c in ran[:2]) <= min(c[1] for c in ran[2:]):
-        run.fail(f"expected kernel 0's two computes of 472 cycles, then kernel 1's two of 644; got (cycles, start, "
+    if [c[0] for c in ran] != [600, 600, 900, 900] or not max(c[2] for c in ran[:2]) <= min(c[1] for c in ran[2:]):
+        run.fail(f"expected kernel 0's two computes of 600 cycles, then kernel 1's two of 900; got (cycles, start, "
                  f"finish) {ran}")
     for line in ("[Scheduler 0] Kernel 0 has completed", "Simulation finished", "Wall-clock time for simulation:"):
         if line not in run.log:
@@ -59,17 +58,17 @@ def two_kernels_one_after_the_other(t):
 
 
 def two_partitions_side_by_side(t):
-    """On tpuv3 with two cores, 32 DRAM channels and a partition per core (2 arrays, 128 lanes), kernel 0 goes to
+    """On tpuv3 with two cores, 32 DRAM channels and a partition per core, kernel 0 goes to
     partition 0 and kernel 1 to partition 1 with no DEVICE_SYNC between: core 0 runs only kernel 0's computes
-    (472 = 600 - 256 + 256/2), core 1 only kernel 1's (644), and the two cores' compute windows overlap."""
+    (600), core 1 only kernel 1's (900), and the two cores' compute windows overlap."""
     homes = [kernel(t, 0, array="TPUV3_MXU.rows"), kernel(t, 1, array="TPUV3_MXU.rows")]
     machine = t.machine("tpuv3.yml", num_cores=2, dram_channels=32, num_partition=2, partition="{core_0: 0, core_1: 1}")
     run = session(t, machine, [launch(homes[0], 0, partition=0), launch(homes[1], 1, partition=1)]).expect_ok()
     ran = run.computes()
     by_core = {core: sorted(c.cycles for c in ran if c.core == core) for core in sorted({c.core for c in ran})}
     together = any(a.core != b.core and a.start < b.finish and b.start < a.finish for a in ran for b in ran)
-    if by_core != {0: [472, 472], 1: [644, 644]} or not together:
-        run.fail(f"expected core 0 to run two computes of 472 cycles and core 1 two of 644, overlapping; got "
+    if by_core != {0: [600, 600], 1: [900, 900]} or not together:
+        run.fail(f"expected core 0 to run two computes of 600 cycles and core 1 two of 900, overlapping; got "
                  f"{by_core}, cross-core overlap {together}")
     run.total_cycles()
 
@@ -82,8 +81,8 @@ def second_kernel_runs(items, cores):
         run = session(t, t.machine(num_cores=cores), [launch(homes[0], 0), launch(homes[1], 1)], timeout=60)
         run.expect_ok()
         ran = sorted(c.cycles for c in run.computes())
-        if ran != [472] * items + [644] * 2:
-            run.fail(f"expected kernel 0's {items} computes of 472 cycles and kernel 1's two of 644, got {ran}")
+        if ran != [600] * items + [900] * 2:
+            run.fail(f"expected kernel 0's {items} computes of 600 cycles and kernel 1's two of 900, got {ran}")
         for kernel_id in (0, 1):
             if f"[Scheduler 0] Kernel {kernel_id} has completed" not in run.log:
                 run.fail(f"expected kernel {kernel_id}'s completion line")
@@ -95,8 +94,8 @@ def second_kernel_runs_after_one_that_ends_at_once(t):
     core idle; kernel 1 was launched behind it with no DEVICE_SYNC between, and is replayed all the same."""
     homes = [kernel(t, 0, items=1, defines=("NO_CALLS",)), kernel(t, 1)]
     run = session(t, t.machine(), [launch(homes[0], 0), launch(homes[1], 1)], timeout=60).expect_ok()
-    if sorted(c.cycles for c in run.computes()) != [644] * 2:
-        run.fail(f"expected kernel 1's two computes of 644 cycles, got {sorted(c.cycles for c in run.computes())}")
+    if sorted(c.cycles for c in run.computes()) != [900] * 2:
+        run.fail(f"expected kernel 1's two computes of 900 cycles, got {sorted(c.cycles for c in run.computes())}")
 
 
 def unit_table_flag_refused(t):
@@ -105,9 +104,11 @@ def unit_table_flag_refused(t):
         "--unit_table is keyed by one TOG's tile_ids", exit=1)
 
 
-def kernel_without_unit_table_refused(t):
-    session(t, t.machine(), [launch(kernel(t, 0, table=False), 0), SYNC]).expect_refused(
-        "no tog_unit_table.tsv next to", exit=1)
+def kernel_without_unit_table_runs(t):
+    """A kernel directory without tog_unit_table.tsv runs: its computes take the cycle table's 600 cycles."""
+    run = session(t, t.machine(), [launch(kernel(t, 0, table=False), 0), SYNC]).expect_ok()
+    if sorted(c.cycles for c in run.computes()) != [600, 600]:
+        run.fail(f"expected kernel 0's two computes of 600 cycles, got {sorted(c.cycles for c in run.computes())}")
 
 
 def kernel_without_tog_refused(t):
@@ -121,11 +122,11 @@ def copy(t, kernel_id):
 
 def copy_kernel_first_runs(t):
     """A kernel with no computes, whose unit table is empty, launched before kernel 1: its table names no unit, so
-    kernel 1's names the array unit, and kernel 1's two computes run 644 cycles, as when kernel 1 is launched first."""
+    kernel 1's adds the units, and kernel 1's two computes run 900 cycles, as when kernel 1 is launched first."""
     for order in ((copy(t, 0), kernel(t, 1)), (kernel(t, 1), copy(t, 0))):
         run = session(t, t.machine(), [launch(home, k) for k, home in enumerate(order)] + [SYNC]).expect_ok()
-        if sorted(c.cycles for c in run.computes()) != [644, 644]:
-            run.fail(f"expected kernel 1's two computes of 644 cycles, got {sorted(c.cycles for c in run.computes())}")
+        if sorted(c.cycles for c in run.computes()) != [900, 900]:
+            run.fail(f"expected kernel 1's two computes of 900 cycles, got {sorted(c.cycles for c in run.computes())}")
 
 
 def second_kernel_adds_a_unit(t):
@@ -134,15 +135,8 @@ def second_kernel_adds_a_unit(t):
     run = session(t, t.machine(), [launch(kernel(t, 0), 0), SYNC, launch(kernel(t, 1, table=other), 1), SYNC])
     run.expect_ok()
     ran = sorted(c.cycles for c in run.computes())
-    if ran != [472, 472, 644, 644] or "Core [0] : XLU utilization(%)" not in run.log:
-        run.fail(f"expected computes of 472, 472, 644, 644 cycles and an XLU utilization line, got {ran}")
-
-
-def array_unit_misspelled_after_an_empty_table_refused(t):
-    """The first table with rows names the array unit by another name: refused as a first table would be."""
-    misspelled = units(1, array="TPUV6_MXU")
-    session(t, t.machine(), [launch(copy(t, 0), 0), launch(kernel(t, 1, table=misspelled), 1), SYNC]).expect_refused(
-        "systolic_array_split: the unit table has no array unit TPUV6E_MXU.rows", exit=1)
+    if ran != [600, 600, 900, 900] or "Core [0] : XLU utilization(%)" not in run.log:
+        run.fail(f"expected computes of 600, 600, 900, 900 cycles and an XLU utilization line, got {ran}")
 
 
 def restated_unit_disagrees_refused(t):
@@ -159,10 +153,9 @@ CASES = [
       for items in (1, 2, 3, 4, 5) for cores in (1, 2)],
     Case("second_kernel_runs.after_one_that_ends_at_once", second_kernel_runs_after_one_that_ends_at_once),
     Case("refused.unit_table_flag", unit_table_flag_refused),
-    Case("refused.kernel_without_unit_table", kernel_without_unit_table_refused),
+    Case("kernel_without_unit_table_runs", kernel_without_unit_table_runs),
     Case("refused.kernel_without_tog", kernel_without_tog_refused),
     Case("copy_kernel_first_runs", copy_kernel_first_runs),
     Case("second_kernel_adds_a_unit", second_kernel_adds_a_unit),
-    Case("refused.array_unit_misspelled_after_an_empty_table", array_unit_misspelled_after_an_empty_table_refused),
     Case("refused.restated_unit_disagrees", restated_unit_disagrees_refused),
 ]

@@ -16,8 +16,8 @@ TO_MEMORY = re.compile(r"\[REQ_TO_MEM *\] MOVIN dram=0x([0-9a-f]+) channel=\d+$"
 
 
 def machine(t):
-    """tpuv6e without the array split: these TOGs bring no unit table."""
-    return t.machine(systolic_array_split="none")
+    """tpuv6e: these TOGs bring no unit table."""
+    return t.machine()
 
 
 def replay(t, source, records, defines=(), attributes="attributes", tensors=(MIB, MIB, MIB)):

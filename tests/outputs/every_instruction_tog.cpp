@@ -1,4 +1,4 @@
-// A TOG that makes TOGSim print every kind of line it has for the segment grouping: per work-item a load left in
+// A TOG that makes TOGSim print every kind of line it has: per work-item a load left in
 // flight, two loads each waited before the next, the first load's wait, a compute, a store, and a scatter whose
 // element offsets are all 0.
 // Two work-items; compute_type 0 only.

@@ -80,8 +80,9 @@ void togsim_memory_barrier(EmitCtx* ctx, uint64_t sem, int64_t expected);
 // signature => one general dispatcher serves every kernel. The runtime only reads iv.
 typedef void (*togsim_tile_fn)(EmitCtx* ctx, int64_t* iv, int32_t n_iv);
 
-// Dispatch one work-item: round-robin a core, bracket `fn` with
-// TILE_BEGIN/TILE_END, and invoke it -- so the work-item scope IS the call. Core
+// Register one work-item: round-robin it a core of the partition and record `fn`, `iv`, `key` and its spad.
+// Its body is not run here: TOGSim runs `fn` later, when it builds the work-item's instructions, bracketed
+// with TILE_BEGIN/TILE_END, so the work-item scope is that call. Core
 // choice is runtime-owned; the TOG never names num_cores or a core. `key` is
 // the work-item's program key in the functional run, under which its runtime attributes are recorded.
 // `spad_bytes_per_lane` is the most bytes per lane the work-item holds in the spad at once: what a core gives it

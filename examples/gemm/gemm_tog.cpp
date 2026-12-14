@@ -13,8 +13,8 @@ struct Gemm : Tog<Gemm> {
 
   void entry(Kernel& k) const { dispatch<&Gemm::body>(k, {.spad = SPAD}); }
 
-  // A is T x (K*T) and B is (K*T) x T, so step k's tiles start at elements k*T and k*T*T. Reading and writing ACC
-  // chains the MACs one after another.
+  // A is T x (K*T) and B is (K*T) x T, so step k's tiles start at elements k*T and k*T*T. The MACs run one after
+  // another because a compute blocks its work-item; reading and writing ACC orders nothing, it says MAC updates ACC.
   void body(Item& w) const {
     Semaphore ready = semaphore(w);
     for (int64_t k = 0; k < K; k++) {

@@ -114,7 +114,7 @@ Three small files stand beside the source:
 | `tog_unit_table.tsv` | `0<TAB>TPUV6E_MXU.rows<TAB>rows<TAB>1<TAB>128`<br>`0<TAB>Vpu<TAB>cycles<TAB>1<TAB>100` | During one run of compute tile 0 the `TPUV6E_MXU.rows` unit, the systolic array, took in 128 rows at 1 row per cycle, and the `Vpu` unit was busy for 100 cycles. |
 
 `tog_tensor_bytes.txt` must be in the directory of `tog.so` under that name. The two tables are named on
-the command line: `--cycle_table` is always required, `--unit_table` on every shipped config.
+the command line: `--cycle_table` is always required, `--unit_table` is optional on every config.
 
 ```bash
 examples/run.sh hello
@@ -313,7 +313,7 @@ Two things to take from these runs:
 The script's last run halves the DRAM channels;
 [Machine configuration](machine.md#changing-the-machine) reads them.
 
-## 4. Two kinds of compute, unit rows and the array split
+## 4. Two kinds of compute and unit rows
 
 `examples/gemm/gemm_tog.cpp` is one work-item of a matrix multiply C = A x B, in K = 2 steps:
 
@@ -346,49 +346,32 @@ Two `tile_id`s mean two rows in the cycle table and rows for both in the unit ta
 | `tog_tile_cycles.tsv` | `600<TAB>0`<br>`150<TAB>0` |
 | `tog_unit_table.tsv` | `0<TAB>TPUV6E_MXU.rows<TAB>rows<TAB>1<TAB>512`<br>`0<TAB>Vpu<TAB>cycles<TAB>1<TAB>50`<br>`1<TAB>Vpu<TAB>cycles<TAB>1<TAB>150` |
 
-**Unit rows and the array split.** So far the unit table only fed the utilization lines. It also
-changes how long a compute takes. A row says what one hardware unit did during one run of a
-compute tile: here compute tile 0 pushes 512 rows through the unit named `TPUV6E_MXU.rows`, the systolic
-array, at one row per cycle, so 512 of its 600 cycles are array work; `Vpu`, the vector unit, is
-busy for 50 cycles.
-
-A core can have several systolic arrays (`num_systolic_array_per_core`, 2 on tpuv6e), and one
-array takes `vpu_num_lanes` rows (128 on tpuv6e) before a compute tile is split. Under the array
-split (`systolic_array_split: round_robin`), for a table measured on one array, TOGSim spreads 512
-rows over both arrays, 256 rows each, and the compute takes 600 - 512 + 256 = 344 cycles
-([the formula](tog-abi.md#the-unit-table-and-the-array-split)). tpuv6e as shipped has the split
-off: its gem5 times both arrays (`vcix` `tpu_mxu_units: 2`), so a tile's cycles already hold them.
-This table is one array's rows, so the script runs it on a copy of tpuv6e with the split on.
+**Unit rows.** A row says what one hardware unit did during one run of a compute tile: here
+compute tile 0 pushes 512 rows through the unit named `TPUV6E_MXU.rows`, the systolic array, at one
+row per cycle, and `Vpu`, the vector unit, is busy for 50 cycles. The rows feed the utilization
+lines and are checked against the tile's cycles ([the unit table](tog-abi.md#the-unit-table)); they
+do not change how long a compute takes, which is the cycle table's.
 
 ```bash
 examples/run.sh gemm
 ```
 
-The script runs that, then changes one thing at a time:
-
-| Run | Compute tile 0 | Compute tile 1 | `Total execution cycles` |
-|---|---|---|---|
-| 512 rows, 2 arrays, 128 lanes (the split copy) | 600 - 512 + 256 = 344 | 150 | 5675 |
-| `tog_units_128_rows.tsv`: 128 rows | 600 | 150 | 6208 |
-| 512 rows, `num_systolic_array_per_core: 1` | 600 | 150 | 6208 |
-| 128 rows, `vpu_num_lanes: 64` | 600 - 128 + 64 = 536 | 150 | 6059 |
-| tpuv6e as shipped (`systolic_array_split: none`), no unit table | 600 | 150 | 6208 |
-
-The first run:
+The script runs it with that table, with `tog_units_128_rows.tsv` (128 rows of the array) and with
+no unit table. Every run takes 6208 cycles, each compute its table cycles:
 
 ```text
-[trace] [2006][Core 0][INST_ISSUED    ][INST_ID=4] COMP (compute_cycle=344 overlapping_cycle=0 tile=0)
-[trace] [4355][Core 0][INST_ISSUED    ][INST_ID=9] COMP (compute_cycle=344 overlapping_cycle=0 tile=0)
-[trace] [4700][Core 0][INST_ISSUED    ][INST_ID=10] COMP (compute_cycle=150 overlapping_cycle=0 tile=0)
-[info] Core [0] : TPUV6E_MXU.rows utilization(%): 9.02, active_cycles: 512, idle_cycles: 5163
-[info] Core [0] : Vpu utilization(%): 4.41, active_cycles: 250, idle_cycles: 5425
-[info] Total execution cycles: 5675
+[trace] [2006][Core 0][INST_ISSUED    ][INST_ID=4] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
+[trace] [4632][Core 0][INST_ISSUED    ][INST_ID=9] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
+[trace] [5233][Core 0][INST_ISSUED    ][INST_ID=10] COMP (compute_cycle=150 overlapping_cycle=0 tile=0)
+[info] Core [0] : TPUV6E_MXU.rows utilization(%): 16.49, active_cycles: 1024, idle_cycles: 5184
+[info] Core [0] : Vpu utilization(%): 4.03, active_cycles: 250, idle_cycles: 5958
+[info] Total execution cycles: 6208
 ```
 
 All three lines say `tile=0`, the third too although it runs `tile_id` 1: `tile=N` in the log is
-the work-item, and this TOG has one. Tell computes apart by `compute_cycle`. 128 rows fit one
-array of 128 lanes, so nothing is spread and the compute keeps its 600 cycles; on a machine with
-64 lanes the same 128 rows are split again.
+the work-item, and this TOG has one. Tell computes apart by `compute_cycle`. The array unit was
+busy 2 x 512 cycles; with the 128-row table it is 2 x 128, and without a unit table the one unit
+line is `Vector unit`.
 
 ## 5. Several kernels: session mode
 
@@ -423,28 +406,25 @@ examples/run.sh session
 ```
 
 ```text
-# examples/session/split.gen.yml: configs/tpuv6e.yml with systolic_array_split: round_robin, systolic_array_unit: TPUV6E_MXU
-+ build/bin/Simulator --config examples/session/split.gen.yml --models_list examples/session/commands.txt --log_level trace
++ build/bin/Simulator --config configs/tpuv6e.yml --models_list examples/session/commands.txt --log_level trace
 [info] [Scheduler 0] Enqueued kernel_id: 0, tog_path: examples/session/k0/tog.so, operation: kernel, request_time_cycles: 0
 [trace] [1012][Core 0][INST_ISSUED    ][INST_ID=2] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
 [info] [Scheduler 0] Enqueued kernel_id: 1, tog_path: examples/session/k1/tog.so, operation: kernel, request_time_cycles: 0
-[trace] [3447][Core 0][INST_ISSUED    ][INST_ID=6] COMP (compute_cycle=644 overlapping_cycle=0 tile=0)
-[info] Total execution cycles: 4916
-# examples/session/two_partitions.gen.yml: examples/session/split.gen.yml with num_cores: 2, num_partition: 2, partition: {core_0: 0, core_1: 1}
+[trace] [3447][Core 0][INST_ISSUED    ][INST_ID=6] COMP (compute_cycle=900 overlapping_cycle=0 tile=0)
+[info] Total execution cycles: 5172
+# examples/session/two_partitions.gen.yml: configs/tpuv6e.yml with num_cores: 2, num_partition: 2, partition: {core_0: 0, core_1: 1}
 + build/bin/Simulator --config examples/session/two_partitions.gen.yml --models_list examples/session/commands_two_partitions.txt --log_level trace
 [info] [Scheduler 0] Enqueued kernel_id: 0, tog_path: examples/session/k0/tog.so, operation: kernel, request_time_cycles: 0
 [info] [Scheduler 1] Enqueued kernel_id: 1, tog_path: examples/session/k1/tog.so, operation: kernel, request_time_cycles: 0
-[trace] [1014][Core 1][INST_ISSUED    ][INST_ID=6] COMP (compute_cycle=644 overlapping_cycle=0 tile=0)
+[trace] [1014][Core 1][INST_ISSUED    ][INST_ID=6] COMP (compute_cycle=900 overlapping_cycle=0 tile=0)
 [trace] [1016][Core 0][INST_ISSUED    ][INST_ID=2] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
-[info] Total execution cycles: 2483
+[info] Total execution cycles: 2739
 ```
 
-- **First run, one partition**, on tpuv6e with the array split, as the tables are one array's.
-  Kernel 1 starts after kernel 0 is done, and each kernel's compute
-  follows its own tables: 600 cycles and 128 rows for `k0`, which fit one array of tpuv6e, so 600;
-  900 cycles and 512 rows for `k1`, so 900 - 512 + 256 = 644.
+- **First run, one partition**, on tpuv6e. Kernel 1 starts after kernel 0 is done, and each
+  kernel's compute takes its own cycle table's cycles: 600 for `k0`, 900 for `k1`.
 - **Second run, two partitions.** A copy of tpuv6e with two cores, one in each partition
-  (`num_partition: 2` and its `partition` map), and the kernels run side by side: 2483 cycles, each
+  (`num_partition: 2` and its `partition` map), and the kernels run side by side: 2739 cycles, each
   compute as in the first run.
 
 In a session the total is followed by one more line, `Wall-clock time for simulation`.
@@ -468,7 +448,7 @@ simulated. For example:
 exit 1
 ```
 
-The script prints 17 refusals; the [refusal table](tog-abi.md#what-gets-a-run-refused) lists each with its
+The script prints 15 refusals; the [refusal table](tog-abi.md#what-gets-a-run-refused) lists each with its
 cause and its fix.
 
 **Said, but not refused.** Two mistakes still run to the end with exit 0, and TOGSim names them in
@@ -478,7 +458,7 @@ takes 2437 cycles.
 | Mistake | Total | What happens | The warning |
 |---|---|---|---|
 | `TENSOR_PAST_LIST`: a `.ptr` `tog_tensor_bytes.txt` has no line for | 2437 | The tensor is placed at address 0, on top of tensor 0: `dram=0x0000000000000000` on the store's trace line. | `its DMAs name arg_id 2, and tog_tensor_bytes.txt lists 2 tensor(s): those DMAs are addressed from base 0` |
-| a unit table whose rows are all for `tile_id` 1, while the TOG computes `tile_id` 0 | 2437 | The compute adds nothing to any unit, and the array split leaves it whole: `TPUV6E_MXU.rows utilization(%): 0.00`. | `the unit table has no rows for tile ids 0, which its computes name: those computes add nothing to the units` |
+| a unit table whose rows are all for `tile_id` 1, while the TOG computes `tile_id` 0 | 2437 | The compute adds nothing to any unit: `TPUV6E_MXU.rows utilization(%): 0.00`. | `the unit table has no rows for tile ids 0, which its computes name: those computes add nothing to the units` |
 
 ```text
 + build/bin/Simulator --config configs/tpuv6e.yml --tog_so examples/mistakes/TENSOR_PAST_LIST.so --cycle_table examples/mistakes/tog_tile_cycles.tsv --unit_table examples/mistakes/tog_unit_table.tsv --log_level trace

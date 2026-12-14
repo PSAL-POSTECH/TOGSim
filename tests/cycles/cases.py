@@ -12,21 +12,21 @@ GEMM512_UNITS = read_table(HERE / "gemm512_units.tsv")
 GOLDEN = {
     "two_async_loads_and_a_barrier": dict(
         total=901, tog="semaphore/barrier_waits_both_loads_tog.cpp", cycles=[200],
-        machine=dict(systolic_array_split="none")),
+        machine=dict()),
     "piecewise_loads_and_stores": dict(
-        total=2053, tog="cycles/piecewise_fill_tog.cpp", cycles=[200], machine=dict(systolic_array_split="none")),
+        total=2053, tog="cycles/piecewise_fill_tog.cpp", cycles=[200], machine=dict()),
     "indirect_store_with_offsets_0": dict(
         total=647, tog="cycles/indirect_store_tog.cpp", cycles=[200],
-        machine=dict(systolic_array_split="none"), records={(0, 0): [0] * 64, (1, 0): [0] * 64}),
-    "computes_split_over_two_arrays": dict(
-        total=2993, tog="cycles/state_stored_each_trip_tog.cpp", cycles=[600], compute=344,
+        machine=dict(), records={(0, 0): [0] * 64, (1, 0): [0] * 64}),
+    "computes_take_their_table_cycles": dict(
+        total=5041, tog="cycles/state_stored_each_trip_tog.cpp", cycles=[600], compute=600,
         units=[(0, "TPUV6E_MXU.rows", "rows", 1, 512), (0, "Vpu", "cycles", 1, 50)], machine=dict()),
 }
 
 
 def golden(total, tog, cycles, machine, units=None, compute=None, records=None):
-    """The TOG (a segment TOG of this or another directory) replays to `total` cycles; with `compute`, every compute states
-    that many cycles (600 - 512 + 512/2 under the default systolic_array_split, for a compute_type 0 tile); `records`
+    """The TOG (of this or another directory) replays to `total` cycles; with `compute`, every compute states
+    that many cycles (the cycle table's, whatever the unit table's rows); `records`
     are its runtime attributes."""
     def case(t):
         run = t.simulate(t.tog(TESTS / tog), t.machine(**machine), cycles, units,
@@ -39,14 +39,14 @@ def golden(total, tog, cycles, machine, units=None, compute=None, records=None):
 
 
 def gemm512(t, grid=(1, 1), cycles=GEMM512_CYCLES, units=GEMM512_UNITS, **machine):
-    """The gemm512 TOG as a `grid` of work-items on tpuv6e (2 arrays per core, 128 lanes) with `machine` set;
+    """The gemm512 TOG as a `grid` of work-items on tpuv6e with `machine` set;
     `cycles` are those of tiles 0-5, `units` the unit table (tile 5: 1024 TPUV6E_MXU.rows rows, 201 Vpu cycles)."""
     return t.simulate(t.tog(HERE / "gemm512_tog.cpp", shape=grid), t.machine(**machine), cycles, units)
 
 
 def two_computes_one_load(t, cycles, **machine):
-    """Two work-items, each one load feeding two independent computes: tile 0 `cycles`, tile 1 100; no array split."""
-    return t.simulate(t.tog(HERE / "two_computes_one_load_tog.cpp"), t.machine(systolic_array_split="none", **machine),
+    """Two work-items, each one load feeding two independent computes: tile 0 `cycles`, tile 1 100."""
+    return t.simulate(t.tog(HERE / "two_computes_one_load_tog.cpp"), t.machine(**machine),
                       cycles=[cycles, 100])
 
 
@@ -82,8 +82,8 @@ def two_cores_run_side_by_side(t):
 
 
 ONE_COMPUTE_PER_CORE = {
-    "gemm512_one_work_item": dict(total=12597, run=gemm512, systolic_array_split="none"),
-    "gemm512_two_work_items": dict(total=16450, run=gemm512, grid=(2, 1), systolic_array_split="none"),
+    "gemm512_one_work_item": dict(total=12597, run=gemm512),
+    "gemm512_two_work_items": dict(total=16450, run=gemm512, grid=(2, 1)),
     "independent_computes_of_one_load": dict(total=300864, run=two_computes_one_load, cycles=150000),
 }
 

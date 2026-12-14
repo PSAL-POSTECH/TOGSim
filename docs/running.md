@@ -12,7 +12,7 @@ build/bin/Simulator --config <yml> --models_list <file> [--result <json>] [--log
 | `--config <yml>` | The machine config. Required. |
 | `--tog_so <so>` | Simulate one TOG, as kernel 0 on partition 0. The path needs a `/` in it. |
 | `--cycle_table <tsv>` | The cycle table of that TOG. Required. |
-| `--unit_table <tsv>` | The unit table of that TOG. Required unless the config sets `systolic_array_split: none`. |
+| `--unit_table <tsv>` | The unit table of that TOG. Optional: without it the one unit line is the built-in `Vector unit`. |
 | `--attribute_path <dir>` | The [runtime attribute records](tog-abi.md#runtime-attributes) of that TOG. Required when the TOG declares attributes; refused with `--models_list`, where each `LAUNCH_KERNEL` names its own. |
 | `--models_list <file>` | Simulate a command stream (a file or a FIFO) instead of one TOG. |
 | `--result <json>` | Write the run's results to `<json>` when it ends: the values of the end-of-run lines, as data a program reads instead of the lines ([the file](output-lines.md#the-result-file)). A path that cannot be written is refused, exit 1. |
@@ -36,7 +36,7 @@ and lines that start with `#` are skipped.
 | `timestamp` | The core cycle at which the kernel arrives; 0 means now. | any number |
 
 `LAUNCH_KERNEL` loads `tog.so`, `tog_tile_cycles.tsv` and `tog_unit_table.tsv` from the kernel's directory;
-the first two are required, and the third unless the config sets `systolic_array_split: none`.
+the first two are required, and the third is read when it is there.
 `DEVICE_SYNC` simulates until all launched work is done. At the end of the file the simulation runs
 to completion as well. The kernels' unit tables are joined into one: a later table may add units,
 and a unit two tables name must agree. An empty table adds nothing, so a kernel without computes may
@@ -102,7 +102,7 @@ is probably a mistake: a compute whose `tile_id` has no unit-table rows, a DMA w
 `tog_tensor_bytes.txt` does not list. Each is printed once per TOG. Grep a log for `\[warning\]` before you trust its
 total.
 
-**Without a unit table** (`systolic_array_split: none`) the one unit line is the built-in
+**Without a unit table** the one unit line is the built-in
 `Vector unit`, the cycles the core's computes ran; the last run of `examples/run.sh gemm` shows
 it.
 
@@ -128,7 +128,7 @@ build/bin/Simulator --config configs/tpuv6e.yml \
 | Tag | Meaning |
 |---|---|
 | `TILE_SCHEDULED` | A work-item was handed to a core: `spad`, the bytes per lane its dispatch states, and `max_dispatch`, how many work-items that core keeps in flight (1 or 2). |
-| `INST_ISSUED`, `INST_FINISHED` | An instruction started, finished. On a `COMP` line `compute_cycle` is its cycles after any array split, and `tile=N` the work-item index. |
+| `INST_ISSUED`, `INST_FINISHED` | An instruction started, finished. On a `COMP` line `compute_cycle` is its cycles (the cycle table's), and `tile=N` the work-item index. |
 | `DMA_LATENCY` | The DMA engine took a DMA and holds it `cycles` before its first request (`dma_load_latency_cycles`, `dma_store_latency_cycles`). |
 | `ASYNC_DMA_ISSUE` | A load has sent all its requests. |
 | `DRAM_RESP_FIRST`, `DRAM_RESP_DONE` | The first response of a DMA arrived; a load completed: all its data arrived, and `dma_load_ready_cycles` after that. |
@@ -148,10 +148,9 @@ A run that ends with a message: look the message up in the
 |---|---|
 | The log shows only `[TOGSim] the TOG failed to load or simulate`, or the run ends with `Aborted` and no reason | The reason went to stderr. Add `2>&1`. |
 | The total is too small | A consumer called before its producer, or null `strides` ([tutorial step 6](tutorial.md#6-mistakes-what-togsim-refuses-and-what-it-does-not)). |
-| A unit's utilization is lower than expected, or a compute is not split | The unit table has no rows for that `tile_id`. Look for the `[warning]` line that says so. |
-| A compute takes fewer cycles than the cycle table says | The array split shortened it. `compute_cycle` in the trace is the value after the split. |
+| A unit's utilization is lower than expected | The unit table has no rows for that `tile_id`. Look for the `[warning]` line that says so. |
 | The second kernel of a session behaves like the first | Its body function is not `static`. |
-| A changed config key has no effect | Misspelled keys are ignored. Compare with the echo at the top of the log. |
+| A changed config key has no effect | A key TOGSim does not read is ignored after a `[warning]` line: `is not read by TOGSim` for a misspelled one, `is no longer read by TOGSim (removed in 2.0.0)` for `systolic_array_split` or `sa_weight_buffer_depth`. Compare with the echo at the top of the log. |
 | A DMA goes to a wrong address | `offset` is in elements, not bytes; an `arg_id` past `tog_tensor_bytes.txt` is placed at address 0, with a `[warning]` line. Read `dram=` on its trace line. |
 | The log is thousands of lines | Read it through `tail -n 1` or `grep`. Most of a short log is Ramulator2's dump per DRAM channel, which no key turns off ([why](output-lines.md#periodic-and-final-statistics)). |
 | The binary does not start after the build tree was moved | It finds `build/lib/libramulator.so` by an absolute path. Build where you run. |

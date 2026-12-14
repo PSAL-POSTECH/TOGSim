@@ -39,9 +39,8 @@ dram_stats_print_period_cycles: 0
 icnt_type: simple
 icnt_freq_mhz: 1000
 icnt_latency_cycles: 1
-systolic_array_split: none
 [2026-10-12 13:22:43.516] [info] [Config/Core] core_id: 0, partition_id: 0 (no partition section)
-[2026-10-12 13:22:43.516] [info] [Config/Core] Core 0: core_freq_mhz: 1000, systolic_arrays_per_core: 1
+[2026-10-12 13:22:43.516] [info] [Config/Core] Core 0: core_freq_mhz: 1000
 [2026-10-12 13:22:43.516] [info] [Config/DRAM] Total bandwidth 0.00 GB/s, 1000 MHz, 1 channels, 32 bytes per request
 [2026-10-12 13:22:43.516] [info] [Config/L2Cache] No L2 cache
 [2026-10-12 13:22:43.516] [info] [SimpleDRAM] DRAM latency: 10
@@ -70,7 +69,7 @@ systolic_array_split: none
 |---|---|
 | `[TOGSim] Command line: ...` | The command, for rerunning it. |
 | `[LoadConfig] ...`, `PyTorchSim config:` and the `key: value` lines | The machine config as TOGSim parsed it. |
-| `[Config/Core]`, `[Config/DRAM]`, `[Config/L2Cache]`, `[Config/Interconnect]` | One summary per component: each core's partition and arrays, the DRAM clock, channels and request size, the cache, the interconnect. With Ramulator2 the whole Ramulator2 file is echoed after `[Config/DRAM] Ramulator2 configuration :`. |
+| `[Config/Core]`, `[Config/DRAM]`, `[Config/L2Cache]`, `[Config/Interconnect]` | One summary per component: each core's partition and clock, the DRAM clock, channels and request size, the cache, the interconnect. With Ramulator2 the whole Ramulator2 file is echoed after `[Config/DRAM] Ramulator2 configuration :`. |
 | `======Start Simulation=====` | Printed by a `--tog_so` run before the first cycle. |
 | `[Scheduler p] Kernel k has completed ... finished at cycle N` and the `execution summary` line | Printed by the scheduler of partition `p`. `N` is the cycle the kernel ended: its last work-item had finished and its last write had left the interconnect into a memory partition. Here 1645; the run ends at 1659, once that write is answered. The next kernel of the partition starts after it. |
 | `[TOGSim] Total cycles: N` | The result, printed by a `--tog_so` run. |
@@ -134,9 +133,10 @@ per TOG, while the TOG is loaded, or per config key, and the run exits 0. They a
 
 | Line | Meaning |
 |---|---|
-| `[TOGSim] TOG <so>: the unit table has no rows for tile ids <ids>, which its computes name: those computes add nothing to the units` | Those computes count for no unit's utilization and are not split over the arrays. `<ids>` folds consecutive ids (`1, 3 to 5`). A run without a unit table says nothing. |
+| `[TOGSim] TOG <so>: the unit table has no rows for tile ids <ids>, which its computes name: those computes add nothing to the units` | Those computes count for no unit's utilization. `<ids>` folds consecutive ids (`1, 3 to 5`). A run without a unit table says nothing. |
 | `[TOGSim] TOG <so>: its DMAs name arg_id <ids>, and tog_tensor_bytes.txt lists <n> tensor(s): those DMAs are addressed from base 0` | Those DMAs go to address 0 plus their offset, on top of tensor 0. |
 | `[TOGSim] config <path>: key <key> is not read by TOGSim` | A key of the config that TOGSim does not read and no [other tool](config-keys.md) owns: a misspelling, most often. |
+| `[TOGSim] config <path>: key <key> is no longer read by TOGSim (removed in 2.0.0)` | `sa_weight_buffer_depth` or `systolic_array_split`, which TOGSim does not read: the run goes on as without it. One line per such key. |
 
 `examples/run.sh mistakes` shows the first two.
 
@@ -161,7 +161,7 @@ bytes); `examples/run.sh hello` prints these three lines above the final statist
 [info] [DRAM] channels 0..31 combined | 43.09 GB/s aggregate, 2.63% of utilization (avg. per channel) | 512 reads, 512 writes
 ```
 
-**Why a log is long.** The log of that run is 2,105 lines. 1,857 of them are the
+**Why a log is long.** The log of that run is 2,102 lines. 1,857 of them are the
 `=== DRAM statistics ===` dump (58 lines for each of the 32 channels and the heading), and 84 are
 the periodic statistics of a run of 2437 cycles on a config that prints every 200. On a long run
 the periodic blocks dominate, and `core_stats_print_period_cycles: 0` and
@@ -181,7 +181,7 @@ have no `INST_ID`.
 | Tag | Printed when | Fields worth reading |
 |---|---|---|
 | `TILE_SCHEDULED` | A work-item is handed to a core. | `spad`, the bytes per lane its dispatch states; `max_dispatch`, the work-items that core keeps in flight (1 or 2). |
-| `INST_ISSUED` | An instruction starts. | For a DMA: `dram` (its address), `size`, `stride`, `elem_bits`, `indirect`. For `COMP`: `compute_cycle` (after any array split), `tile` (the work-item index, not the `tile_id`). |
+| `INST_ISSUED` | An instruction starts. | For a DMA: `dram` (its address), `size`, `stride`, `elem_bits`, `indirect`. For `COMP`: `compute_cycle` (the cycle table's), `tile` (the work-item index, not the `tile_id`). |
 | `INST_FINISHED` | An instruction is done. | |
 | `ASYNC_DMA_ISSUE` | A load has sent all its requests. | |
 | `DRAM_RESP_FIRST` | The first DRAM response of a DMA arrives. | |
@@ -201,7 +201,7 @@ are `MOVIN` (load), `MOVOUT` (store), `COMP` and `MEMORY_BAR`.
 | `addr_name=tagN` | DMAs, barriers | The DMA is the `N`th of its work-item, from 0. A barrier carries the name of the first load it waits for. |
 | `dram`, `size`, `stride`, `elem_bits`, `rank` | DMAs | The byte address in DRAM, `dims` and `strides` as the TOG passed them, the element width, and the number of dimensions. |
 | `indirect` | DMAs | Whether the DMA is a gather or scatter (it was given element offsets). |
-| `compute_cycle` | `COMP` | The cycles the compute holds its core, after any array split. |
+| `compute_cycle` | `COMP` | The cycles the compute holds its core: its tile's in the cycle table. |
 | `overlapping_cycle` | `COMP` | The second column of the cycle table. Deprecated: it is printed and changes nothing. |
 | `tag_id`, `tag_idx`, `tag_stride`, `tag`, `subgraph_id` | DMAs, barriers | Bookkeeping that pairs a load with its barrier. Not part of the contract. |
 
@@ -210,7 +210,7 @@ are `MOVIN` (load), `MOVOUT` (store), `COMP` and `MEMORY_BAR`.
 | Status | When |
 |---|---|
 | 0 | The simulation finished (also `--help`). |
-| 1 | A refused TOG (another ABI, a broken semaphore contract, a `tile_id` the cycle table does not hold, a compute tile whose unit table rows exceed what a unit takes in its cycles, a `compute_type` other than 0, a dispatch whose `.spad` is negative or more than a lane's spad), no cycle table or one that cannot be opened, a failed check, a rejected unit table, a command-line error, no `--config`, a config file that cannot be opened or is not YAML, neither `--tog_so` nor `--models_list`, a `LAUNCH_KERNEL` that fails, a simulation that is stuck (`[Simulator] simulation wedged at cycle N: ...`). |
+| 1 | A refused TOG (another ABI, a broken semaphore contract, a `tile_id` the cycle table does not hold, a compute tile whose unit table rows exceed what a unit takes in its cycles, a `compute_type` other than 0, a dispatch whose `.spad` is negative or more than a lane's spad, a read of a buffer before the wait on the load that fills it), no cycle table or one that cannot be opened, a failed check, a rejected unit table, a command-line error, no `--config`, a config file that cannot be opened or is not YAML, neither `--tog_so` nor `--models_list`, a `LAUNCH_KERNEL` that fails, a simulation that is stuck (`[Simulator] simulation wedged at cycle N: ...`). |
 | 134 | An exception nothing catches ends in `abort`: a config without a required key or with a value TOGSim does not implement, a BookSim2 config that cannot be opened. The reason is on stderr, as `what():  <reason>`. |
 | 136 | `--models_list` names a file that cannot be opened: the log says `[TOGSim] Failed to open trace file: <path>` and the process dies while printing the statistics of a run of zero cycles. |
 | 255 | `ramulator_config_path` names a file that does not exist; Ramulator2 prints `Config file ... does not exist!` on stderr. |

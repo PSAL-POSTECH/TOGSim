@@ -1,5 +1,5 @@
 """The cost of a kernel's compute nodes, as the cycle table and the unit table TOGSim reads: a compute's cycles (the
-overlapping column is always 0) and the array unit's rows systolic_array_split spreads over a core's arrays. A short
+overlapping column is always 0) and the rows each tile feeds the array unit. A short
 last tile is a tile id of its own, costed by the same formulas at what is left. Estimates, not gem5 measurements."""
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ VECTOR_UNIT = ("Vpu", "cycles", 1)
 
 
 class Cost(NamedTuple):
-    """One compute node: the cycles it holds its core for before the array split, the rows it feeds a systolic
+    """One compute node: the cycles it holds its core for, the rows it feeds a systolic
     array (one per cycle) and its cycles on the vector unit."""
     cycles: int
     systolic_rows: int = 0
@@ -34,7 +34,7 @@ def systolic_instructions(tile: dict, hw: Hardware) -> tuple[int, int]:
 def systolic_cost(tile: dict, hw: Hardware) -> Cost:
     """The matmuls under a preload feed the block's rows, one per cycle (SA each, the last what is left); a preload
     hides behind the matmul before it, and the last matmul drains through the array's 2*SA - 2 stages. The rows
-    are what the split divides."""
+    are its rows of the array unit."""
     preloads, _ = systolic_instructions(tile, hw)
     fed = preloads * int(tile.get("rows", hw.sa))
     return Cost(fed + 2 * hw.sa - 2, systolic_rows=fed)
@@ -70,7 +70,7 @@ def set_cost_function(fn) -> None:
 def costs(kernel_desc, tiles: dict, hw: Hardware) -> dict[int, Cost]:
     """The Cost of each tile id. `tiles` is the kernel's whole tile, for the ids of its nodes, or {tile id: the
     tile of its variant} (node + nodes * variant). A kernel without a compute node (concat, flatten) gets one zero
-    tile: the unit table has to name the array unit for systolic_array_split to accept it."""
+    tile."""
     nodes = kernel_desc.nodes
     if not (tiles and all(isinstance(tile_id, int) for tile_id in tiles)):
         tiles = {tile_id: tiles for tile_id in range(len(nodes))}
@@ -87,7 +87,7 @@ def build_table(kernel_desc, tiles: dict, hw: Hardware) -> list[tuple[int, int]]
 
 def build_units(kernel_desc, tiles: dict, hw: Hardware) -> list[tuple]:
     """The unit table rows, (tile_id, unit, unit_of_work, capacity_per_cycle, admitted), per tile id costed: one of the
-    array unit, unless the machine names none (systolic_array_split: none), and one of the Vpu."""
+    array unit, unless the machine names none (no systolic_array_unit), and one of the Vpu."""
     rows = []
     for tile_id, cost in costs(kernel_desc, tiles, hw).items():
         if hw.array_unit is not None:

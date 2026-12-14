@@ -61,17 +61,8 @@ class Simulator {
   const SimulationConfig& get_config() const { return _config; }
   const YAML::Node& get_hardware_config_yaml() const { return _hardware_config_yaml; }
  private:
-  // The cores follow the table's units. Under systolic_array_split the first table that names a unit must name the
-  // array unit, credited per array from then on (UnitTable::accumulate); a table of no rows names nothing yet.
+  // The cores follow the table's units.
   void joined() {
-    if (_config.systolic_array_split && _unit_table->array_unit() < 0 && _unit_table->num_units()) {
-      const int64_t u = _unit_table->find(_config.systolic_array_unit);
-      if (u < 0) {
-        spdlog::error("[TOGSim] systolic_array_split: the unit table has no array unit {}", _config.systolic_array_unit);
-        exit(EXIT_FAILURE);
-      }
-      _unit_table->set_array_unit((size_t)u, _config.vpu_num_lanes, _config.num_systolic_array_per_core);
-    }
     for (auto& core : _cores) core->set_unit_table(_unit_table.get());
   }
   void core_cycle();

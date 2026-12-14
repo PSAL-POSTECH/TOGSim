@@ -12,16 +12,16 @@ KERNELS = Path(__file__).resolve().parents[2] / "kernels"
 EXAMPLE = {
     "adaptive_avgpool": dict(tensors=(262144, 65536), cycles=[128], insts=(16, 4, 4, 16), total=2368),
     "attention": dict(tensors=(262144, 262144, 262144, 262144), cycles=[526, 21, 8, 8, 14, 16, 16, 526, 16],
-                      rows={0: 512, 7: 512}, insts=(768, 128, 2176, 768), total=170418),
+                      rows={0: 512, 7: 512}, insts=(768, 128, 2176, 768), total=304763),
     "bias_act": dict(tensors=(131072, 1024, 131072), cycles=[256], insts=(8, 4, 4, 8), total=1909),
     "bias_gelu": dict(tensors=(131072, 1024, 131072), cycles=[768], insts=(8, 4, 4, 8), total=3614),
     "concat": dict(tensors=(131072, 131072, 262144), cycles=[], insts=(32, 32, 0, 32), total=6589),
     "conv": dict(tensors=(82944, 147456, 65536), cycles=[16, 8214], rows={1: 8192}, insts=(432, 2, 20, 36),
-                 total=74476),
+                 total=148288),
     "embed_layernorm": dict(tensors=(1024, 1024, 131072), cycles=[640], insts=(8, 4, 4, 8), total=3187),
     "flatten": dict(tensors=(), cycles=[], insts=(0, 0, 0, 0), total=1),
     "gemm": dict(tensors=(131072, 262144, 131072), cycles=[128, 8230], rows={1: 8192}, insts=(32, 4, 20, 32),
-                 total=67548),
+                 total=133183),
     "global_avgpool": dict(tensors=(65536, 1024, 1024), cycles=[256, 14, 256], insts=(3, 3, 4, 3), total=1076),
     "kvcache_concat": dict(tensors=(393216, 131072, 262144, 262144), cycles=[128], insts=(4, 12, 4, 4), total=1942),
     "layernorm": dict(tensors=(131072, 131072, 512, 512, 1024, 1024, 131072), cycles=[192, 14, 14, 256],
@@ -35,7 +35,7 @@ CONV_NAMES = "I_C I_H I_W O_C O_H O_W K_H K_W S_H S_W D_H D_W P_T P_L P_B P_R"
 
 
 def replay(t, kernel, tensors, cycles, rows=None, shape=None, defines=(), log_level="info", **_):
-    """`kernel` on tpuv6e under the default systolic_array_split, `tensors` the bytes of its tensor arguments: tile i
+    """`kernel` on tpuv6e, `tensors` the bytes of its tensor arguments: tile i
     runs cycles[i], holds rows[i] TPUV6E_MXU.rows rows (0 without an entry) and, a tile without any, the vector unit."""
     rows = rows or {}
     units = [row for i, c in enumerate(cycles or [0])
@@ -288,13 +288,13 @@ CASES = [Case(f"example.{kernel}", example(kernel)) for kernel in EXAMPLE] + [
         (100, 200), "kernel gemm: it takes 3 shape arguments (M K N), tog_shape_args.txt gives 2")),
     Case("refused.shape_argument_below_one", refused(
         (128, 0, 256), "kernel gemm: shape argument 1 of (M K N) is 0, it must be at least 1")),
-    Case("conv.stride_2", conv_moves((64, 32, 64, 64, 16, 32, 3, 3, 2, 2, 1, 1, 1, 1, 1, 1), 149164)),
-    Case("conv.pad_0", conv_moves((64, 18, 18, 64, 16, 16, 3, 3, 1, 1, 1, 1, 0, 0, 0, 0), 74476)),
-    Case("conv.1x1_stride_2", conv_moves((64, 32, 32, 64, 16, 16, 1, 1, 2, 2, 1, 1, 0, 0, 0, 0), 8557)),
-    Case("conv.stride_2x1_pads_0_1_1_2", conv_moves((64, 32, 15, 64, 16, 16, 3, 3, 2, 1, 1, 1, 0, 1, 1, 2), 74797)),
-    Case("conv.dilation_2x3_pads_2_3_2_3", conv_moves((64, 16, 16, 64, 16, 16, 3, 3, 1, 1, 2, 3, 2, 3, 2, 3), 74821)),
+    Case("conv.stride_2", conv_moves((64, 32, 64, 64, 16, 32, 3, 3, 2, 2, 1, 1, 1, 1, 1, 1), 296820)),
+    Case("conv.pad_0", conv_moves((64, 18, 18, 64, 16, 16, 3, 3, 1, 1, 1, 1, 0, 0, 0, 0), 148288)),
+    Case("conv.1x1_stride_2", conv_moves((64, 32, 32, 64, 16, 16, 1, 1, 2, 2, 1, 1, 0, 0, 0, 0), 17019)),
+    Case("conv.stride_2x1_pads_0_1_1_2", conv_moves((64, 32, 15, 64, 16, 16, 3, 3, 2, 1, 1, 1, 0, 1, 1, 2), 148507)),
+    Case("conv.dilation_2x3_pads_2_3_2_3", conv_moves((64, 16, 16, 64, 16, 16, 3, 3, 1, 1, 2, 3, 2, 3, 2, 3), 148288)),
     Case("conv.7x7_stride_2_pad_3_of_3_channels", conv_moves(
-        (3, 32, 32, 64, 16, 16, 7, 7, 2, 2, 1, 1, 3, 3, 3, 3), 403838, tile_k=8, block=17)),
+        (3, 32, 32, 64, 16, 16, 7, 7, 2, 2, 1, 1, 3, 3, 3, 3), 805245, tile_k=8, block=17)),
     Case("conv.short_on_every_axis", conv_moves(
         (20, 10, 20, 70, 10, 20, 3, 3, 1, 1, 1, 1, 1, 1, 1, 1), 24249, tile_k=16,
         ids=set(range(0, 16, 2)) | set(range(1, 32, 2)))),

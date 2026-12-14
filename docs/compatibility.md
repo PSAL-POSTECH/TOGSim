@@ -34,13 +34,14 @@ at load, naming both versions, instead of simulating it wrongly: a TOG built aga
 refused as `built against version 1.1.0, TOGSim is version 2.0.0; rebuild the TOG`. The encoding
 is at least 0x10000, so the integer ABIs 1 to 17 of before 1.0.0 never pass for it: a TOG built
 against one is refused as `built against TOG ABI 16, TOGSim is version 2.0.0`
-([what changed](tog-api.md#from-the-integer-abis-to-100)).
+([what changed](#from-the-integer-abis-to-100)).
 
 ## Using TOGSim from another repository
 
 A consumer pins this repository as a git submodule by commit, builds it from source, and names it
 with one environment variable, `TOGSIM_DIR`: the header is `$TOGSIM_DIR/include/togsim.hpp`
-and the binary `$TOGSIM_DIR/build/bin/Simulator`. TOGSim itself reads no environment variable.
+and the binary `$TOGSIM_DIR/build/bin/Simulator`. TOGSim itself reads one environment variable,
+`TOGSIM_DRAM_THREADS`: the number of DRAM threads when `--dram_threads` does not give it.
 
 The binary finds `build/lib/libramulator.so` by an absolute path recorded at link time. Run it from
 the build tree it was built in; a build tree moved to another path does not start.
@@ -88,6 +89,12 @@ The breaking changes against 1.x, each explained below:
     active and idle add up to `Total_cycles`. `INST_ISSUED` lines of
     DMAs have no `async` field, a wait is counted in `MEMORY_BAR inst_count`, and the INST_IDs after
     a former synchronous load shift by one.
+11. **The array split is removed.** A compute takes its cycle table's cycles: 1.x shortened a
+    compute tile whose array rows exceed `vpu_num_lanes` by spreading them over
+    `num_systolic_array_per_core` arrays (`systolic_array_split: round_robin`, the default). The
+    config key `systolic_array_split` is no longer read; `num_systolic_array_per_core` and
+    `systolic_array_unit` stay, read by the compiler and the power model and not by TOGSim. A unit
+    table is optional on every config, and `[Config/Core]` drops `systolic_arrays_per_core`.
 
 ### Call order, and a compute blocks its work-item
 
@@ -138,15 +145,54 @@ togsim.hpp always passes `compute_type` 0; the unit table says which units a com
 values 1, 2 and 3 (raw C ABI only, the typed grouping) named the unit in the call instead. A TOG
 that passes any `compute_type` other than 0 is refused at load (`... with compute_type <n>: only 0
 is accepted ...`, exit 1). The config key `sa_weight_buffer_depth` went with them; a config that
-still states it runs and is warned that the key is not read. The output lines that reported the
+still states it runs and is warned that the key is no longer read (below). The output lines that reported the
 typed grouping went too: the `Systolic array [k]` and `Cross-lane unit` utilization lines (final
 and periodic) and their `units` in the `--result` file, whose active cycles were always 0; the
 `(GEMM: 0, Vector: N, XLU: 0)` after `COMP inst_count: N`; and `sa=-1` and `compute_type=0` on a
 `COMP` trace line.
 Without a unit table the one unit line is `Vector unit`.
 
+### Removed: the array split
+
+1.x took a compute tile's array rows from the unit table (the unit `systolic_array_unit` and
+`.rows`) and, with `systolic_array_split: round_robin` (the default), spread them over
+`min(num_systolic_array_per_core, ceil(rows / vpu_num_lanes))` arrays, which shortened the compute.
+2.0.0 has no array: a compute holds its core for its tile's cycle table cycles, whatever the unit
+table says, and the unit table only feeds the unit lines and the check that each unit fits the
+tile's cycles (`admitted <= capacity_per_cycle x cycles`). A table measured on one array runs
+longer than under 1.x on a config with more than one array: the gemm example, which 1.x ran with
+the split on, took 2719 cycles there (its computes of 600 cycles and 512 rows on two arrays ran
+344) and takes 6208 in 2.0.0, which also counts the in-order issue of 2.0.0.
+tpuv6e shipped `systolic_array_split: none`, so its totals do not move; tpuv3 (2 arrays) and tpuv4
+(4 arrays) shipped the split on, so a tile of theirs with more rows than lanes now takes its
+table's cycles. Bake the arrays into the cycle table: that is what tpuv6e's gem5 does (`vcix`
+`tpu_mxu_units: 2`).
+
+`systolic_array_split` is gone from every shipped config. A config that still states it runs as
+without it, and each removed key it states (`systolic_array_split`, `sa_weight_buffer_depth`) gets
+one `[warning]` line: `[TOGSim] config <path>: key <key> is no longer read by TOGSim (removed in
+2.0.0)`. It is not refused. `num_systolic_array_per_core` and `systolic_array_unit` stay in the
+shipped configs with their 1.x values: the compiler and the power model read them, TOGSim accepts
+them without a warning and does not read them. `--unit_table` and a session kernel's `tog_unit_table.tsv` are optional
+everywhere: a run without them prints the built-in `Vector unit` line. The refusals that existed
+only for the split are gone (`systolic_array_split (on by default) reads each tile's ... rows`,
+`systolic_array_split: the unit table has no array unit ...`, a `vpu_num_lanes` missing under the
+split), and the over-capacity refusal no longer mentions arrays. `[Config/Core] Core <i>:
+core_freq_mhz: <f>` drops `, systolic_arrays_per_core: <n>`. The frontend takes the array unit
+from `systolic_array_unit`, as in 1.x: `<unit>.rows`, and none without the key.
+
 ### The DMA engine is first in, first out
 
 A core's DMA engine takes the DMAs in the order they issued. 1.x kept loads and stores in two
 queues and started a waiting load before a waiting store, so a load could pass a store that issued
 before it.
+
+## From the integer ABIs to 1.0.0
+
+Before 1.0.0 the C ABI had an integer version of its own, 1 to 17. 1.0.0 is the first version
+that is both, and it adds `Attribute`, `Gather`, `scalar`, `element`, `extent`, `Tog::attributes`
+and the second list of `register_tog`, and removes `Desc.indirect`: an indirect DMA (a gather or
+scatter) takes its offsets from a runtime attribute through `Desc.gather`; TOGSim reads no index
+dump, and the `indirect_access` path is gone. A TOG that never named `.indirect` builds unchanged;
+any TOG must be rebuilt, as one built against an integer ABI is refused at load
+([the message](tog-abi.md#what-gets-a-run-refused)).

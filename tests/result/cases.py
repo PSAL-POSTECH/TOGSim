@@ -75,10 +75,10 @@ def tog_so_with_unit_table(t):
         run.fail(f"expected Core [0]'s three units and no wall clock (--tog_so prints none); got {got}")
 
 
-def tog_so_without_array_split(t):
-    """--tog_so with systolic_array_split: none and no unit table: the vector unit is the one unit."""
+def tog_so_without_unit_table(t):
+    """--tog_so without a unit table: the vector unit is the one unit."""
     path = t.work_dir / "result.json"
-    run = t.execute("Simulator", ["--config", t.machine(systolic_array_split="none"), "--tog_so",
+    run = t.execute("Simulator", ["--config", t.machine(), "--tog_so",
                                   t.tog("../outputs/every_instruction_tog.cpp", tensors=[1 << 20] * 5),
                                   "--cycle_table", t.table("cycles", [(600, 0)]), "--result", path]).expect_ok()
     got = read(run, path)
@@ -127,7 +127,7 @@ def unwritable_path_is_refused(t):
 
 
 CASES = [Case("tog_so_with_unit_table", tog_so_with_unit_table),
-         Case("tog_so_without_array_split", tog_so_without_array_split),
+         Case("tog_so_without_unit_table", tog_so_without_unit_table),
          Case("session_of_two_kernels", session_of_two_kernels),
          Case("no_option_no_file", no_option_no_file),
          Case("unwritable_path_is_refused", unwritable_path_is_refused)]

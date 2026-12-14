@@ -6,7 +6,6 @@ num_cores: N
 core_freq_mhz: N
 core_stats_print_period_cycles: N
 num_systolic_array_per_core: N
-systolic_array_split: round_robin
 dma_load_latency_cycles: N
 dma_load_ready_cycles: N
 dma_store_latency_cycles: N
@@ -28,9 +27,8 @@ icnt_freq_mhz: N
 icnt_injection_ports_per_core: N
 compiler:
   spad_scoped_kb_per_lane: N
-systolic_array_unit: TPUV6E_MXU
 [info] [Config/Core] core_id: N, partition_id: N (no partition section)
-[info] [Config/Core] Core N: core_freq_mhz: N, systolic_arrays_per_core: N
+[info] [Config/Core] Core N: core_freq_mhz: N
 [info] [Config/DRAM] Ramulator2 config path: <path>
 [info] [Config/DRAM] Ramulator2 configuration :
 [info] [Config/DRAM] Total bandwidth N.N GB/s, N MHz, N channels, N bytes per request

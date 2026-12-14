@@ -14,17 +14,15 @@ def rows(tile=TILE, **admitted):
     return [(tile, *units[unit], admitted[unit]) for unit in units if unit in admitted]
 
 
-def refusal(admitted, work, unit, takes, window, capacity=1, arrays=1, table=None, tile=TILE):
+def refusal(admitted, work, unit, takes, window, capacity=1, tile=TILE):
     """The refusal of work-item 0 (key 7) for `tile` admitting `admitted` `work` to `unit`, which takes `takes` in
-    the `window` cycles the array split leaves of the cycle table's `table`, after the TOG's path."""
-    each = f" on each of {arrays} arrays" if arrays > 1 else ""
-    left = f"; the array split leaves {window} of the cycle table's {table} cycles" if table else ""
+    the tile's `window` cycles, after the TOG's path."""
     return (f"work-item 0 (key 7) computes tile id {tile}, whose unit table row admits {admitted} {work} to {unit}, "
-            f"and the unit takes {takes} in the tile's {window} cycles ({capacity} per cycle{each}{left})")
+            f"and the unit takes {takes} in the tile's {window} cycles ({capacity} per cycle)")
 
 
 def replay(t, cycles, units, *defines, **machine):
-    """--tog_so: the TOG on tpuv6e (2 arrays per core, 128 lanes) with `machine` set; tile 1 takes `cycles`, tile 0
+    """--tog_so: the TOG on tpuv6e with `machine` set; tile 1 takes `cycles`, tile 0
     ten cycles, `units` is the unit table."""
     return t.simulate(t.tog(TOG, defines, tensors=(MIB, MIB)), t.machine(**machine), [10, cycles], units)
 
@@ -59,18 +57,13 @@ def expect_computes(run, *cycles):
 
 
 LIMITS = {
-    "array_unit_on_one_array": (
-        100, dict(array=100), 100, "array", refusal(101, "rows", "TPUV6E_MXU.rows", 100, 100),
-        dict(num_systolic_array_per_core=4)),
-    "array_unit_over_two_arrays": (
-        512, dict(array=512), 256, "array", refusal(513, "rows", "TPUV6E_MXU.rows", 512, 256, arrays=2, table=512),
-        {}),
-    "array_unit_without_the_split": (
-        512, dict(array=512), 512, "array", refusal(513, "rows", "TPUV6E_MXU.rows", 512, 512),
-        dict(systolic_array_split="none")),
+    "array_unit": (
+        100, dict(array=100), 100, "array", refusal(101, "rows", "TPUV6E_MXU.rows", 100, 100), {}),
+    "array_unit_of_512_rows": (
+        512, dict(array=512), 512, "array", refusal(513, "rows", "TPUV6E_MXU.rows", 512, 512), {}),
     "vector_unit": (
         600, dict(array=0, Vpu=600), 600, "Vpu", refusal(601, "cycles", "Vpu", 600, 600), {}),
-    "vector_unit_beside_a_split_array": (
+    "vector_unit_beside_the_array": (
         700, dict(array=512, Vpu=700), 700, "Vpu", refusal(701, "cycles", "Vpu", 700, 700), {}),
     "unit_of_capacity_12": (
         600, dict(array=0, Issue=7200), 600, "Issue", refusal(7201, "micro-ops", "Issue", 7200, 600, capacity=12),
@@ -100,11 +93,11 @@ TIMINGS = {
 
 
 def refused_at_every_timing(machine):
-    """128 rows on one array (of four) in 100 cycles, with a row of TIMINGS set: the refusal is the tile's, whenever
+    """128 rows in 100 cycles, with a row of TIMINGS set: the refusal is the tile's, whenever
     its compute would have run and however long a statistics interval is."""
     saying = refusal(128, "rows", "TPUV6E_MXU.rows", 100, 100)
     return lambda t: expect_refused_before_the_run(
-        replay(t, 100, rows(array=128), num_systolic_array_per_core=4, **machine), saying, t.work_dir / "tog.so")
+        replay(t, 100, rows(array=128), **machine), saying, t.work_dir / "tog.so")
 
 
 def no_cycles_admit_nothing(t):
@@ -116,12 +109,12 @@ def no_cycles_admit_nothing(t):
 
 def tile_no_compute_names_is_not_measured(t):
     """Tile 0 admits 999 rows in its ten cycles and no compute names it: the run is that of the table without those
-    rows. Named (TILE_ID=0), it is refused: the split leaves the tile one cycle, and two arrays take two rows."""
+    rows. Named (TILE_ID=0), it is refused: its ten cycles take ten rows."""
     fits, over = rows(array=512), rows(array=512) + rows(0, array=999)
     totals = [replay(t, 600, units).expect_ok().total_cycles() for units in (fits, over)]
     if totals[0] != totals[1]:
         raise Failure(f"expected one total with and without the rows of tile 0, got {totals}")
-    saying = refusal(999, "rows", "TPUV6E_MXU.rows", 2, 1, arrays=2, table=10, tile=0)
+    saying = refusal(999, "rows", "TPUV6E_MXU.rows", 10, 10, tile=0)
     expect_refused_before_the_run(replay(t, 600, over, "TILE_ID=0"), saying, t.work_dir / "tog.so")
 
 
@@ -133,13 +126,13 @@ def expect_launch_refused(run, command, saying, so):
 
 
 def session_filled_exactly_runs(t):
-    expect_computes(session(t, (512, rows(array=512)), (512, rows(array=512))), 256, 256)
+    expect_computes(session(t, (512, rows(array=512)), (512, rows(array=512))), 512, 512)
 
 
 def session_one_more_refused(t):
     """The launch is refused: the line is the command's, and names the kernel's tog.so."""
     expect_launch_refused(session(t, (512, rows(array=513))), 0,
-                          refusal(513, "rows", "TPUV6E_MXU.rows", 512, 256, arrays=2, table=512),
+                          refusal(513, "rows", "TPUV6E_MXU.rows", 512, 512),
                           t.work_dir / "k0" / "tog.so")
 
 
@@ -147,7 +140,7 @@ def session_second_kernel_refused(t):
     """Kernel 0 fills its tile and kernel 1 admits one row more: the session ends at kernel 1's launch, and the line
     names the tile id as kernel 1's TOG does, not its row in the joined table."""
     expect_launch_refused(session(t, (512, rows(array=512)), (512, rows(array=513))), 1,
-                          refusal(513, "rows", "TPUV6E_MXU.rows", 512, 256, arrays=2, table=512),
+                          refusal(513, "rows", "TPUV6E_MXU.rows", 512, 512),
                           t.work_dir / "k1" / "tog.so")
 
 

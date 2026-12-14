@@ -31,8 +31,8 @@ REFUSED = {
 
 
 def replay(t, *defines):
-    """versioned_tog.cpp on tpuv6e without the array split, its one compute tile 100 cycles."""
-    return t.simulate(t.tog("versioned_tog.cpp", defines, tensors=()), t.machine(systolic_array_split="none"),
+    """versioned_tog.cpp on tpuv6e, its one compute tile 100 cycles."""
+    return t.simulate(t.tog("versioned_tog.cpp", defines, tensors=()), t.machine(),
                       cycles=[100])
 
 
@@ -72,7 +72,7 @@ def session_compute_type_refused(t):
     write_table(home / "tog_tile_cycles.tsv", [(100, 0)])
     stream = t.work_dir / "commands.txt"
     stream.write_text(f"LAUNCH_KERNEL,0,0,0,{home}/kernel,{home}/attributes,0\nDEVICE_SYNC,0,0,0,-,-,0\n")
-    run = t.execute("Simulator", ["--config", t.machine(systolic_array_split="none"), "--models_list", stream,
+    run = t.execute("Simulator", ["--config", t.machine(), "--models_list", stream,
                                   "--log_level", "trace"])
     run.expect_refused(f"[TOGSim] TOG {home}/tog.so: work-item 0 (key 0) computes tile id 0 with compute_type 1: only "
                        "0 is accepted", exit=1)

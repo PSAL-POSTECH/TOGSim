@@ -16,16 +16,6 @@ Core::Core(uint32_t id, SimulationConfig config)
   _spad_capacity = config.spad_bytes_per_lane;  // 0 = no limit
 }
 
-// The cycles a compute runs and the arrays it is spread over are its tile's window in the unit table
-// (UnitTable::window); without a unit table, its table cycles.
-cycle_type Core::split_compute_cycles(const std::shared_ptr<Instruction>& inst) const {
-  const cycle_type cc = inst->get_compute_cycle();
-  if (!_unit_table) return cc;
-  const UnitTable::Window w = _unit_table->window(inst->get_tile_id(), cc);
-  inst->array_split = w.n_eff;
-  return (cycle_type)w.cycles;
-}
-
 void Core::apply_due(const DueAction& a) {
   switch (a.kind) {
     case DueAction::WakeBar: {
@@ -234,13 +224,6 @@ bool Core::issue_head(Tile& tile) {
         break;
       case Opcode::COMP: {
         if (inst->get_compute_cycle() > 0 && _core_cycle < _compute_busy_until) return false;
-        inst->set_compute_cycle(split_compute_cycles(inst));
-        if (inst->get_compute_cycle() > 0 && !_vu_compute_pipeline.empty()
-            && _vu_compute_pipeline.back()->finish_cycle > _core_cycle) {
-          spdlog::error("[TOGSim] Core {} issued a compute at {} into a pipeline busy until {}",
-                        _id, _core_cycle, _vu_compute_pipeline.back()->finish_cycle);
-          exit(EXIT_FAILURE);
-        }
         inst->finish_cycle = _core_cycle + inst->get_compute_cycle();
         record_unit_window(inst);
         if (inst->get_compute_cycle() == 0) {   // finishes at issue, takes no slot
@@ -460,9 +443,7 @@ void Core::print_stats() {
   bool units_ok = true;
   if (_unit_table) {
     for (size_t u = 0; u < _unit_table->num_units(); u++)
-      units_ok = ((int64_t)u == _unit_table->array_unit()
-                    ? _unit_table->print_spread(fmt::format("Core [{}]", _id), u, _stat_tot_unit_credit.at(u), _core_cycle)
-                    : _unit_table->print(fmt::format("Core [{}]", _id), u, _stat_tot_unit_admitted.at(u), _core_cycle, true))
+      units_ok = _unit_table->print(fmt::format("Core [{}]", _id), u, _stat_tot_unit_admitted.at(u), _core_cycle, true)
                  && units_ok;
   }
   float dram_bw = _config.dram_req_size * _stat_tot_mem_response * _config.core_freq_mhz / (_core_cycle * 1000); // B/cycle
@@ -505,16 +486,16 @@ void Core::record_unit_window(const std::shared_ptr<Instruction>& inst) {
   if (!_unit_table || !_config.core_print_interval || !_unit_table->has_rows(inst->get_tile_id())) return;
   const cycle_type cc = inst->get_compute_cycle();
   if (cc == 0) {
-    _unit_table->accumulate(inst->get_tile_id(), 1.0, _stat_unit_spread, inst->array_split);
+    _unit_table->accumulate(inst->get_tile_id(), 1.0, _stat_unit_spread);
     return;
   }
-  _unit_windows.push_back({inst->finish_cycle - cc, inst->finish_cycle, inst->get_tile_id(), inst->array_split});
+  _unit_windows.push_back({inst->finish_cycle - cc, inst->finish_cycle, inst->get_tile_id()});
 }
 
 void Core::credit_unit_windows(cycle_type lo, cycle_type hi) {
   for (const auto& w : _unit_windows) {
     const cycle_type a = std::max(w.start, lo), b = std::min(w.end, hi);
-    if (b > a) _unit_table->accumulate(w.tile_id, (double)(b - a) / (double)(w.end - w.start), _stat_unit_spread, w.n_eff);
+    if (b > a) _unit_table->accumulate(w.tile_id, (double)(b - a) / (double)(w.end - w.start), _stat_unit_spread);
   }
   _unit_windows.erase(std::remove_if(_unit_windows.begin(), _unit_windows.end(),
                                      [hi](const UnitWindow& w) { return w.end <= hi; }),

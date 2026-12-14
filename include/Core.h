@@ -65,7 +65,6 @@ class Core {
     _stat_tot_unit_credit.resize(t->num_units(), 0.0);
   }
   const std::vector<uint64_t>& get_tot_unit_admitted() const { return _stat_tot_unit_admitted; }
-  const std::vector<double>& get_tot_unit_credit() const { return _stat_tot_unit_credit; }
   cycle_type get_core_cycle() const { return _core_cycle; }
 
 
@@ -75,12 +74,12 @@ class Core {
   bool issue_head(Tile& tile);   // in-order issue of one work-item's head (see Core.cc)
   void vu_cycle();
   void update_stats();
-  // Called once per finished instruction; counts a compute's tile into the unit table, and its
-  // per-array credit (the array unit over the compute's N_eff) into _stat_tot_unit_credit.
+  // Called once per finished instruction; counts a compute's tile into the unit table, and into
+  // _stat_tot_unit_credit, against which the periodic credit is checked.
   void count_unit_admitted(const std::shared_ptr<Instruction>& inst) {
     if (!_unit_table || inst->get_opcode() != Opcode::COMP) return;
     _unit_table->accumulate(inst->get_tile_id(), _stat_unit_admitted);
-    _unit_table->accumulate(inst->get_tile_id(), 1.0, _stat_tot_unit_credit, inst->array_split);
+    _unit_table->accumulate(inst->get_tile_id(), 1.0, _stat_tot_unit_credit);
   }
   // Periodic --unit_table credit: a compute with unit rows spreads its tile's admissions
   // evenly over its execution window [finish - compute_cycle, finish); a zero-length
@@ -90,9 +89,6 @@ class Core {
   void credit_unit_windows(cycle_type lo, cycle_type hi);
   // A work-item ended: the spad it took when it entered is free again.
   void release_spad(const std::shared_ptr<Tile>& tile);
-  // The cycles a compute runs: its table cycles, shortened under systolic_array_split by
-  // spreading its array unit's rows over the arrays (see SimulationConfig::systolic_array_split).
-  cycle_type split_compute_cycles(const std::shared_ptr<Instruction>& inst) const;
   void process_due_events();   // drain _due_events due this cycle
   void start_dma(std::shared_ptr<Instruction> inst, uint32_t latency);
   void apply_due(const DueAction& a);
@@ -118,8 +114,8 @@ class Core {
   const UnitTable* _unit_table = nullptr;
   std::vector<uint64_t> _stat_unit_admitted;
   std::vector<uint64_t> _stat_tot_unit_admitted;
-  struct UnitWindow { cycle_type start, end; int64_t tile_id; uint32_t n_eff; };
-  std::vector<double> _stat_tot_unit_credit;   // per-array admissions of the finished computes
+  struct UnitWindow { cycle_type start, end; int64_t tile_id; };
+  std::vector<double> _stat_tot_unit_credit;   // admissions of the finished computes
   std::vector<UnitWindow> _unit_windows;
   std::vector<double> _stat_unit_spread;       // this interval's time-spread credit
   std::vector<double> _stat_tot_unit_spread;   // summed over the printed intervals

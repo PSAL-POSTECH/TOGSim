@@ -28,8 +28,7 @@ Simulator::Simulator(SimulationConfig config, YAML::Node hardware_config_yaml)
   _cores.resize(_n_cores);
   for (int core_index = 0; core_index < _n_cores; core_index++) {
     if (config.core_type[core_index] == CoreType::WS_MESH) {
-      spdlog::info("[Config/Core] Core {}: core_freq_mhz: {}, systolic_arrays_per_core: {}",
-                   core_index, config.core_freq_mhz, config.num_systolic_array_per_core);
+      spdlog::info("[Config/Core] Core {}: core_freq_mhz: {}", core_index, config.core_freq_mhz);
       _cores.at(core_index) = std::make_unique<Core>(core_index, _config);
     } else {
       throw std::runtime_error(fmt::format("Not implemented Core type {} ",
@@ -305,14 +304,11 @@ void Simulator::print_core_stat()
     bool ok = true;
     for (size_t u = 0; u < _unit_table->num_units(); u++) {
       uint64_t admitted = 0, cycles = 0;
-      double credit = 0;
       for (auto& core : _cores) {
         admitted += core->get_tot_unit_admitted().at(u);
-        credit += core->get_tot_unit_credit().at(u);
         cycles += core->get_core_cycle();
       }
-      ok = ((int64_t)u == _unit_table->array_unit() ? _unit_table->print_spread("Total", u, credit, cycles)
-                                                    : _unit_table->print("Total", u, admitted, cycles, true)) && ok;
+      ok = _unit_table->print("Total", u, admitted, cycles, true) && ok;
     }
     if (!ok) {
       spdlog::error("[TOGSim] --unit_table: a unit admitted more than its capacity allows");

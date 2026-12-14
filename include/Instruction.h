@@ -53,7 +53,6 @@ class Instruction : public std::enable_shared_from_this<Instruction> {
   void set_overlapping_cycle(cycle_type cycle) { overlapping_cycle = cycle; }
   cycle_type get_overlapping_cycle() { return overlapping_cycle; }
   cycle_type get_compute_cycle() { return compute_cycle; }
-  void set_compute_cycle(cycle_type cycle) { compute_cycle = cycle; }
   void set_tensor_tiling(std::shared_ptr<const TensorTiling> t) { _tiling = std::move(t); }
   // A gather or scatter: element e of the tile (row-major) also moves by offsets[e] elements.
   void set_element_offsets(std::vector<int64_t> offsets) { _element_offsets = std::move(offsets); }
@@ -82,7 +81,6 @@ class Instruction : public std::enable_shared_from_this<Instruction> {
   }
   uint64_t get_global_inst_id() const { return _global_inst_id; }
   cycle_type finish_cycle = 0;
-  uint32_t array_split = 1;     // N_eff: the arrays systolic_array_split spread it over
 
   bool finished=false;
   int subgraph_id = 0;

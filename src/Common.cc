@@ -52,8 +52,15 @@ static uint64_t spad_bytes_per_lane(ConfigReader& config) {
 }
 
 // Keys of a machine config that other tools read and TOGSim does not: isa (the compiler's, and the frontend's vector
-// length), vcix, address_map and compiler. Any other key nothing in initialize_config looks up is named in a warning.
-static const std::set<std::string> kReadElsewhere = {"isa", "vcix", "address_map", "compiler"};
+// length), vcix, address_map, compiler, num_systolic_array_per_core and systolic_array_unit (the compiler's and the
+// power model's; systolic_array_unit is also the frontend's array unit), and vpu_num_lanes (the frontend's; TOGSim
+// reads it only to check a core_spad_size_kb). Any other key nothing in initialize_config looks up is named in a
+// warning.
+static const std::set<std::string> kReadElsewhere = {"isa", "vcix", "address_map", "compiler",
+                                                     "num_systolic_array_per_core", "systolic_array_unit",
+                                                     "vpu_num_lanes"};
+// Keys 2.0.0 removed: an old config that still states one runs, and each is named once as no longer read.
+static const std::set<std::string> kRemoved = {"sa_weight_buffer_depth", "systolic_array_split"};
 
 SimulationConfig initialize_config(const YAML::Node& yaml,
                                      const std::string& config_file_path) {
@@ -86,39 +93,12 @@ SimulationConfig initialize_config(const YAML::Node& yaml,
   }
 
   parsed_config.core_freq_mhz = get_config_value<uint32_t>(config, "core_freq_mhz");
-  if (config["num_systolic_array_per_core"])
-    parsed_config.num_systolic_array_per_core = config["num_systolic_array_per_core"].as<uint32_t>();
   parsed_config.spad_bytes_per_lane = spad_bytes_per_lane(config);
   parsed_config.core_print_interval = get_config_value<uint32_t>(config, "core_stats_print_period_cycles");
-  if (config["systolic_array_split"]) {
-    const std::string split = config["systolic_array_split"].as<std::string>();
-    if (split != "none" && split != "round_robin")
-      throw std::runtime_error(fmt::format("systolic_array_split: {} (none | round_robin)", split));
-    parsed_config.systolic_array_split = split == "round_robin";
-  }
-  if (config["systolic_array_unit"]) {
-    const YAML::Node unit = config["systolic_array_unit"];
-    if (!unit.IsScalar() || unit.Scalar().empty())
-      throw std::runtime_error(fmt::format("systolic_array_unit: {} is not a name, the unit table's name of the "
-                                           "array unit", YAML::Dump(unit)));
-    // Stopgap: the config names the array's component (TPUV6E_MXU), and its unit is that component's rows counter.
-    parsed_config.systolic_array_unit = unit.Scalar() + ".rows";
-    if (!parsed_config.systolic_array_split)
-      throw std::runtime_error(fmt::format("systolic_array_unit: {} is ignored without systolic_array_split: "
-                                           "round_robin", unit.Scalar()));
-  } else if (parsed_config.systolic_array_split) {
-    throw std::runtime_error("systolic_array_split: round_robin (the default) needs systolic_array_unit, the unit "
-                             "table's name of the array unit; systolic_array_split: none runs without it");
-  }
-  if (config["vpu_num_lanes"])
-    parsed_config.vpu_num_lanes = config["vpu_num_lanes"].as<uint32_t>();
   if (config["dma_load_latency_cycles"])
     parsed_config.dma_load_latency = config["dma_load_latency_cycles"].as<uint32_t>();
   if (config["dma_store_latency_cycles"])
     parsed_config.dma_store_latency = config["dma_store_latency_cycles"].as<uint32_t>();
-  if (parsed_config.systolic_array_split && parsed_config.vpu_num_lanes == 0)
-    throw std::runtime_error("systolic_array_split: round_robin (the default) needs vpu_num_lanes; "
-                             "systolic_array_split: none runs without it");
 
   /* DRAM config */
   std::string dram_type_str = get_config_value<std::string>(config, "dram_type");
@@ -226,7 +206,9 @@ SimulationConfig initialize_config(const YAML::Node& yaml,
   }
   for (const auto& entry : yaml) {
     const std::string key = entry.first.as<std::string>();
-    if (!config.read().count(key) && !kReadElsewhere.count(key))
+    if (kRemoved.count(key))
+      spdlog::warn("[TOGSim] config {}: key {} is no longer read by TOGSim (removed in 2.0.0)", config_file_path, key);
+    else if (!config.read().count(key) && !kReadElsewhere.count(key))
       spdlog::warn("[TOGSim] config {}: key {} is not read by TOGSim", config_file_path, key);
   }
   return parsed_config;

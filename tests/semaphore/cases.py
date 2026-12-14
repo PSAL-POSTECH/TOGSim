@@ -14,8 +14,8 @@ REFUSED = {
 
 
 def replay(t, *defines):
-    """The TOG on tpuv6e without the array split (it brings no unit table), its one compute tile 200 cycles."""
-    return t.simulate(t.tog(TOG, defines), t.machine(systolic_array_split="none"), cycles=[200])
+    """The TOG on tpuv6e (it brings no unit table), its one compute tile 200 cycles."""
+    return t.simulate(t.tog(TOG, defines), t.machine(), cycles=[200])
 
 
 def barrier_waits_both_loads(t):
@@ -31,9 +31,9 @@ def barrier_waits_both_loads(t):
 
 
 def rewait(t, *defines):
-    """The re-wait TOG on tpuv6e without the array split: the in-place compute (tile 0) 2000 cycles."""
+    """The re-wait TOG on tpuv6e: the in-place compute (tile 0) 2000 cycles."""
     return t.simulate(t.tog("rewait_follows_inplace_write_tog.cpp", defines),
-                      t.machine(systolic_array_split="none"), cycles=[2000])
+                      t.machine(), cycles=[2000])
 
 
 def rewait_follows_inplace_write(t):
@@ -57,7 +57,7 @@ def session_wrong_count_refused_at_sync(t):
     stream = t.work_dir / "commands.txt"
     stream.write_text(f"LAUNCH_KERNEL,0,0,0,{home}/kernel,{home}/attributes,0\nDEVICE_SYNC,0,0,0,-,-,0\n")
     for spad in ({}, dict(vpu_spad_size_kb_per_lane=None)):
-        machine = t.machine(systolic_array_split="none", **spad)
+        machine = t.machine(**spad)
         run = t.execute("Simulator", ["--config", machine, "--models_list", stream, "--log_level", "trace"])
         run.expect_refused("Error processing command 0 (type: DEVICE_SYNC): [TOGSim] wait expects another element "
                            "count", exit=1)

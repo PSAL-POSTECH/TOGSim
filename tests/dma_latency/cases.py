@@ -25,12 +25,12 @@ def work_item(t, body, **machine):
     of tpuv6e's 128 lanes), compute 200."""
     tog = t.tog(WORK_ITEM, (f"BODY={body}", "SIZES=0,16384,16384", "ITEMS=1", "SPAD=256"),
                 tensors=(256 * MIB, 256 * MIB))
-    return t.simulate(tog, t.machine(systolic_array_split="none", **machine), cycles=[200]).expect_ok()
+    return t.simulate(tog, t.machine(**machine), cycles=[200]).expect_ok()
 
 
 def barrier(t, **machine):
     """The semaphore TOG: two loads, one barrier on both, one compute."""
-    return t.simulate(t.tog(BARRIER), t.machine(systolic_array_split="none", **machine), cycles=[200]).expect_ok()
+    return t.simulate(t.tog(BARRIER), t.machine(**machine), cycles=[200]).expect_ok()
 
 
 def grows_by(run, base, cycles):

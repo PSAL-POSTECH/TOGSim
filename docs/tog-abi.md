@@ -66,8 +66,10 @@ together wait theirs at the same time.
 
 ## Computes
 
-A compute that lists one buffer in both `.reads` and `.writes` updates it in place, which is how
-the gemm example chains its accumulate steps.
+A compute blocks its work-item until it finishes, so the gemm example's accumulate steps run one
+after another because they are called one after another; the buffers order nothing. `.reads` and
+`.writes` are for the check that no buffer a load fills is read before its wait, and say what a
+compute uses: one buffer in both updates it in place.
 
 ## Waits
 
@@ -177,9 +179,8 @@ TOGSim does not produce the cycle table or the unit table; it only reads them. S
 models one core at the level of a single compute has to supply them.
 
 - **In the compiler flow** gem5 does: its model of the core runs each kind of compute tile and
-  reports its cycles and, for each hardware unit, what the unit took in. That is also why
-  the array unit is the config's `systolic_array_unit` and `.rows`: `TPUV6E_MXU.rows` is the name
-  Coprocessor's libtpuv6e.so gives it.
+  reports its cycles and, for each hardware unit, what the unit took in. `TPUV6E_MXU.rows`, the
+  array unit of the examples, is the name Coprocessor's libtpuv6e.so gives it.
 - **By hand**, take the numbers from whatever you trust for your core: an RTL or cycle-accurate
   simulation of one compute tile, or an estimate. Every example in `examples/` uses made-up round
   numbers.
@@ -200,7 +201,7 @@ There is no default table. Give it no header line or comments: the reader takes 
 until one fails to parse, so a header leaves it without a row. A table without a row suits a TOG
 that has no compute.
 
-## The unit table and the array split
+## The unit table
 
 Exactly five **tab-separated** fields per line, with no header and no comments. Empty lines are
 skipped.
@@ -212,58 +213,38 @@ tile_id	unit	unit_of_work	capacity_per_cycle	admitted
 | Field | Meaning |
 |---|---|
 | `tile_id` | The compute tile the row describes. |
-| `unit` | The name of a hardware unit. Names are yours, except that the systolic array must be called the config's `systolic_array_unit` and `.rows` (`TPUV6E_MXU.rows` on tpuv6e). |
+| `unit` | The name of a hardware unit. Names are yours (`TPUV6E_MXU.rows` for the systolic array in the examples). |
 | `unit_of_work` | What the unit counts: `rows`, `cycles`, ... A name; it appears in messages. The same on every row of a unit. |
 | `capacity_per_cycle` | How many of those the unit can take in per cycle. An integer above 0, the same on every row of a unit. |
 | `admitted` | How many the unit took in during **one** run of the compute tile. |
 
 At most one row per `tile_id` and unit. A compute whose `tile_id` has no rows at all still runs:
-it adds nothing to any unit, the array split leaves it whole, and TOGSim says so once per TOG in a
+it adds nothing to any unit, and TOGSim says so once per TOG in a
 `[warning]` line ([tutorial step 6](tutorial.md#6-mistakes-what-togsim-refuses-and-what-it-does-not)). Rows of a `tile_id` that no compute names are ignored.
 `--unit_table <file>` names the table; in a session it is `tog_unit_table.tsv` in the kernel's
 directory.
 
-The table does two things.
+The table does not change a compute's cycles, which are the cycle table's; it gives the unit
+lines and a check.
 
 **Utilization.** A unit's busy cycles are `admitted / capacity_per_cycle`, summed over the
 computes that ran. The final statistics print one line per unit:
-`Core [0] : Vpu utilization(%): 4.41, active_cycles: 250, idle_cycles: 5425` is 2 x 50 + 150 busy
-cycles of 5675. A unit that comes out above 100% ends the run with an error.
-
-**The array split.** With `systolic_array_split: round_robin`, which is the default, a compute
-tile whose array rows exceed `vpu_num_lanes` is spread over several arrays and gets shorter. For a
-compute tile of `cc` cycles:
-
-```text
-B_sys  = array admitted / array capacity_per_cycle              cycles of array work in the compute
-N_eff  = min(num_systolic_array_per_core, max(1, ceil(array admitted / vpu_num_lanes)))
-cycles = cc                                                       if N_eff is 1
-cycles = clamp(ceil(cc - B_sys + max(B_sys / N_eff, every other unit's admitted / capacity)), 1, cc)
-```
-
-Here `array` is the unit `systolic_array_unit` names. With the gemm numbers: `cc` 600, 512 rows, 2
-arrays, 128 lanes give `N_eff` 2 and 600 - 512 + max(256, 50) = 344. The array unit's utilization line counts a split compute as
-`B_sys / N_eff`, the busy time of one array.
+`Core [0] : Vpu utilization(%): 4.03, active_cycles: 250, idle_cycles: 5958` is 2 x 50 + 150 busy
+cycles of 6208. A unit that comes out above 100% ends the run with an error.
 
 **What a tile's cycles hold.** A unit cannot be busy for longer than the compute runs, so every row
-of a compute tile must fit the cycles the tile gets, which are `cycles` above (`cc` without the
-split, with `N_eff` 1, or when `cc` is 0):
+of a compute tile must fit the tile's `cc` cycles:
 
 ```text
-admitted <= capacity_per_cycle x cycles             every unit but the array
-admitted <= capacity_per_cycle x cycles x N_eff     the array unit: each of its N_eff arrays takes its share
+admitted <= capacity_per_cycle x cc
 ```
 
 A TOG with a compute whose `tile_id` has a row above that is
 [refused](#what-gets-a-run-refused) while it is loaded, before anything is simulated: 128 rows at
-1 per cycle do not fit a tile of 100 cycles on one array, and a tile of 0 cycles admits nothing.
-Under the split a tile needs about `cc >= B_sys`: 512 rows fit a `cc` of 512 (the compute then
-runs 256 cycles, 256 rows on each of two arrays) and 513 rows do not.
+1 per cycle do not fit a tile of 100 cycles, and a tile of 0 cycles admits nothing.
 
-The split is on by default, for tables measured on one array. tpuv6e turns it off: its gem5 times
-both arrays (`vcix` `tpu_mxu_units: 2`), and its array unit's capacity counts both. **Every other
-shipped config needs a unit table that has rows of its array unit.** To run without one, set
-`systolic_array_split: none` in the machine config (`examples/minimal.yml` does).
+A unit table is optional: without one a run prints the built-in `Vector unit` line instead of the
+unit lines.
 
 ## What gets a run refused
 
@@ -281,10 +262,8 @@ shipped config needs a unit table that has rows of its array unit.** To run with
 | `[TOGSim] --tog_so needs --cycle_table: the TOG's computes take their cycles from it` | 1 | No `--cycle_table`. | Give the table. |
 | `[TOGSim] cycle table <file> cannot be opened: the TOG's computes take their cycles from it` | 1 | The path of the cycle table is wrong. | Fix the path. |
 | `[TOGSim] TOG <so>: work-item 0 (key 0) computes tile id 0, which the cycle table does not hold (it has no line)` | 1 | The cycle table has a header line, so no row was read. | Remove the header. |
-| `[TOGSim] systolic_array_split (on by default) reads each tile's TPUV6E_MXU.rows rows; give --unit_table, or set systolic_array_split: none` | 1 | No `--unit_table` on a machine with the array split. | Give the table, or turn the split off. |
 | `[TOGSim] --unit_table <file> line 1: expected 5 tab-separated fields (...), got 1` | 1 | The line is separated by spaces, or is a comment. | Use tabs and nothing else. |
 | `[TOGSim] --unit_table <file> line 1: tile_id 'tile_id' is not a non-negative integer` | 1 | The table has a header line. | Remove it. |
-| `[TOGSim] systolic_array_split: the unit table has no array unit TPUV6E_MXU.rows` | 1 | The first unit table that has rows has none for the array unit. | Add a row of it, or turn the split off. |
 | `[TOGSim] <dir>/tog_tensor_bytes.txt is absent: the TOG's tensor arguments have no addresses` | 1 | No `tog_tensor_bytes.txt` beside `tog.so`. | Create it. |
 | `togsim: dlopen failed: valid.so: cannot open shared object file: No such file or directory` | 1 | `--tog_so` has no `/` in it, so the loader searches the library path, not the current directory. | Write `./valid.so`. |
 | `what():  core_spad_size_kb: a work-item states its spad per lane, so the spad is stated by vpu_spad_size_kb_per_lane (and vpu_num_lanes)` | 134 | The config states the spad by `core_spad_size_kb` alone. | State `vpu_spad_size_kb_per_lane` ([keys](config-keys.md)). |
@@ -314,10 +293,10 @@ symbol, semaphore counts, `ndim`, a negative `.spad`) are ones a TOG built on to
 | `--unit_table <file>: cannot open` | The unit table is not there. |
 | `unit <name> disagrees with line <n> on unit_of_work/capacity` | Two rows of one unit differ in `unit_of_work` or `capacity_per_cycle`. |
 | `second row for tile <id> unit <name>` | Two rows for the same `tile_id` and unit. |
-| `TOG <so>: work-item <n> (key <k>) computes tile id <id>, whose unit table row admits 128 rows to TPUV6E_MXU.rows, and the unit takes 100 in the tile's 100 cycles (1 per cycle)` | A row of that compute tile admits more than the unit takes in [the tile's cycles](#the-unit-table-and-the-array-split). With the array split the line ends `(1 per cycle on each of 2 arrays; the array split leaves 256 of the cycle table's 512 cycles)`. |
+| `TOG <so>: work-item <n> (key <k>) computes tile id <id>, whose unit table row admits 128 rows to TPUV6E_MXU.rows, and the unit takes 100 in the tile's 100 cycles (1 per cycle)` | A row of that compute tile admits more than the unit takes in [the tile's cycles](#the-unit-table). |
 | `exceeds capacity`, then `[TOGSim] --unit_table: a unit ...` | During the run a unit took in more than its capacity allows in the cycles it had, in one statistics interval or in the whole run: a check on the sum of the computes that ran, which the tiles that fit their cycles do not reach. |
 | `--unit_table is keyed by one TOG's tile_ids` | `--unit_table` was given with `--models_list`. |
-| `no tog.so next to <tog_path>`, `no tog_unit_table.tsv next to <tog_path>`, `cycle table <dir>/tog_tile_cycles.tsv cannot be opened` | A `LAUNCH_KERNEL` whose directory lacks the file. |
+| `no tog.so next to <tog_path>`, `cycle table <dir>/tog_tile_cycles.tsv cannot be opened` | A `LAUNCH_KERNEL` whose directory lacks the file. |
 | `tog_tensor_tile ...`, `tensor argument <n> is ..., which no tile holds`, `tog_tensor_bytes.txt lists <n> tensors, tog_tensor_shapes.txt <m>` | The config sets `tog_tensor_tile` and the layout files do not fit it. |
 
 ## Checklist for a TOG generator

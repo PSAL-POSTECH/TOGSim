@@ -7,6 +7,7 @@ CYCLES = [300] * 5
 NO_ROWS = "the unit table has no rows for tile ids"
 STRAY_ARG = "its DMAs name arg_id"
 UNREAD_KEY = "is not read by TOGSim"
+REMOVED_KEY = "is no longer read by TOGSim (removed in 2.0.0)"
 
 
 def rows(*tile_ids):
@@ -15,9 +16,9 @@ def rows(*tile_ids):
 
 
 def replay(t, units, *defines, tensors=(MIB, MIB)):
-    """--tog_so: the TOG against a five-line cycle table and `units` (None: no unit table), without the array split;
+    """--tog_so: the TOG against a five-line cycle table and `units` (None: no unit table);
     tog_tensor_bytes.txt lists `tensors`."""
-    return t.simulate(t.tog(TOG, defines, tensors=tensors), t.machine(systolic_array_split="none"), CYCLES, units)
+    return t.simulate(t.tog(TOG, defines, tensors=tensors), t.machine(), CYCLES, units)
 
 
 def session(t, units, *defines, launches=1):
@@ -30,7 +31,7 @@ def session(t, units, *defines, launches=1):
     stream = t.work_dir / "commands.txt"
     stream.write_text("".join(f"LAUNCH_KERNEL,{k},0,0,{home}/kernel,{home}/attributes,0\nDEVICE_SYNC,0,0,0,-,-,0\n"
                               for k in range(launches)))
-    return t.execute("Simulator", ["--config", t.machine(systolic_array_split="none"), "--models_list", stream,
+    return t.execute("Simulator", ["--config", t.machine(), "--models_list", stream,
                                    "--log_level", "trace"])
 
 
@@ -118,7 +119,7 @@ def session_every_arg_id_listed_is_quiet(t):
 
 def misspelled_key_warned_once(t):
     """tpuv6e with core_freq_mhzz beside core_freq_mhz: the run goes on, and the line names the file and the key."""
-    config = t.machine(systolic_array_split="none", core_freq_mhzz=1751)
+    config = t.machine(core_freq_mhzz=1751)
     run = t.simulate(t.tog(TOG, (), tensors=(MIB, MIB)), config, CYCLES, None)
     run.expect_warned_once(f"[TOGSim] config {config}: key core_freq_mhzz {UNREAD_KEY}")
     if len(run.warned(UNREAD_KEY)) != 1:
@@ -126,23 +127,56 @@ def misspelled_key_warned_once(t):
 
 
 def keys_other_tools_read_are_quiet(t):
-    """tpuv6e as shipped carries isa (the compiler's, and the frontend's vector length), vcix and address_map: none
-    of them is named."""
+    """tpuv6e as shipped carries isa (the compiler's, and the frontend's vector length), vcix, address_map and
+    num_systolic_array_per_core: none of them is named."""
     replay(t, None).expect_no_warning(UNREAD_KEY)
 
 
 def vector_length_key_warned_once(t):
     """vpu_vector_length_bits is no key of anyone's: the vector length is the zvl<N>b entry of isa."""
-    config = t.machine(systolic_array_split="none", vpu_vector_length_bits=256)
+    config = t.machine(vpu_vector_length_bits=256)
     run = t.simulate(t.tog(TOG, (), tensors=(MIB, MIB)), config, CYCLES, None)
     run.expect_warned_once(f"[TOGSim] config {config}: key vpu_vector_length_bits {UNREAD_KEY}")
 
 
-def removed_weight_buffer_key_warned_once(t):
-    """sa_weight_buffer_depth went with the typed grouping: a config that still states it runs and is told once."""
-    config = t.machine(systolic_array_split="none", sa_weight_buffer_depth=2)
+def array_keys_are_quiet(t):
+    """num_systolic_array_per_core and systolic_array_unit are the compiler's and the power model's: a config that
+    states them is named in no warning line, and runs to the total of the config without them."""
+    config = t.machine(num_systolic_array_per_core=4, systolic_array_unit="TPUV6E_MXU")
     run = t.simulate(t.tog(TOG, (), tensors=(MIB, MIB)), config, CYCLES, None)
-    run.expect_warned_once(f"[TOGSim] config {config}: key sa_weight_buffer_depth {UNREAD_KEY}")
+    run.expect_no_warning(UNREAD_KEY)
+    run.expect_no_warning(REMOVED_KEY)
+    bare = t.simulate(t.tog(TOG, (), tensors=(MIB, MIB)), t.machine(), CYCLES, None)
+    if run.total_cycles() != bare.total_cycles():
+        run.fail(f"expected the total without the array keys, {bare.total_cycles()}, got {run.total_cycles()}")
+
+
+REMOVED_KEYS = dict(sa_weight_buffer_depth=2, systolic_array_split="round_robin")
+
+
+def removed_key_warned_once(key, value):
+    """A key TOGSim does not read and no other tool owns any more (sa_weight_buffer_depth, systolic_array_split): a
+    config that states it runs, to the total of the config without it, and is told once that the key is no longer
+    read."""
+    def case(t):
+        config = t.machine(**{key: value})
+        run = t.simulate(t.tog(TOG, (), tensors=(MIB, MIB)), config, CYCLES, None)
+        run.expect_warned_once(f"[TOGSim] config {config}: key {key} {REMOVED_KEY}")
+        bare = t.simulate(t.tog(TOG, (), tensors=(MIB, MIB)), t.machine(), CYCLES, None)
+        if run.total_cycles() != bare.total_cycles():
+            run.fail(f"expected the total without {key}, {bare.total_cycles()}, got {run.total_cycles()}")
+    return case
+
+
+def every_removed_key_warned_once_each(t):
+    """A config that states both removed keys runs and prints one warning line for each, and no other."""
+    config = t.machine(**REMOVED_KEYS)
+    run = t.simulate(t.tog(TOG, (), tensors=(MIB, MIB)), config, CYCLES, None)
+    for key in REMOVED_KEYS:
+        run.expect_warned_once(f"[TOGSim] config {config}: key {key} {REMOVED_KEY}")
+    if len(run.warned(REMOVED_KEY)) != len(REMOVED_KEYS) or run.warned(UNREAD_KEY):
+        run.fail(f"expected exactly {len(REMOVED_KEYS)} removed-key lines, got {run.warned(REMOVED_KEY)} "
+                 f"and {run.warned(UNREAD_KEY)}")
 
 
 CASES = [
@@ -162,5 +196,8 @@ CASES = [
     Case("config_key.misspelled_warned_once", misspelled_key_warned_once),
     Case("config_key.read_by_other_tools_is_quiet", keys_other_tools_read_are_quiet),
     Case("config_key.vector_length_bits_warned_once", vector_length_key_warned_once),
-    Case("config_key.sa_weight_buffer_depth_warned_once", removed_weight_buffer_key_warned_once),
+    Case("config_key.array_keys_are_quiet", array_keys_are_quiet),
+    *[Case(f"config_key.removed.{key}_warned_once", removed_key_warned_once(key, value))
+      for key, value in REMOVED_KEYS.items()],
+    Case("config_key.removed.both_warned_once_each", every_removed_key_warned_once_each),
 ]
