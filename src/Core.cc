@@ -296,16 +296,20 @@ void Core::cycle() {
   process_due_events();  // DMA-arrival wakeups and ready latencies due this cycle
   retire_compute();
 
-  // One issue per core per cycle: the first work-item (in dispatch order) whose head issues.
+  // One issue per core per cycle, and the work-items take turns: the scan starts at the one after the work-item that
+  // issued last.
   bool issued = false;
-  for (size_t i = 0; i < _tiles.size() && !issued; i++)
-    issued = issue_head(*_tiles[i]);
+  for (size_t k = 0; k < _tiles.size() && !issued; k++) {
+    const size_t i = (_issue_next + k) % _tiles.size();
+    if ((issued = issue_head(*_tiles[i]))) _issue_next = i + 1;
+  }
 
   // Every work-item whose instructions have all finished ends now, whether or not an instruction issued: its spad
   // and its dispatch slot are free for the next work-item. The simulator dispatches that one before the core's next
   // cycle, so its TILE_SCHEDULED line names this cycle, and its first instruction can issue in the next.
   for (auto it = _tiles.begin(); it != _tiles.end();) {
     if (!(*it)->all_insts_finshed()) { ++it; continue; }
+    if ((size_t)(it - _tiles.begin()) < _issue_next) _issue_next--;   // the turn stays with the same work-item
     (*it)->set_status(Tile::Status::FINISH);
     release_spad(*it);
     _finished_tiles.push(std::move(*it));

@@ -37,7 +37,7 @@ the order its body calls them:
 - a wait blocks the work-item until the data of its loads has arrived;
 - loads and stores are asynchronous: each issues and the work-item goes on, and a load's data is
   read only after a wait on its semaphore (TOGSim refuses a read before that wait);
-- the two work-items in flight on a core interleave their issue slots and share its one compute
+- the two work-items in flight on a core take turns at its issue slot and share its one compute
   unit: while one is blocked, the other's instructions issue.
 
 The hello example of step 1 and the gemm example of step 4, as programs (`|` marks where the
@@ -281,9 +281,9 @@ one key changed. The first three:
 
 | Machine | `Total execution cycles` | What the trace shows |
 |---|---|---|
-| tpuv6e (`num_cores: 1`) | 8300 | Computes are issued at 1012, 1613, 2663, ...: one at a time, each after its work-item's load. |
-| `num_cores: 2` | 4824 | Work-items 0, 2, 4, 6 are on core 0 and 1, 3, 5, 7 on core 1. The first computes start at 1009 and 1018. |
-| `num_cores: 4` | 3086 | Two work-items per core. The first computes start at 1041 to 1061. |
+| tpuv6e (`num_cores: 1`) | 8300 | Computes are issued at 1012, 1612, 2665, ...: one at a time, each after its work-item's load. |
+| `num_cores: 2` | 4823 | Work-items 0, 2, 4, 6 are on core 0 and 1, 3, 5, 7 on core 1. The first computes start at 1009 and 1018. |
+| `num_cores: 4` | 3085 | Two work-items per core. The first computes start at 1041 to 1061. |
 
 The run with `num_cores: 2`, where `tile=N` is the work-item's index in dispatch order:
 
@@ -294,15 +294,15 @@ The run with `num_cores: 2`, where `tile=N` is the work-item's index in dispatch
 [trace] [2][Core 1][TILE_SCHEDULED ] spad=256 max_dispatch=2
 [trace] [1009][Core 0][INST_ISSUED    ][INST_ID=2] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
 [trace] [1018][Core 1][INST_ISSUED    ][INST_ID=6] COMP (compute_cycle=600 overlapping_cycle=0 tile=1)
-[trace] [1610][Core 0][INST_ISSUED    ][INST_ID=10] COMP (compute_cycle=600 overlapping_cycle=0 tile=2)
-[trace] [1619][Core 1][INST_ISSUED    ][INST_ID=14] COMP (compute_cycle=600 overlapping_cycle=0 tile=3)
+[trace] [1609][Core 0][INST_ISSUED    ][INST_ID=10] COMP (compute_cycle=600 overlapping_cycle=0 tile=2)
+[trace] [1618][Core 1][INST_ISSUED    ][INST_ID=14] COMP (compute_cycle=600 overlapping_cycle=0 tile=3)
 ...
-[info] Total execution cycles: 4824
+[info] Total execution cycles: 4823
 ```
 
 Two things to take from these runs:
 
-- **More cores are not proportionally faster.** Two cores take 4824 cycles and four take 3086,
+- **More cores are not proportionally faster.** Two cores take 4823 cycles and four take 3085,
   against 8300 for one. All cores load through the same DRAM and interconnect: on four
   cores the first computes start at 1041 to 1061, against 1012 on one core.
 - **Do not rely on the order of work-items.** On one core the computes run in the order

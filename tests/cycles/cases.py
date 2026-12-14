@@ -19,7 +19,7 @@ GOLDEN = {
         total=647, tog="cycles/indirect_store_tog.cpp", cycles=[200],
         machine=dict(), records={(0, 0): [0] * 64, (1, 0): [0] * 64}),
     "computes_take_their_table_cycles": dict(
-        total=5047, tog="cycles/state_stored_each_trip_tog.cpp", cycles=[600], compute=600,
+        total=5044, tog="cycles/state_stored_each_trip_tog.cpp", cycles=[600], compute=600,
         units=[(0, "TPUV6E_MXU.rows", "rows", 1, 512), (0, "Vpu", "cycles", 1, 50)], machine=dict()),
 }
 
@@ -83,8 +83,8 @@ def two_cores_run_side_by_side(t):
 
 ONE_COMPUTE_PER_CORE = {
     "gemm512_one_work_item": dict(total=12597, run=gemm512),
-    "gemm512_two_work_items": dict(total=20272, run=gemm512, grid=(2, 1)),
-    "independent_computes_of_one_load": dict(total=300773, run=two_computes_one_load, cycles=150000),
+    "gemm512_two_work_items": dict(total=17296, run=gemm512, grid=(2, 1)),
+    "independent_computes_of_one_load": dict(total=300864, run=two_computes_one_load, cycles=150000),
 }
 
 CASES = [Case(name, golden(**how)) for name, how in GOLDEN.items()] + [

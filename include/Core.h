@@ -129,6 +129,7 @@ class Core {
   uint64_t _stat_mem_response = 0;
 
   std::vector<std::shared_ptr<Tile>> _tiles;
+  size_t _issue_next = 0;   // index in _tiles of the work-item whose turn it is to issue first
   std::queue<std::shared_ptr<Tile>> _finished_tiles;
 
   // The compute in the core's compute unit, null when it is idle. One compute at a time per core: a compute with

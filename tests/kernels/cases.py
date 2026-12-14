@@ -12,12 +12,12 @@ KERNELS = Path(__file__).resolve().parents[2] / "kernels"
 EXAMPLE = {
     "adaptive_avgpool": dict(tensors=(262144, 65536), cycles=[128], insts=(16, 4, 4, 16), total=2368),
     "attention": dict(tensors=(262144, 262144, 262144, 262144), cycles=[526, 21, 8, 8, 14, 16, 16, 526, 16],
-                      rows={0: 512, 7: 512}, insts=(768, 128, 2176, 768), total=293774),
+                      rows={0: 512, 7: 512}, insts=(768, 128, 2176, 768), total=292985),
     "bias_act": dict(tensors=(131072, 1024, 131072), cycles=[256], insts=(8, 4, 4, 8), total=1909),
     "bias_gelu": dict(tensors=(131072, 1024, 131072), cycles=[768], insts=(8, 4, 4, 8), total=3614),
     "concat": dict(tensors=(131072, 131072, 262144), cycles=[], insts=(32, 32, 0, 32), total=6589),
     "conv": dict(tensors=(82944, 147456, 65536), cycles=[16, 8214], rows={1: 8192}, insts=(432, 2, 20, 36),
-                 total=148775),
+                 total=148288),
     "embed_layernorm": dict(tensors=(1024, 1024, 131072), cycles=[640], insts=(8, 4, 4, 8), total=3187),
     "flatten": dict(tensors=(), cycles=[], insts=(0, 0, 0, 0), total=1),
     "gemm": dict(tensors=(131072, 262144, 131072), cycles=[128, 8230], rows={1: 8192}, insts=(32, 4, 20, 32),
@@ -28,7 +28,7 @@ EXAMPLE = {
                       insts=(56, 10, 14, 56), total=6595),
     "maxpool": dict(tensors=(262144, 65536), cycles=[128], insts=(16, 4, 4, 16), total=2368),
     "softmax": dict(tensors=(131072, 512, 512, 131072), cycles=[256, 21, 384, 14, 384], insts=(24, 6, 14, 24),
-                    total=5539),
+                    total=5958),
 }
 GEMM = EXAMPLE["gemm"]
 CONV_NAMES = "I_C I_H I_W O_C O_H O_W K_H K_W S_H S_W D_H D_W P_T P_L P_B P_R"
@@ -217,7 +217,7 @@ SHORT = {
                  moves=[times(40 * 100, 2), times(100 * 300, 2), times(40 * 300)]),
     "attention": dict(shape=(2, 2, 100), tensors=(2 * 100 * 64 * 4,) * 4,
                       ids=set(range(8)) | set(range(9, 17)) | set(range(18, 26)) | set(range(27, 35)) | {8, 17},
-                      insts=(156, 26, 442, 156), total=50422,
+                      insts=(156, 26, 442, 156), total=50967,
                       moves=[times(12800, 2), times(12800, 13), times(12800, 13), times(12800)]),
     "bias_act": dict(shape=(130, 100), tensors=(52000, 400, 52000), ids={0, 1, 2, 3}, insts=(8, 4, 4, 8), total=886,
                      moves=[times(13000), times(100, 130), times(13000)]),
@@ -234,10 +234,10 @@ SHORT = {
                             insts=(8, 4, 4, 8), total=845, moves=[times(130, 100), times(100, 130), times(13000)]),
     "global_avgpool": dict(shape=(300, 100), tensors=(120000, 1200, 1200), ids={0, 3, 6, 9, 1, 4, 2, 14},
                            insts=(7, 5, 9, 7), total=1354, moves=[times(30000), times(300, 2), times(300)]),
-    "maxpool": dict(shape=(300, 20), tensors=(96000, 24000), ids={0, 1, 2, 3}, insts=(16, 4, 4, 16), total=2150,
+    "maxpool": dict(shape=(300, 20), tensors=(96000, 24000), ids={0, 1, 2, 3}, insts=(16, 4, 4, 16), total=2151,
                     moves=[times(24000), times(6000)]),
     "adaptive_avgpool": dict(shape=(300, 20), tensors=(96000, 24000), ids={0, 1, 2, 3}, insts=(16, 4, 4, 16),
-                             total=2150, moves=[times(24000), times(6000)]),
+                             total=2151, moves=[times(24000), times(6000)]),
     "concat": dict(shape=(130, 70, 100), tensors=(52000, 28000, 80000), ids=set(), insts=(21, 21, 0, 21), total=2867,
                    moves=[times(13000), times(7000), times(20000)]),
     "kvcache_concat": dict(shape=(100, 28), tensors=(100 * 768 * 4, 100 * 256 * 4, 128 * 256 * 4, 128 * 256 * 4),
@@ -288,18 +288,18 @@ CASES = [Case(f"example.{kernel}", example(kernel)) for kernel in EXAMPLE] + [
         (100, 200), "kernel gemm: it takes 3 shape arguments (M K N), tog_shape_args.txt gives 2")),
     Case("refused.shape_argument_below_one", refused(
         (128, 0, 256), "kernel gemm: shape argument 1 of (M K N) is 0, it must be at least 1")),
-    Case("conv.stride_2", conv_moves((64, 32, 64, 64, 16, 32, 3, 3, 2, 2, 1, 1, 1, 1, 1, 1), 297077)),
-    Case("conv.pad_0", conv_moves((64, 18, 18, 64, 16, 16, 3, 3, 1, 1, 1, 1, 0, 0, 0, 0), 148775)),
+    Case("conv.stride_2", conv_moves((64, 32, 64, 64, 16, 32, 3, 3, 2, 2, 1, 1, 1, 1, 1, 1), 296814)),
+    Case("conv.pad_0", conv_moves((64, 18, 18, 64, 16, 16, 3, 3, 1, 1, 1, 1, 0, 0, 0, 0), 148288)),
     Case("conv.1x1_stride_2", conv_moves((64, 32, 32, 64, 16, 16, 1, 1, 2, 2, 1, 1, 0, 0, 0, 0), 17019)),
-    Case("conv.stride_2x1_pads_0_1_1_2", conv_moves((64, 32, 15, 64, 16, 16, 3, 3, 2, 1, 1, 1, 0, 1, 1, 2), 148787)),
-    Case("conv.dilation_2x3_pads_2_3_2_3", conv_moves((64, 16, 16, 64, 16, 16, 3, 3, 1, 1, 2, 3, 2, 3, 2, 3), 148388)),
+    Case("conv.stride_2x1_pads_0_1_1_2", conv_moves((64, 32, 15, 64, 16, 16, 3, 3, 2, 1, 1, 1, 0, 1, 1, 2), 148501)),
+    Case("conv.dilation_2x3_pads_2_3_2_3", conv_moves((64, 16, 16, 64, 16, 16, 3, 3, 1, 1, 2, 3, 2, 3, 2, 3), 148288)),
     Case("conv.7x7_stride_2_pad_3_of_3_channels", conv_moves(
-        (3, 32, 32, 64, 16, 16, 7, 7, 2, 2, 1, 1, 3, 3, 3, 3), 806108, tile_k=8, block=17)),
+        (3, 32, 32, 64, 16, 16, 7, 7, 2, 2, 1, 1, 3, 3, 3, 3), 805340, tile_k=8, block=17)),
     Case("conv.short_on_every_axis", conv_moves(
-        (20, 10, 20, 70, 10, 20, 3, 3, 1, 1, 1, 1, 1, 1, 1, 1), 24489, tile_k=16,
+        (20, 10, 20, 70, 10, 20, 3, 3, 1, 1, 1, 1, 1, 1, 1, 1), 24249, tile_k=16,
         ids=set(range(0, 16, 2)) | set(range(1, 32, 2)))),
     Case("conv.112_columns_in_tiles_of_32", conv_moves(
-        (64, 16, 224, 64, 8, 112, 3, 3, 2, 2, 1, 1, 1, 1, 0, 0), 11921, tile_m=32, ids={0, 1, 8, 9})),
+        (64, 16, 224, 64, 8, 112, 3, 3, 2, 2, 1, 1, 1, 1, 0, 0), 11746, tile_m=32, ids={0, 1, 8, 9})),
     Case("refused.conv_row_past_the_padded_input", refused(
         (64, 16, 16, 64, 16, 16, 3, 3, 2, 2, 1, 1, 1, 1, 1, 1),
         "kernel conv: output row 15 reads input row 32, and the padded input has 18 rows", "conv")),

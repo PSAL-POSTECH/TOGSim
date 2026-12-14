@@ -42,10 +42,11 @@ Two rules follow, and nothing checks them:
   the instruction of cycle `t` is chosen.
 - Loads and stores are asynchronous: each issues and the work-item goes on. A load's data is read
   only after a wait on its semaphore; TOGSim refuses a read of a loaded buffer before that wait.
-- The two work-items a core keeps in flight interleave: one instruction issues per core per cycle,
-  from the first work-item (in dispatch order) whose next instruction can issue. They share the
-  core's one compute unit, so a compute waits for the other work-item's compute to finish; a
-  blocked work-item does not hold up the other one's loads, stores and waits.
+- The two work-items a core keeps in flight take turns: one instruction issues per core per cycle,
+  from the first work-item whose next instruction can issue, starting after the work-item that
+  issued last. They share the core's one compute unit, so a compute waits for the other
+  work-item's compute to finish; a blocked work-item does not hold up the other one's loads,
+  stores and waits.
 - A work-item ends in the cycle its last instruction finishes, whether or not another instruction
   issued in that cycle; the next work-item dispatched to the core enters in that cycle
   (`TILE_SCHEDULED`) and its first instruction can issue in the next.

@@ -1,6 +1,7 @@
 """The DMA engine starts DMAs in the order they issued: a store issued before a load starts before it, and a load
 issued before a store starts before it. A wait issues only once its loads have sent their requests, so until then
-the core's issue slot goes to another work-item. Issue cycles and the cycles of each DMA's last request are pinned."""
+the core's issue slot goes to another work-item. The work-items of a core take turns: the slot goes first to the one
+after the work-item that issued last. Issue cycles and the cycles of each DMA's last request are pinned."""
 from togtest import Case
 
 TOG = "issue_order_tog.cpp"
@@ -57,6 +58,16 @@ def a_wait_issues_once_its_loads_sent_their_requests(t):
            [(2, 0, "MOVIN"), (3, 3, "MOVIN"), (19, 1, "MEMORY_BAR"), (35, 4, "MEMORY_BAR")])
 
 
+def two_work_items_take_turns(t):
+    """Both work-items enter at 1 and each runs two computes of 300 cycles. Work-item 0's first (#0) issues at 2. At
+    302 the unit is free and both heads can issue: the turn is work-item 1's, as work-item 0 issued last, so its first
+    (#2) issues; at 602 work-item 0's second (#1), at 902 work-item 1's second (#3)."""
+    run = replay(t, "TAKE_TURNS")
+    expect(run, "the computes to issue at", issued(run),
+           [(2, 0, "COMP"), (302, 2, "COMP"), (602, 1, "COMP"), (902, 3, "COMP")])
+
+
 CASES = [Case("a_store_issued_before_a_load_starts_first", a_store_issued_before_a_load_starts_first),
          Case("a_load_issued_before_a_store_starts_first", a_load_issued_before_a_store_starts_first),
-         Case("a_wait_issues_once_its_loads_sent_their_requests", a_wait_issues_once_its_loads_sent_their_requests)]
+         Case("a_wait_issues_once_its_loads_sent_their_requests", a_wait_issues_once_its_loads_sent_their_requests),
+         Case("two_work_items_take_turns", two_work_items_take_turns)]
