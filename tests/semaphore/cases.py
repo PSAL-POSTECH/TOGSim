@@ -1,4 +1,5 @@
-"""A barrier waits every async load signaled on its semaphore; a TOG that breaks the semaphore contract is refused."""
+"""A barrier waits every async load signaled on its semaphore, and a re-wait adds no edge; a TOG that breaks the
+semaphore contract is refused."""
 from togtest import Case, write_table
 
 TOG = "barrier_waits_both_loads_tog.cpp"
@@ -26,6 +27,25 @@ def barrier_waits_both_loads(t):
         run.fail(f"expected the barrier to finish after both loads arrived: {seen}")
 
 
+def rewait(t, *defines):
+    """The re-wait TOG on tpuv6e without the array split: the in-place compute (tile 0) 2000 cycles."""
+    return t.simulate(t.tog("rewait_follows_inplace_write_tog.cpp", defines),
+                      t.machine(systolic_array_split="none"), cycles=[2000])
+
+
+def rewait_follows_inplace_write(t):
+    """The store that reads the buffer after the re-wait issues no earlier than the in-place write finishes."""
+    run = rewait(t).expect_ok()
+    written, read = run.when("INST_FINISHED", 2), run.when("INST_ISSUED", 3)
+    if read < written:
+        run.fail(f"expected the store after the re-wait to issue after the in-place write finished @{written}, "
+                 f"it issued @{read}")
+
+
+def rewait_with_wrong_count(t):
+    rewait(t, "WRONG_COUNT").expect_refused("re-wait expects another element count", exit=1)
+
+
 def session_wrong_count_refused_at_sync(t):
     """--models_list: a work-item is built only when it runs, so the contract it breaks is the error of the
     DEVICE_SYNC that runs the kernel, with or without a spad size."""
@@ -44,6 +64,8 @@ def refused(define, saying):
     return lambda t: replay(t, define).expect_refused(saying, exit=1)
 
 
-CASES = [Case("barrier_waits_both_loads", barrier_waits_both_loads)] + [
+CASES = [Case("barrier_waits_both_loads", barrier_waits_both_loads),
+         Case("rewait_follows_inplace_write", rewait_follows_inplace_write),
+         Case("refused.rewait_with_wrong_count", rewait_with_wrong_count)] + [
     Case(name, refused(**how)) for name, how in REFUSED.items()] + [
     Case("session.refused.wait_with_wrong_count", session_wrong_count_refused_at_sync)]

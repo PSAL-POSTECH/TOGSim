@@ -103,8 +103,7 @@ line. The final statistics of the hello TOG on tpuv6e (the third run of `example
 
 **Warnings.** A `[warning]` line before the simulation starts names something that still runs and
 is probably a mistake: a compute whose `tile_id` has no unit-table rows, a DMA whose `arg_id`
-`tog_tensor_bytes.txt` does not list, a TOG that passes a
-deprecated `compute_type`. Each is printed once per TOG. Grep a log for `\[warning\]` before you trust its
+`tog_tensor_bytes.txt` does not list. Each is printed once per TOG. Grep a log for `\[warning\]` before you trust its
 total.
 
 **Without a unit table** (`systolic_array_split: none`) the unit lines are three built-in ones,

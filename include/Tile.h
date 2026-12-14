@@ -37,24 +37,6 @@ class Tile : public std::enable_shared_from_this<Tile> {
   std::deque<std::shared_ptr<Instruction>>& get_instructions() { return _instructions; } 
   void enqueue_ready(const std::shared_ptr<Instruction>& inst) { _ready_queue.push_back(inst); }
   std::list<std::shared_ptr<Instruction>>& get_ready_instructions() { return _ready_queue; }
-
-  // Issue-scan cursor (Core::cycle): the scan only walks past instructions blocked on
-  // a free weight slot, so it can resume where it left off.
-  using ReadyIt = std::list<std::shared_ptr<Instruction>>::iterator;
-  ReadyIt scan_from(int weight_free) {
-    if (_scan_blocked && weight_free <= _scan_weight_free)
-      return std::next(_scan_blocked_at);
-    return _ready_queue.begin();   // a slot freed -> the prefix may issue now
-  }
-  void note_blocked(ReadyIt it, int weight_free) {
-    _scan_blocked_at = it;
-    _scan_blocked = true;
-    _scan_weight_free = weight_free; // it could not issue with this many weight slots free
-  }
-  // Kept across a rescan (the prefix blocks again once the freed resource is taken);
-  // it only dies with its instruction.
-  bool is_scan_cursor(ReadyIt it) const { return _scan_blocked && it == _scan_blocked_at; }
-  void drop_scan_cursor() { _scan_blocked = false; }
   void print();
   size_t nr_insts() { return _nr_insts; }
   size_t nr_finshed_insts() { return _nr_finished_insts; }
@@ -74,11 +56,6 @@ class Tile : public std::enable_shared_from_this<Tile> {
   size_t _nr_finished_insts = 0;
   std::deque<std::shared_ptr<Instruction>> _instructions;
   std::list<std::shared_ptr<Instruction>> _ready_queue;
-  // Only dereferenced while resources are no better than at note_blocked, and a
-  // still-blocked instruction is never erased.
-  ReadyIt _scan_blocked_at;
-  bool _scan_blocked = false;
-  int _scan_weight_free = 0;
   std::vector<std::shared_ptr<Tile>> _child_tiles;
   void *_custom_data=NULL;
 };

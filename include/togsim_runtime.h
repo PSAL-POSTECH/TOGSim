@@ -66,8 +66,8 @@ void togsim_dma(EmitCtx* ctx, int32_t dir, int32_t arg_id,
 const int64_t* togsim_runtime_attribute(EmitCtx* ctx, int32_t id, int32_t* rank, const int64_t** extents);
 
 // Emit a fixed-size tile compute. Cost comes from the tile_id->cycle table, not from `dims`.
-// `compute_type` 0 holds the core for its cycles. DEPRECATED, the typed grouping: 1 matmul and
-// 2 preload route it to a systolic array, 3 cross-lane to the cross-lane unit; kept for comparison.
+// `compute_type` must be 0: the compute holds the core for its cycles. TOGSim refuses a TOG that
+// passes any other value (1, 2 and 3 were the removed typed grouping).
 void togsim_compute(EmitCtx* ctx, uint64_t tile_id, int32_t compute_type,
                     int32_t ndim, const int64_t* dims,
                     const int64_t* read_bufs, int32_t n_read,

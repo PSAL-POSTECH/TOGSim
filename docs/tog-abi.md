@@ -294,6 +294,7 @@ symbol, semaphore counts, `ndim`, a negative `.spad`) are ones a TOG built on to
 |---|---|
 | `togsim: refusing TOG <so>: it was built against TOG ABI 16, TOGSim is version 1.0.0; rebuild the TOG` | The TOG's `togsim_abi_version` is an integer ABI of before 1.0.0, or (`... built against version 2.0.0 ...`) a version TOGSim does not accept: it was compiled against another version of the header. |
 | `togsim: refusing TOG <so>: it states no runtime attribute table (togsim_runtime_attribute_count / togsim_runtime_attribute_rank)` | A raw-ABI TOG that does not define the attribute table (togsim.hpp always does). |
+| `[TOGSim] TOG <so>: work-item 0 (key 0) computes tile id 0 with compute_type 1: only 0 is accepted (1, 2 and 3 were the typed grouping, removed)` | A raw-ABI `togsim_compute` passes a `compute_type` other than 0 (togsim.hpp always passes 0). |
 | `[TOGSim] TOG <so>: ...` of [the runtime attribute checks](#what-togsim-checks) | A record that is missing, malformed, stale or not the TOG's. |
 | `[Simulator] simulation wedged at cycle <n>: work remains but nothing is in flight` | Work remains and nothing will move it. |
 | `--unit_table <file>: cannot open` | The unit table is not there. |

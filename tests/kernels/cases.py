@@ -63,7 +63,7 @@ def expect_insts(run, expected):
 def example(kernel):
     """The kernel at its example shape (no tog_shape_args.txt) issues `insts`, its (MOVIN, MOVOUT, COMP, MEMORY_BAR)
     counts (the DMAs the original issued; one compute per tile for gemm, conv and attention), and replays to
-    `total`, a golden. A typed TOG fails any case here."""
+    `total`, a golden."""
     how = EXAMPLE[kernel]
     return lambda t: expect_insts(replay(t, kernel, **how), how["insts"]).expect_total_cycles(how["total"])
 

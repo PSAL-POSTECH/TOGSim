@@ -2,6 +2,7 @@
 #include <unordered_set>
 #include <map>
 #include <memory>
+#include <queue>
 #include <vector>
 #include <fmt/core.h>
 #include <fmt/ranges.h>
@@ -20,10 +21,9 @@ enum class InstFinishTraceTag {
   DmaRespComplete,
 };
 
-// A timed effect due at a cycle: free a weight slot, wake a MEMORY_BAR, or free the core's compute.
+// A timed effect due at a cycle: wake a MEMORY_BAR, free the core's compute, or end a DMA's ready latency.
 struct DueAction {
-  enum Kind { FreeWeightSlot, WakeBar, ComputeFree, LoadReady, StoreDrained } kind;
-  std::shared_ptr<typed::WeightToken> token;
+  enum Kind { WakeBar, ComputeFree, LoadReady, StoreDrained } kind;
   std::shared_ptr<Instruction> bar;
 };
 
@@ -94,13 +94,14 @@ class Core {
   void process_due_events();   // drain _due_events due this cycle
   void start_dma(std::shared_ptr<Instruction> inst, uint32_t latency);
   void apply_due(const DueAction& a);
+  // The systolic-array and cross-lane lines: nothing runs on those units, they are idle every compute_cycle().
+  void print_array_stats(uint64_t cycles, bool total) const;
+  void print_cross_lane_stats(uint64_t cycles, bool total) const;
 
   /* Core id & config file */
   const uint32_t _id;
   const SimulationConfig _config;
   uint32_t _num_systolic_array_per_core;
-  // DEPRECATED typed grouping: the systolic-array and cross-lane pipelines and the weight slots.
-  typed::Units _typed;
 
   /* DMA Unit */
   DMA _dma;
@@ -129,6 +130,9 @@ class Core {
   cycle_type _unit_spread_from = 0;            // start of the interval being accumulated
 
   cycle_type _stat_vu_compute_cycle = 0;
+  // compute_cycle() calls: the idle cycles the systolic-array and cross-lane lines print (nothing runs there).
+  cycle_type _stat_compute_calls = 0;
+  cycle_type _stat_tot_compute_calls = 0;
   cycle_type _stat_dma_cycle = 0;
   cycle_type _stat_dma_idle_cycle = 0;
   cycle_type _stat_vu_compute_idle_cycle = 0;
@@ -143,8 +147,8 @@ class Core {
   bool _issue_dirty = true;
 
   // One compute at a time per core: a compute with cycles is held until the previous one finished
-  // (gem5 issues in order; a pop waits for its row). The tile drops its scan cursor; ComputeFree
-  // at finish re-arms the scan. cc==0 computes are exempt; DMA is not serialized, by design.
+  // (gem5 issues in order; a pop waits for its row). ComputeFree at finish re-arms the scan.
+  // cc==0 computes are exempt; DMA is not serialized, by design.
   cycle_type _compute_busy_until = 0;
 
   std::queue<std::shared_ptr<Instruction>> _vu_compute_pipeline;

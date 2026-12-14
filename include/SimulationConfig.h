@@ -30,10 +30,6 @@ struct SimulationConfig {
   // work-item enters a core while the spad it states fits beside those in flight; 0 = no limit.
   uint64_t spad_bytes_per_lane = 0;
   std::optional<std::vector<uint64_t>> tog_tensor_tile;
-  // DEPRECATED typed grouping. SA weight-buffer depth: weight tiles a systolic array holds; a
-  // preload stalls until a slot frees (its matmuls finished). 2 = weight double-buffer
-  // (convention default, tunable). 0 is refused.
-  uint32_t sa_weight_buffer_depth = 2;
   // systolic_array_split: round_robin (default) -- a compute's array-unit rows spread over
   // min(N, ceil(rows / vpu_num_lanes)) arrays (needs --unit_table); none ignores N.
   bool systolic_array_split = true;

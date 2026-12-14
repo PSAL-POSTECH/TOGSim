@@ -16,7 +16,6 @@ REPO = Path(__file__).resolve().parents[2]
 TPUV6E = "tpuv6e.yml"
 MIB = 1 << 20
 TIMEOUT_S = 600
-TYPED_WARNING = "uses the typed grouping"
 EVENT = re.compile(r"\[(\d+)\]\[Core (\d+)\]\[(\w+) *\]\[INST_ID=(\d+)\] ([A-Z_]+)(?: \((.*)\))?$", re.M)
 SCHEDULED = re.compile(r"TILE_SCHEDULED *\] spad=(\d+) max_dispatch=(\d+)")
 CORE_LINE = re.compile(r"\[(\d+)\]\[Core (\d+)\]\[(TILE_SCHEDULED) *\] (.*)$", re.M)
@@ -244,9 +243,8 @@ class Run:
 class Ctx:
     """What a case function is handed: the directory of its cases.py, a work directory of its own, the build."""
 
-    def __init__(self, source_dir, work_dir, build_dir, tog_cache, typed=False):
+    def __init__(self, source_dir, work_dir, build_dir, tog_cache):
         self.source_dir, self.work_dir, self.build_dir, self.tog_cache = source_dir, work_dir, build_dir, tog_cache
-        self.typed = typed
         self._runs = 0
 
     def tog(self, source, defines=(), tensors=(MIB, MIB, MIB), shape=None, into=""):
@@ -313,8 +311,7 @@ class Ctx:
     def execute(self, binary, args, timeout=TIMEOUT_S, env=None):
         """Run build/bin/<binary> with `args` in the work directory: stdout and stderr to sim.log (sim2.log, ... for a
         case's later runs), the exit status as a shell reports it (134 for an abort) to sim.exit; `env` adds to the
-        environment. A typed TOG fails a case outside tests/typed/, and a Simulator run without the typed warning
-        fails a case inside it."""
+        environment."""
         exe = self.build_dir / "bin" / binary
         if not exe.is_file():
             raise Failure(f"{exe} is absent: build the default target (make), not Simulator alone")
@@ -330,15 +327,7 @@ class Ctx:
             except subprocess.TimeoutExpired:
                 rc = None
         log_path.with_suffix(".exit").write_text(f"{'timeout' if rc is None else rc}\n")
-        run = Run(cmd, rc, log_path, time.monotonic() - start, timeout)
-        warned = TYPED_WARNING in run.log
-        if warned and not self.typed:
-            run.fail("the TOG uses the deprecated typed grouping (compute_type 1, 2 or 3): its case belongs in "
-                     "tests/typed/")
-        if self.typed and binary == "Simulator" and not warned:
-            run.fail(f"the run ended ({run._exit()}) without the typed grouping warning: it loaded no typed TOG, so "
-                     "its case does not belong in tests/typed/")
-        return run
+        return Run(cmd, rc, log_path, time.monotonic() - start, timeout)
 
     def simulate(self, tog, machine, cycles, units=None, log_level="trace", timeout=TIMEOUT_S, attributes=None):
         """Replay `tog` on `machine`: `cycles` lists the cycles of tile 0, 1, ... (the cycle table, overlap 0),

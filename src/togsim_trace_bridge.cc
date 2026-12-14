@@ -75,29 +75,10 @@ std::shared_ptr<Instruction> make_compute(const togsim::TraceRec& t) {
       /*dram_addr=*/0, std::vector<size_t>{}, std::vector<int>{}, /*elem_bits=*/0,
       std::vector<int64_t>{}, std::vector<int64_t>{}, std::vector<int64_t>{});
   inst->set_overlapping_cycle((cycle_type)t.overlapping);
-  inst->set_compute_type(t.compute_type);  // route to VPU, systolic array or cross-lane unit
+  inst->set_compute_type(t.compute_type);  // 0: index() refused any other
   inst->set_tile_id((int64_t)t.tile_id);
   return inst;
 }
-
-// The current producers of one SRAM buffer: a write REPLACEs them. DEPRECATED typed grouping: the
-// K matmuls of Y += X@W commute, so each JOINs the set (accumulate) and waits only on whoever
-// INITIALIZED the accumulator, read from initializer() in O(1), not O(K).
-class BufferWriters {
- public:
-  void replace(const std::shared_ptr<Instruction>& w) {   // normal write: sole producer
-    _all.assign(1, w);
-    _initializer = typed::accumulates(w->get_compute_type()) ? nullptr : w;
-  }
-  void accumulate(const std::shared_ptr<Instruction>& mm) { _all.push_back(mm); }
-
-  const std::vector<std::shared_ptr<Instruction>>& all() const { return _all; }
-  const std::shared_ptr<Instruction>& initializer() const { return _initializer; }
-
- private:
-  std::vector<std::shared_ptr<Instruction>> _all;
-  std::shared_ptr<Instruction> _initializer;   // the non-MATMUL member of _all, if any
-};
 
 // All builder state for one kernel, driven one dispatch tile at a time. Owned by
 // the TileGraph's tile source, so it survives between materializations. link() is
@@ -112,7 +93,7 @@ struct BuildState {
 
   std::shared_ptr<TileSubGraph> sg;
   std::shared_ptr<Tile> tile;
-  std::map<int64_t, BufferWriters> writers;
+  std::map<int64_t, std::shared_ptr<Instruction>> writers;   // each SRAM buffer's last writer
   // Per work-item semaphore state: the async loads signaled since the last wait, and
   // the element count each semaphore's last wait covered (a re-wait must expect it again).
   struct Signaled { std::vector<std::shared_ptr<Instruction>> dmas; std::vector<int64_t> bufs; int64_t moved = 0; };
@@ -168,8 +149,11 @@ struct BuildState {
             throw std::runtime_error(fmt::format("[TOGSim] TOG {}: work-item {} (key {}) computes tile id {}, {}",
                                                  so_path, i, tog.item_key(i), t.tile_id, over));
         }
-        if (t.kind == TraceRec::COMPUTE && typed::is_typed(t.compute_type))
-          typed::Units::warn_deprecated_once(so_path);
+        if (t.kind == TraceRec::COMPUTE && t.compute_type != 0)
+          throw std::runtime_error(fmt::format(
+              "[TOGSim] TOG {}: work-item {} (key {}) computes tile id {} with compute_type {}: only 0 is accepted "
+              "(1, 2 and 3 were the typed grouping, removed)", so_path, i, tog.item_key(i), t.tile_id,
+              t.compute_type));
         if (t.kind == TraceRec::DMA && (t.arg_id < 0 || t.arg_id >= n_tensors)) stray_args.insert(t.arg_id);
       }
     }
@@ -210,38 +194,16 @@ struct BuildState {
   }
 
   // ---- dependency DAG (sec 10.3) ------------------------------------------
-  // READ b: depend on all writers(b), ISSUE when both are SA ops else DONE.
-  // WRITE b: replace writers(b), except a commutative matmul accumulator, which
-  // joins them and waits only the initializer. WAR: resource models.
-  bool is_mm_accum(const std::shared_ptr<Instruction>& inst, int64_t b,
-                   const std::vector<int64_t>& writes) {
-    if (!typed::accumulates(inst->get_compute_type())) return false;
-    for (int64_t w : writes) if (w == b) return true;
-    return false;
-  }
+  // READ b: depend on the last writer of b, released at its DONE (latency).
+  // WRITE b: become the last writer of b. WAR: resource models.
   void link(std::shared_ptr<Instruction> inst,
             const std::vector<int64_t>& reads,
             const std::vector<int64_t>& writes) {
     for (int64_t b : reads) {
-      if (is_mm_accum(inst, b, writes)) continue;   // accumulator read -> handled in WRITE (UNION)
       auto it = writers.find(b);
-      if (it != writers.end())
-        for (auto& w : it->second.all()) {
-          // both SA ops -> occupancy (overlap on the SA pipeline); else latency.
-          DepEvent on = typed::overlaps(inst->get_compute_type(), w->get_compute_type())
-                            ? DepEvent::ISSUE : DepEvent::DONE;
-          w->add_dep(inst, on);
-        }
+      if (it != writers.end()) it->second->add_dep(inst, DepEvent::DONE);
     }
-    for (int64_t b : writes) {
-      auto& w = writers[b];
-      if (is_mm_accum(inst, b, writes)) {   // JOIN: commutative, waits only the init
-        if (const auto& init = w.initializer()) init->add_dep(inst, DepEvent::DONE);
-        w.accumulate(inst);
-      } else {                              // REPLACE: a normal output resets the set
-        w.replace(inst);
-      }
-    }
+    for (int64_t b : writes) writers[b] = inst;
     tile->append_instuction(inst);
   }
 
@@ -275,7 +237,7 @@ struct BuildState {
       inst->set_tile_group(cur_tile_group);
       if (t.arg_id >= 0 && (size_t)t.arg_id < tilings.size()) inst->set_tensor_tiling(tilings[t.arg_id]);
       if (t.dir == 1) {                                  // STORE
-        // store reads the result buffer(s) -> link() JOINs all their writers.
+        // store reads the result buffer(s) -> link() follows their writers.
         link(inst, t.read_bufs, t.write_bufs);
       } else {                                           // LOAD
         // a load follows the writers of its `after` buffers (togsim.hpp Load.after); link() appends it.
@@ -287,7 +249,7 @@ struct BuildState {
           sem.moved += (int64_t)rec_numel(t);
         }
         // No hard WAR edge: a latency WAR edge would force single-buffering and kill the spad overlap.
-        for (int64_t b : t.write_bufs) writers[b].replace(inst);
+        for (int64_t b : t.write_bufs) writers[b] = inst;
       }
     } else if (t.kind == TraceRec::MEMORY_BAR) {
       auto os = signaled.find(t.sem);
@@ -305,7 +267,7 @@ struct BuildState {
       bar->set_tile_group(cur_tile_group);
       for (auto& d : sem.dmas) d->add_dep(bar, DepEvent::DONE);
       tile->append_instuction(bar);
-      for (int64_t b : sem.bufs) writers[b].replace(bar);
+      for (int64_t b : sem.bufs) writers[b] = bar;
       waited[t.sem] = sem.moved;
       signaled.erase(os);
     } else if (t.kind == TraceRec::COMPUTE) {

@@ -1,9 +1,13 @@
 // A one-compute TOG that states its version itself (TOGSIM_HOST: the header only declares it): -DSTATED_VERSION=<v>
 // states <v>, -DOLD_SYMBOL ABI 15's togsim_producer_abi_version, -DNO_SYMBOL neither; -DNO_KERNEL renames the entry,
-// -DNULL_STRIDES first loads a 4x4 f32 tile with no strides, -DNO_ATTRIBUTE_TABLE drops the attribute table.
+// -DNULL_STRIDES first loads a 4x4 f32 tile with no strides, -DNO_ATTRIBUTE_TABLE drops the attribute table,
+// -DCOMPUTE_TYPE=<n> passes <n> as the compute's compute_type (0 otherwise).
 #define TOGSIM_HOST
 #include "togsim_runtime.h"
 #define SPAD_PER_LANE ((64 + 127) / 128)
+#if !defined(COMPUTE_TYPE)
+#define COMPUTE_TYPE 0
+#endif
 
 #if defined(STATED_VERSION)
 extern "C" const int32_t togsim_abi_version = STATED_VERSION;
@@ -20,7 +24,7 @@ static void tile(EmitCtx* ctx, int64_t* iv, int32_t n_iv) {
   const int64_t dims[2] = {4, 4};
   togsim_dma(ctx, TOGSIM_DMA_LOAD, 0, 0, 2, dims, nullptr, 32, 0, 0, nullptr, 0, out, 1, nullptr, 0);
 #endif
-  togsim_compute(ctx, 0, 0, 0, nullptr, nullptr, 0, out, 1);
+  togsim_compute(ctx, 0, COMPUTE_TYPE, 0, nullptr, nullptr, 0, out, 1);
 }
 
 #if defined(NO_KERNEL)

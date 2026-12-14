@@ -138,6 +138,13 @@ def vector_length_key_warned_once(t):
     run.expect_warned_once(f"[TOGSim] config {config}: key vpu_vector_length_bits {UNREAD_KEY}")
 
 
+def removed_weight_buffer_key_warned_once(t):
+    """sa_weight_buffer_depth went with the typed grouping: a config that still states it runs and is told once."""
+    config = t.machine(systolic_array_split="none", sa_weight_buffer_depth=2)
+    run = t.simulate(t.tog(TOG, (), tensors=(MIB, MIB)), config, CYCLES, None)
+    run.expect_warned_once(f"[TOGSim] config {config}: key sa_weight_buffer_depth {UNREAD_KEY}")
+
+
 CASES = [
     Case("unit_rows.one_tile_without_them_warned_once", tile_without_unit_rows_warned_once),
     Case("unit_rows.tiles_without_them_listed_in_one_line", tiles_without_unit_rows_listed_in_one_line),
@@ -155,4 +162,5 @@ CASES = [
     Case("config_key.misspelled_warned_once", misspelled_key_warned_once),
     Case("config_key.read_by_other_tools_is_quiet", keys_other_tools_read_are_quiet),
     Case("config_key.vector_length_bits_warned_once", vector_length_key_warned_once),
+    Case("config_key.sa_weight_buffer_depth_warned_once", removed_weight_buffer_key_warned_once),
 ]

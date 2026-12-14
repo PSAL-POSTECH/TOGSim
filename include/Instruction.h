@@ -14,7 +14,6 @@
 #include <vector>
 
 #include "TensorTiling.h"
-#include "TypedGrouping.h"
 
 // MEMORY_BAR: the DMA/memory barrier (waits a DMA tag in the tag table).
 enum class Opcode { MOVIN, MOVOUT, COMP, MEMORY_BAR, COUNT};
@@ -137,7 +136,6 @@ class Instruction : public std::enable_shared_from_this<Instruction> {
   cycle_type finish_cycle = 0;
   bool held_for_core = false;   // counted once in Core's compute-hold statistic
   uint32_t array_split = 1;     // N_eff: the arrays systolic_array_split spread it over
-  typed::InstState typed;       // DEPRECATED typed grouping: see TypedGrouping.h
 
   bool finished=false;
   int subgraph_id = 0;

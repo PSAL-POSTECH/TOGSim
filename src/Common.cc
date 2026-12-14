@@ -89,8 +89,6 @@ SimulationConfig initialize_config(const YAML::Node& yaml,
   if (config["num_systolic_array_per_core"])
     parsed_config.num_systolic_array_per_core = config["num_systolic_array_per_core"].as<uint32_t>();
   parsed_config.spad_bytes_per_lane = spad_bytes_per_lane(config);
-  if (config["sa_weight_buffer_depth"])
-    parsed_config.sa_weight_buffer_depth = config["sa_weight_buffer_depth"].as<uint32_t>();
   parsed_config.core_print_interval = get_config_value<uint32_t>(config, "core_stats_print_period_cycles");
   if (config["systolic_array_split"]) {
     const std::string split = config["systolic_array_split"].as<std::string>();

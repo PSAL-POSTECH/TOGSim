@@ -1,6 +1,6 @@
-// DEPRECATED typed grouping (compute_type 1 matmul, 2 preload). The TOG the compiler emitted for its gemm 512 b512
-// kernel, kept as a fixed input: per work-item four trips of two async loads, their waits, a preload and a
-// matmul, then one store. Its two shape arguments (tog_shape_args.txt) are the work-item grid.
+// The TOG the compiler emitted for its gemm 512 b512 kernel, kept as a fixed input with every compute_type 0: per
+// work-item one compute, then four trips of two async loads, their waits and five computes (tile 5 the matmul), then
+// one store. Its two shape arguments (tog_shape_args.txt) are the work-item grid.
 #include <cstddef>
 #include <cstdint>
 using std::size_t;
@@ -55,8 +55,8 @@ static void togsim_kernel_tile(EmitCtx* v1, int64_t* v2, int32_t v3) {
     togsim_memory_barrier(v1, v8, 65536);
     togsim_memory_barrier(v1, v9, 65536);
     togsim_compute(v1, 3, 0, 0, nullptr, nullptr, 0, nullptr, 0);
-    togsim_compute(v1, 4, 2, 0, nullptr, (const int64_t[]){1, 2}, 2, (const int64_t[]){3}, 1);
-    togsim_compute(v1, 5, 1, 0, nullptr, (const int64_t[]){0, 1, 2, 3}, 4, (const int64_t[]){0}, 1);
+    togsim_compute(v1, 4, 0, 0, nullptr, (const int64_t[]){1, 2}, 2, (const int64_t[]){3}, 1);
+    togsim_compute(v1, 5, 0, 0, nullptr, (const int64_t[]){0, 1, 2, 3}, 4, (const int64_t[]){0}, 1);
   }
   size_t v42 = v35 + v34;
   togsim_dma(v1, 1, 2, v42, 2, (const int64_t[]){512, 512}, (const int64_t[]){1, 512}, 32, 1, v10, (const int64_t[]){0}, 1, nullptr, 0, nullptr, 0);

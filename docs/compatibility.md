@@ -43,8 +43,11 @@ and the binary `$TOGSIM_DIR/build/bin/Simulator`. TOGSim itself reads no environ
 The binary finds `build/lib/libramulator.so` by an absolute path recorded at link time. Run it from
 the build tree it was built in; a build tree moved to another path does not start.
 
-## Deprecated: `compute_type` 1, 2 and 3
+## Removed: `compute_type` 1, 2 and 3
 
 togsim.hpp always passes `compute_type` 0; the unit table says which units a compute used. The
-values 1, 2 and 3 (raw C ABI only) name the unit in the call instead; they still run, with one
-warning at load, and will be removed together with the config key `sa_weight_buffer_depth`.
+values 1, 2 and 3 (raw C ABI only, the typed grouping) named the unit in the call instead. They are
+removed in the coming 2.0.0: a TOG that passes any `compute_type` other than 0 is refused at load
+(`... with compute_type <n>: only 0 is accepted ...`, exit 1). The config key
+`sa_weight_buffer_depth` went with them; a config that still states it runs and is warned that the
+key is not read.

@@ -11,7 +11,6 @@ Core::Core(uint32_t id, SimulationConfig config)
       _core_cycle(0),
       _stat_dma_cycle(0),
       _num_systolic_array_per_core(config.num_systolic_array_per_core),
-      _typed(id, config.num_systolic_array_per_core, config.sa_weight_buffer_depth),
       _dma(id, config.dram_req_size, config.l2d_type != L2CacheType::NOCACHE) {
   _stat_inst_count.resize(static_cast<size_t>(Opcode::COUNT), 0);
   _stat_tot_skipped_inst.resize(static_cast<size_t>(Opcode::COUNT), 0);
@@ -30,9 +29,6 @@ cycle_type Core::split_compute_cycles(const std::shared_ptr<Instruction>& inst) 
 
 void Core::apply_due(const DueAction& a) {
   switch (a.kind) {
-    case DueAction::FreeWeightSlot:
-      if (_typed.release(a.token)) _issue_dirty = true;   // weight slot freed -> re-arm
-      break;
     case DueAction::ComputeFree:
       _issue_dirty = true;
       break;
@@ -129,9 +125,7 @@ void Core::vu_cycle() {
 
 void Core::compute_cycle() {
   vu_cycle();
-  _typed.cycle(_core_cycle, this, [](void* core, std::shared_ptr<Instruction>& inst) {
-    static_cast<Core*>(core)->finish_instruction(inst);
-  });
+  _stat_compute_calls++;
 }
 
 // Hand `inst` to the DMA engine, which holds it `latency` cycles before its first request.
@@ -169,7 +163,7 @@ void Core::dma_cycle() {
       finish_instruction(instruction, InstFinishTraceTag::DmaRespComplete);
       for (auto & wait_inst : _dma.get_tag_waiter(instruction->subgraph_id, key)) {
         _dma.mark_tag_used(instruction->subgraph_id, key);
-        _due_events.emplace(_core_cycle, DueAction{DueAction::WakeBar, nullptr, wait_inst});
+        _due_events.emplace(_core_cycle, DueAction{DueAction::WakeBar, wait_inst});
       }
     }
     _dma_finished_queue.erase(_dma_finished_queue.begin());
@@ -186,7 +180,7 @@ void Core::dma_cycle() {
         if (_config.dma_store_ready_cycles) {
           _dma_ready_pending++;
           _due_events.emplace(_core_cycle + _config.dma_store_ready_cycles,
-                              DueAction{DueAction::StoreDrained, nullptr, nullptr});
+                              DueAction{DueAction::StoreDrained, nullptr});
         }
         finish_instruction(finished_inst);
       } else if (finished_inst->is_dma_read() && finished_inst->is_async_dma()) {
@@ -243,7 +237,7 @@ void Core::cycle() {
   /* Increase core cycle counter */
   _core_cycle++;
 
-  process_due_events();  // weight-slot frees + DMA-arrival wakeups due this cycle
+  process_due_events();  // compute frees + DMA-arrival wakeups due this cycle
 
   /* Iterate tile while an instruction is issued */
   bool issued = false;
@@ -255,10 +249,8 @@ void Core::cycle() {
   _issue_dirty = false;
 
   for (int i=0; i<_tiles.size() && !issued; i++) {
-    bool held_compute = false;
     auto& instructions = _tiles[i]->get_ready_instructions();
-    // Resume after the prefix already known to be blocked (Tile::scan_from).
-    for (auto it=_tiles[i]->scan_from(_typed.weight_free()); it!=instructions.end();) {
+    for (auto it=instructions.begin(); it!=instructions.end();) {
       auto& inst = *it;
 
       switch (inst->get_opcode()) {
@@ -285,16 +277,13 @@ void Core::cycle() {
           break;
         case Opcode::COMP:
           {
-            const int ct = inst->get_compute_type();
             if (inst->get_compute_cycle() > 0 && _core_cycle < _compute_busy_until) {
-              held_compute = true;
               if (!inst->held_for_core) _stat_compute_stalls++;
               inst->held_for_core = true;
               break;
             }
-            if (typed::is_typed(ct) && !_typed.admit(inst)) break;   // no free weight slot -> stall (retry)
             inst->set_compute_cycle(split_compute_cycles(inst));
-            auto& target_pipeline = typed::is_typed(ct) ? _typed.pipeline(inst) : _vu_compute_pipeline;
+            auto& target_pipeline = _vu_compute_pipeline;
             if (inst->get_compute_cycle() > 0 && !target_pipeline.empty()
                 && target_pipeline.back()->finish_cycle > _core_cycle) {
               spdlog::error("[TOGSim] Core {} issued a compute at {} into a pipeline busy until {}",
@@ -306,16 +295,11 @@ void Core::cycle() {
             // release the occupancy (ISSUE) dependents so a successor overlaps this op.
             inst->fire(DepEvent::ISSUE);
 
-            if (typed::is_typed(ct))
-              if (auto token = _typed.token_to_free(inst))
-                _due_events.emplace(inst->finish_cycle, DueAction{DueAction::FreeWeightSlot, token, nullptr});
-
             if (inst->get_compute_cycle() == 0) {
               inst->finish_instruction();
               count_unit_admitted(inst);
               static_cast<Tile*>(inst->get_owner())->inc_finished_inst();
               _stat_tot_skipped_inst.at(static_cast<size_t>(inst->get_opcode()))++;
-              if (_tiles[i]->is_scan_cursor(it)) _tiles[i]->drop_scan_cursor();
               it = instructions.erase(it);   // erase returns the next iterator; the
               continue;                      // old code fell through to it++ on the
                                              // erased (invalidated) iterator -> UB
@@ -329,26 +313,21 @@ void Core::cycle() {
                                                            *inst));
               target_pipeline.push(inst);
               _compute_busy_until = inst->finish_cycle;
-              _due_events.emplace(inst->finish_cycle, DueAction{DueAction::ComputeFree, nullptr, nullptr});
+              _due_events.emplace(inst->finish_cycle, DueAction{DueAction::ComputeFree, nullptr});
               issued = true;
-              if (typed::is_typed(ct)) _typed.count_issued(ct);
             }
           }
           break;
         case Opcode::MEMORY_BAR:
           {
             auto& keys = inst->get_wait_keys();
-            bool sparse = false, pending = false;
-            for (auto& key : keys) {
-              uint32_t finished = _dma.get_tag_finish(inst->subgraph_id, key);
-              sparse |= finished == (uint32_t)-1;
-              pending |= finished == 0;
-            }
-            if (!pending && sparse) typed::Units::skip_matmuls_behind(inst);
+            bool pending = false;
+            for (auto& key : keys)
+              pending |= _dma.get_tag_finish(inst->subgraph_id, key) == 0;
             for (auto& key : keys) {
               uint32_t finished = _dma.get_tag_finish(inst->subgraph_id, key);
               if (finished == 0) _dma.register_tag_waiter(inst->subgraph_id, key, inst);
-              else if (finished != (uint32_t)-1) _dma.mark_tag_used(inst->subgraph_id, key);
+              else _dma.mark_tag_used(inst->subgraph_id, key);
             }
             if (!pending) finish_instruction(inst);
             if (core_trace_log::trace_enabled()) core_trace_log::trace_instruction_line(_core_cycle,
@@ -368,15 +347,11 @@ void Core::cycle() {
 
       if (issued) {
         _stat_inst_count.at(static_cast<size_t>(inst->get_opcode()))++;
-        if (_tiles[i]->is_scan_cursor(it)) _tiles[i]->drop_scan_cursor();
         instructions.erase(it);
         break;
       }
-      // Did not issue -> blocked on a weight slot (the only stall).
-      _tiles[i]->note_blocked(it, _typed.weight_free());
-      it++;
+      it++;   // did not issue: a compute held by the one in flight
     }
-    if (held_compute) _tiles[i]->drop_scan_cursor();
   }
 
   // Keep dirty after an issue: the scan breaks at the first issue (!issued loop
@@ -441,7 +416,6 @@ bool Core::has_inflight() {
   // finish event on its own (so the sim is NOT frozen). If this is false but
   // tiles remain, only stalled ready instructions are left.
   if (!_vu_compute_pipeline.empty()) return true;
-  if (_typed.busy()) return true;
   if (!_dma_waiting_queue.empty() || !_dma_finished_queue.empty()) return true;
   if (_dma_ready_pending) return true;
   if (!_dma.empty()) return true;
@@ -453,7 +427,6 @@ bool Core::running() {
   bool running = false;
   running = running || _tiles.size() > 0;
   running = running || !_vu_compute_pipeline.empty();
-  running = running || _typed.busy();
   running = running || !_dma_waiting_queue.empty() || !_dma_finished_queue.empty();
   running = running || _dma_ready_pending;
   running = running || !_dma.empty();
@@ -492,7 +465,7 @@ void Core::push_memory_response(mem_fetch* response) {
         // loads in flight together overlap and a chain of loads pays one each (tpu-perf-archive data/v6e/dma).
         _dma_ready_pending++;
         _due_events.emplace(_core_cycle + _config.dma_load_ready_cycles,
-                            DueAction{DueAction::LoadReady, nullptr, std::move(moved_inst)});
+                            DueAction{DueAction::LoadReady, std::move(moved_inst)});
       } else
         _dma_finished_queue.push_back(std::move(moved_inst));
     } else {
@@ -517,8 +490,7 @@ void Core::print_stats() {
     auto name = opcode_to_string(opcode);
 
     if (opcode == Opcode::COMP) {
-      auto gemm   = _typed.gemm_inst();
-      auto xlu    = _typed.xlu_inst();
+      const uint64_t gemm = 0, xlu = 0;   // every compute runs on the vector unit
       auto vector = inst - gemm - xlu;
       if (skipped)
         spdlog::info("Core [{}] : {:8} inst_count: {} (GEMM: {}, Vector: {}, XLU: {}), skipped inst_count {}",
@@ -545,7 +517,7 @@ void Core::print_stats() {
                     : _unit_table->print(fmt::format("Core [{}]", _id), u, _stat_tot_unit_admitted.at(u), _core_cycle, true))
                  && units_ok;
   } else {
-    _typed.print_array_stats(_core_cycle, true);
+    print_array_stats(_core_cycle, true);
   }
   float dram_bw = _config.dram_req_size * _stat_tot_mem_response * _config.core_freq_mhz / (_core_cycle * 1000); // B/cycle
   spdlog::info("Core [{}] : DMA active_cycles: {}, DMA idle_cycles: {}, DRAM BW: {:.3f} GB/s ({} responses)", _id, _stat_tot_dma_cycle, _stat_tot_dma_idle_cycle, dram_bw, _stat_tot_mem_response);
@@ -556,7 +528,7 @@ void Core::print_stats() {
     result().unit(fmt::format("Core [{}]", _id), "Vector unit",
                   static_cast<float>(_stat_tot_vu_compute_cycle * 100) / _core_cycle, _stat_tot_vu_compute_cycle,
                   _stat_tot_vu_compute_idle_cycle);
-    _typed.print_cross_lane_stats(_core_cycle, true);
+    print_cross_lane_stats(_core_cycle, true);
   }
   spdlog::info("Core [{}] : NUMA local memory: {} requests, remote memory: {} requests", _id, _stat_numa_local_access, _stat_numa_remote_access);
   spdlog::info("Core [{}] : Total_cycles: {}", _id, _core_cycle);
@@ -622,13 +594,13 @@ void Core::print_current_stats() {
     }
     _unit_spread_from = _core_cycle;
   } else {
-    _typed.print_array_stats(_config.core_print_interval, false);
+    print_array_stats(_config.core_print_interval, false);
   }
   spdlog::info("Core [{}] : DMA active_cycles: {}, DMA idle_cycles: {}, DRAM BW: {:.3f} GB/s ({} responses)", _id, _stat_dma_cycle, _stat_dma_idle_cycle, dram_bw, _stat_mem_response);
   if (!_unit_table) {
     spdlog::info("Core [{}] : Vector unit Utilization(%): {:.2f}, active_cycles: {}, idle_cycles: {}", _id,
       static_cast<float>(_stat_vu_compute_cycle * 100) / _config.core_print_interval, _stat_vu_compute_cycle, _stat_vu_compute_idle_cycle);
-    _typed.print_cross_lane_stats(_config.core_print_interval, false);
+    print_cross_lane_stats(_config.core_print_interval, false);
   }
   spdlog::info("Core [{}] : Total_cycles: {}", _id, _core_cycle);
   update_stats();
@@ -639,7 +611,8 @@ void Core::print_current_stats() {
 }
 
 void Core::update_stats() {
-  _typed.roll_stats();
+  _stat_tot_compute_calls += _stat_compute_calls;
+  _stat_compute_calls = 0;
   _stat_tot_vu_compute_cycle += _stat_vu_compute_cycle;
   _stat_tot_dma_cycle += _stat_dma_cycle;
   _stat_tot_dma_idle_cycle += _stat_dma_idle_cycle;
@@ -654,4 +627,29 @@ void Core::update_stats() {
   _stat_dma_idle_cycle = 0;
   _stat_vu_compute_idle_cycle = 0;
   _stat_mem_response = 0;
+}
+// The run's totals over `cycles`, or the interval since the last update_stats().
+void Core::print_array_stats(uint64_t cycles, bool total) const {
+  const uint64_t active = 0;
+  const uint64_t idle = total ? _stat_tot_compute_calls : _stat_compute_calls;
+  for (uint32_t i = 0; i < _num_systolic_array_per_core; i++) {
+    spdlog::info("Core [{}] : Systolic array [{}] utilization(%): {:.2f}, active_cycles: {}, idle_cycles: {}", _id, i,
+      static_cast<float>(active * 100) / cycles, active, idle);
+    if (total)
+      result().unit(fmt::format("Core [{}]", _id), fmt::format("Systolic array [{}]", i),
+                    static_cast<float>(active * 100) / cycles, active, idle);
+  }
+}
+
+void Core::print_cross_lane_stats(uint64_t cycles, bool total) const {
+  const uint64_t active = 0;
+  if (total) {
+    spdlog::info("Core [{}] : Cross-lane unit utilization(%): {:.2f}, active cycle: {}, idle_cycle: {}", _id,
+      static_cast<float>(active * 100) / cycles, active, _stat_tot_compute_calls);
+    result().unit(fmt::format("Core [{}]", _id), "Cross-lane unit",
+                  static_cast<float>(active * 100) / cycles, active, _stat_tot_compute_calls);
+  }
+  else
+    spdlog::info("Core [{}] : Cross-lane unit Utilization(%): {:.2f}, active_cycles: {}, idle_cycles: {}", _id,
+      static_cast<float>(active * 100) / cycles, active, _stat_compute_calls);
 }

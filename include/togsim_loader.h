@@ -32,7 +32,7 @@ struct TraceRec {
   std::vector<int64_t> element_offsets;  // DMA, a gather or scatter: each element's extra offset (empty: dense)
   // COMPUTE
   uint64_t tile_id;
-  int32_t  compute_type;  // 0, or DEPRECATED 1 matmul / 2 preload / 3 cross-lane (TypedGrouping.h)
+  int32_t  compute_type;  // must be 0: any other value is refused when the TOG is loaded
   int64_t  cycle;         // looked up from the cycle table
   int64_t  overlapping;   // looked up from the cycle table
 };
