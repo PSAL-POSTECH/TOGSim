@@ -83,7 +83,9 @@ int64_t Instruction::deliver(int64_t elements) {
 // tile's elements in it. Element e, idx_e = sum of dim x stride elements past the first plus its element offset
 // (a gather or scatter, set_element_offsets), is at byte floor((addr_bit + idx_e x elem_bits) / 8) past dram_addr:
 // one floor of its whole bit position. A tiled tensor (set_tensor_tiling) then moves each element into its tile
-// before the alignment.
+// before the alignment. A dense tile (no element offsets, no tiling, no negative stride) is counted a row (its last
+// dim) at a time: a row's elements are at nondecreasing bytes, so the ones in a request are consecutive, and the
+// first past the request is the first whose bit position reaches the request's end.
 std::shared_ptr<std::map<addr_type, int64_t>> Instruction::get_dram_address(addr_type dram_req_size) {
   auto address_set = std::make_shared<std::map<addr_type, int64_t>>();
   size_t index_count = 0;
@@ -92,6 +94,30 @@ std::shared_ptr<std::map<addr_type, int64_t>> Instruction::get_dram_address(addr
 
   while (tile_stride.size() < 4)
     tile_stride.insert(tile_stride.begin(), 0);
+
+  if (_element_offsets.empty() && !_tiling &&
+      std::none_of(tile_stride.begin(), tile_stride.end(), [](int s) { return s < 0; })) {
+    const int64_t n = tile_size.at(3);
+    const int64_t step = (int64_t)tile_stride.at(3) * (int64_t)_elem_bits;   // bits from one element of a row to the next
+    for (int dim0=0; dim0<tile_size.at(0); dim0++) {
+      for (int dim1=0; dim1<tile_size.at(1); dim1++) {
+        for (int dim2=0; dim2<tile_size.at(2); dim2++) {
+          // Element k of the row is at bit first + k x step past dram_addr.
+          const int64_t first = _addr_bit + ((int64_t)dim0*tile_stride.at(0) + (int64_t)dim1*tile_stride.at(1) +
+                                             (int64_t)dim2*tile_stride.at(2)) * (int64_t)_elem_bits;
+          for (int64_t k = 0; k < n;) {
+            const addr_type address = dram_addr + (addr_type)((first + k * step) / 8);
+            const addr_type request = address - (address & dram_req_size-1);
+            const int64_t end = 8 * (int64_t)(request + dram_req_size - dram_addr);   // the request's end, in bits
+            const int64_t next = step == 0 ? n : std::min(n, (end - first + step - 1) / step);
+            address_set->try_emplace(address_set->end(), request)->second += next - k;   // rows go up: the end is the hint
+            k = next;
+          }
+        }
+      }
+    }
+    return address_set;
+  }
 
   for (int dim0=0; dim0<tile_size.at(0); dim0++) {
     for (int dim1=0; dim1<tile_size.at(1); dim1++) {
