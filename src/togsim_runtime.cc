@@ -90,7 +90,7 @@ void togsim_dma(EmitCtx* ctx, int32_t dir, int32_t arg_id,
                 const int64_t* element_offsets, int64_t n_offsets) {
   uint64_t base = (arg_id >= 0 && arg_id < ctx->n_tensors)
                       ? ctx->tensor_base[arg_id] : 0;
-  uint64_t addr = base + offset * (uint64_t)elem_bits / 8;
+  const uint64_t bit = offset * (uint64_t)elem_bits;   // where the element at `offset` starts, in bits past base
   int64_t elements = 1;
   for (int32_t i = 0; dims && i < ndim; ++i) elements *= dims[i];
   if ((element_offsets || n_offsets) && n_offsets != elements)
@@ -98,7 +98,7 @@ void togsim_dma(EmitCtx* ctx, int32_t dir, int32_t arg_id,
                              std::to_string(elements) + " elements");
   togsim::TraceRec r = blank(togsim::TraceRec::DMA, ctx->cur_core);
   r.dir = dir; r.arg_id = arg_id; r.elem_bits = elem_bits;
-  r.addr = addr; r.sem = sem;
+  r.addr = base + bit / 8; r.addr_bit = (int32_t)(bit % 8); r.sem = sem;
   if (element_offsets) r.element_offsets.assign(element_offsets, element_offsets + n_offsets);
   if (dims) r.dims.reserve(ndim);
   if (strides) r.strides.reserve(ndim);

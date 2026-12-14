@@ -1,9 +1,11 @@
 // One (8,128) fp32 tile of a 512x512 tensor, loaded by a MOVIN: row-major it is eight 512 B runs at a 2 KiB
 // pitch; in (8,128) tiles it is the tensor's first 4 KiB, contiguous. Each 32 B request carries 8 of its elements,
-// and the bytes its responses deliver add up to the load's togsim_bytes, packed int4 too. tensor_tiling_test [check]
-// runs the named check, or all of them: exit 1 if one failed, 2 if no check has that name.
+// and the bytes its responses deliver add up to the load's togsim_bytes, packed int4 too; 64 int4 elements are one
+// 32 B request, two from an odd offset. tensor_tiling_test [check] runs the named check, or all of them: exit 1 if
+// one failed, 2 if no check has that name.
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <memory>
 #include <set>
 #include <vector>
@@ -37,6 +39,19 @@ static bool responses_add_up_to_the_load() {
          togsim_bytes(999, 4) == 500 && togsim_bytes(1000, 4) == 500 && togsim_bytes(1, 4) == 1;
 }
 
+// 64 packed int4 elements are 32 bytes: element i is at byte floor(i x 4 / 8), so all of them are in the one 32 B
+// request at their base. From an odd offset (bit 4 of the base byte) they span bytes 0..32: the last is in the next.
+static bool int4_packs_into_its_request() {
+  Instruction inst(Opcode::MOVIN, 0, 0x10000000, {64}, {1}, 4, {0}, {1}, {});
+  const auto split = inst.get_dram_address(32);
+  Instruction odd(Opcode::MOVIN, 0, 0x10000000, {64}, {1}, 4, {0}, {1}, {});
+  odd.set_addr_bit(4);
+  const auto odd_split = odd.get_dram_address(32);
+  const std::map<addr_type, int64_t> odd_expected{{0x10000000, 63}, {0x10000020, 1}};
+  return split->size() == 1 && split->begin()->first == 0x10000000 && split->begin()->second == 64 &&
+         *odd_split == odd_expected;
+}
+
 static bool row_major_is_pitched_runs() {
   std::set<addr_type> pitched;
   for (addr_type r = 0; r < 8; ++r)
@@ -61,6 +76,7 @@ int main(int argc, char** argv) {
       {"footprint_pads_to_whole_tiles", "footprint pads to whole tiles", footprint_pads_to_whole_tiles},
       {"responses_add_up_to_the_load", "responses deliver togsim_bytes of the load, int4 packed",
        responses_add_up_to_the_load},
+      {"int4_packs_into_its_request", "64 int4 elements: one 32 B request", int4_packs_into_its_request},
   };
   int ran = 0, failed = 0;
   for (const auto& check : checks) {

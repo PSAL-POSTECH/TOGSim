@@ -2,7 +2,8 @@
 build/bin/tensor_tiling_test; the threads the DRAM channels run on, by build/bin/channel_threads_test."""
 from togtest import Case
 
-CHECKS = ["row_major_is_pitched_runs", "tiled_is_one_run", "footprint_pads_to_whole_tiles", "responses_add_up_to_the_load"]
+CHECKS = ["row_major_is_pitched_runs", "tiled_is_one_run", "footprint_pads_to_whole_tiles", "responses_add_up_to_the_load",
+          "int4_packs_into_its_request"]
 
 
 THREADS = ["every_part_runs_once_a_round", "a_thrown_exception_reaches_the_caller"]

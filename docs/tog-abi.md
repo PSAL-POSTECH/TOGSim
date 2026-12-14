@@ -53,8 +53,9 @@ Two rules follow, and nothing checks them:
 
 ## DMAs
 
-A DMA's `offset` is **in elements**: its byte address is the tensor's base plus `offset` times
-`elem_bits / 8`, rounded down.
+A DMA's `offset` is **in elements**: an element `s` elements past it (by `strides`, plus its gather
+offset) is at byte `floor((offset + s) x elem_bits / 8)` of the tensor, rounded down once over the
+element's whole position: 64 int4 elements in a row fill 32 bytes, from an odd `offset` 33.
 
 `dims` and `strides` describe a data tile inside a larger tensor. A T x T data tile that starts at
 row `r`, column `c` of a matrix with `W` columns has `offset = r * W + c`, `dims = {T, T}` and

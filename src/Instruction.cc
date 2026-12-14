@@ -80,8 +80,10 @@ int64_t Instruction::deliver(int64_t elements) {
 }
 
 // The dram_req_size-aligned requests of the tile, row-major over its (up to 4) dims, each with the count of the
-// tile's elements in it. A gather or scatter adds each element's element offset (set_element_offsets) to its
-// address; a tiled tensor (set_tensor_tiling) then moves each element into its tile before the alignment.
+// tile's elements in it. Element e, idx_e = sum of dim x stride elements past the first plus its element offset
+// (a gather or scatter, set_element_offsets), is at byte floor((addr_bit + idx_e x elem_bits) / 8) past dram_addr:
+// one floor of its whole bit position. A tiled tensor (set_tensor_tiling) then moves each element into its tile
+// before the alignment.
 std::shared_ptr<std::map<addr_type, int64_t>> Instruction::get_dram_address(addr_type dram_req_size) {
   auto address_set = std::make_shared<std::map<addr_type, int64_t>>();
   size_t index_count = 0;
@@ -95,13 +97,14 @@ std::shared_ptr<std::map<addr_type, int64_t>> Instruction::get_dram_address(addr
     for (int dim1=0; dim1<tile_size.at(1); dim1++) {
       for (int dim2=0; dim2<tile_size.at(2); dim2++) {
         for (int dim3=0; dim3<tile_size.at(3); dim3++) {
-          addr_type address = dim0*tile_stride.at(tile_stride.size() - 4) + \
-                              dim1*tile_stride.at(tile_stride.size() - 3) + \
-                              dim2*tile_stride.at(tile_stride.size() - 2) + \
-                              dim3*tile_stride.at(tile_stride.size() - 1);
-          address = dram_addr + ((address * _elem_bits + 7) >> 3);
-          if (!_element_offsets.empty())
-            address += (addr_type)(_element_offsets[index_count++] * (int64_t)_elem_bits / 8);
+          int64_t idx = (int64_t)dim0*tile_stride.at(tile_stride.size() - 4) +
+                        (int64_t)dim1*tile_stride.at(tile_stride.size() - 3) +
+                        (int64_t)dim2*tile_stride.at(tile_stride.size() - 2) +
+                        (int64_t)dim3*tile_stride.at(tile_stride.size() - 1);
+          if (!_element_offsets.empty()) idx += _element_offsets[index_count++];
+          const int64_t bit = _addr_bit + idx * (int64_t)_elem_bits;
+          const int64_t byte = bit >= 0 ? bit / 8 : -((-bit + 7) / 8);   // floor, for a negative gather offset too
+          addr_type address = dram_addr + (addr_type)byte;
           if (_tiling) address = _tiling->map(address);
           (*address_set)[address - (address & dram_req_size-1)]++;
         }

@@ -181,8 +181,11 @@ The checks change with it, all made as TOGSim builds a work-item (exit 1):
 - togsim.hpp's `a wait on a semaphore no load signaled since its last wait` and `a work-item
   returned with a semaphore whose loads it did not wait` are gone: TOGSim's checks cover them.
 
-A DMA of elements narrower than a byte (`elem_bits` 4, raw C ABI) is addressed at `offset x
-elem_bits / 8` bytes, rounded down; 1.x took `offset x (elem_bits / 8)`, 0 for it.
+A DMA of elements narrower than a byte (`elem_bits` 4, raw C ABI) puts an element `s` elements
+past `offset` (by `strides`, plus its gather offset) at byte `floor((offset + s) x elem_bits / 8)`
+of the tensor, one rounding of its whole position. 1.x rounded each part on its own: `offset x
+(elem_bits / 8)`, 0 for int4; the strided part rounded up, so 64 int4 elements at the start of a
+request touched the next request too; and a gather offset toward 0.
 
 ### Removed: `compute_type` 1, 2 and 3
 

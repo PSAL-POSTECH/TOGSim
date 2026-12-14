@@ -50,12 +50,13 @@ static inline int64_t togsim_bytes(int64_t elements, int32_t elem_bits) {
   return (elements * elem_bits + 7) / 8;
 }
 
-// Emit a DMA. `offset` is an ELEMENT offset into tensor `arg_id`; null `strides` => contiguous. `buf` is the buffer
-// id a load fills or a store drains. A DMA issues in its work-item's call order and does not hold the work-item. A
-// load adds togsim_bytes(its elements, elem_bits) to semaphore `sem`, as its data arrives: each DRAM response adds
-// the bytes of the elements it delivered. A store ignores `sem`. `element_offsets` (a gather or scatter): one
-// ELEMENT offset per element of the tile, row-major over `dims`, added to that element's address; `n_offsets` is
-// the tile's element count. Null and 0: a dense tile.
+// Emit a DMA. `offset` is an ELEMENT offset into tensor `arg_id`: an element `s` elements past it (by `strides`, plus
+// its element offset below) is at byte floor((offset + s) * elem_bits / 8) of the tensor, one rounding of its whole
+// position; null `strides` => contiguous. `buf` is the buffer id a load fills or a store drains. A DMA issues in its
+// work-item's call order and does not hold the work-item. A load adds togsim_bytes(its elements, elem_bits) to
+// semaphore `sem`, as its data arrives: each DRAM response adds the bytes of the elements it delivered. A store
+// ignores `sem`. `element_offsets` (a gather or scatter): one ELEMENT offset per element of the tile, row-major over
+// `dims`, added to that element's address; `n_offsets` is the tile's element count. Null and 0: a dense tile.
 
 void togsim_dma(EmitCtx* ctx, int32_t dir, int32_t arg_id,
                 uint64_t offset, int32_t ndim, const int64_t* dims,

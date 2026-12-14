@@ -21,7 +21,8 @@ struct TraceRec {
   int32_t  dir;           // togsim_dma_dir
   int32_t  arg_id;        // tensor
   int32_t  elem_bits;
-  uint64_t addr;          // resolved DRAM byte address = base[arg_id] + off * elem_bits / 8
+  uint64_t addr;          // the DRAM byte the element at `offset` is in: base[arg_id] + floor(offset * elem_bits / 8)
+  int32_t  addr_bit;      // where in that byte it starts: (offset * elem_bits) % 8, 0 unless elem_bits < 8
   uint64_t sem;           // DMA/MEMORY_BAR: the semaphore a load adds its bytes to / a bar waits
   int64_t  bytes;         // MEMORY_BAR: what the semaphore must count before the bar lets its work-item go on
   int64_t  consume;       // MEMORY_BAR: what it then takes from the semaphore
