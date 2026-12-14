@@ -280,7 +280,8 @@ kernel.
 
 TOGSim has more refusals than a first TOG runs into; all exit 1. Its raw C ABI checks (version
 symbol, semaphore counts, `ndim`, a negative `.spad`) are ones a TOG built on togsim.hpp cannot fail
-([its refusals](tog-api.md#refusals)), except a `.so` built against another version and a read before its wait:
+([its refusals](tog-api.md#refusals)), except a `.so` built against another version, a read before its wait and a
+DMA with a dim of 0 or less:
 
 | Message contains | Cause |
 |---|---|
@@ -288,6 +289,7 @@ symbol, semaphore counts, `ndim`, a negative `.spad`) are ones a TOG built on to
 | `[TOGSim] read before its wait: work-item <n> (key <k>) reads buffer <b>, which a load on sem <s> fills, before a wait on sem <s>` | A compute or a store reads a buffer a load fills before the wait on that load's semaphore. Call the `wait` first. |
 | `togsim: refusing TOG <so>: it states no runtime attribute table (togsim_runtime_attribute_count / togsim_runtime_attribute_rank)` | A raw-ABI TOG that does not define the attribute table (togsim.hpp always does). |
 | `[TOGSim] TOG <so>: work-item 0 (key 0) computes tile id 0 with compute_type 1: only 0 is accepted (1, 2 and 3 were the typed grouping, removed)` | A raw-ABI `togsim_compute` passes a `compute_type` other than 0 (togsim.hpp always passes 0). |
+| `[TOGSim] TOG <so>: work-item 0 (key 0) DMA 0, a load of arg_id 0, has dims [0, 64]: a DMA moves at least one element on every dim` | A load, store or gather/scatter has a dim of 0 or less (DMA `<n>` counts the work-item's DMAs from 0 in call order). It would move nothing, and a wait on it would never finish. A loop that runs past its axis gives togsim.hpp's `extent()` such a dim: check the loop bounds. |
 | `[TOGSim] TOG <so>: ...` of [the runtime attribute checks](#what-togsim-checks) | A record that is missing, malformed, stale or not the TOG's. |
 | `[Simulator] simulation wedged at cycle <n>: work remains but nothing is in flight` | Work remains and nothing will move it. |
 | `--unit_table <file>: cannot open` | The unit table is not there. |

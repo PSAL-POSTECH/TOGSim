@@ -112,9 +112,9 @@ struct BuildState {
   }
 
   // ---- index ----------------------------------------------------------------
-  // Replay every work-item once. Refused: a dispatch whose spad is negative or more than a lane's spad holds, a
-  // compute whose tile id the cycle table does not hold, or whose unit table rows exceed what a unit takes in the
-  // tile's cycles. Named and still run: tile ids without unit rows and stray arg_ids (a warning each).
+  // Replay every work-item once. Refused: a dispatch whose spad is negative or more than a lane's spad holds, a DMA
+  // with a dim of 0 or less (it would move nothing, and a wait on it would never finish), a compute whose tile id
+  // the cycle table does not hold, or whose unit table rows exceed what a unit takes in the tile's cycles. Named and still run: tile ids without unit rows and stray arg_ids (a warning each).
   bool index(const char* so_path, const int64_t* shape_args, int32_t n_shape,
              const uint64_t* tensor_base, int32_t n_tensors,
              const int64_t* cyc, const int64_t* ovl, int32_t n_tiles,
@@ -134,7 +134,14 @@ struct BuildState {
         throw std::runtime_error(fmt::format(
             "[TOGSim] TOG {}: work-item {} (key {}) states {} bytes per lane of spad, and a lane's spad holds {} "
             "(vpu_spad_size_kb_per_lane: {})", so_path, i, tog.item_key(i), spad, spad_per_lane, spad_per_lane / 1024));
+      int64_t dma = 0;   // the work-item's DMAs, counted from 0 in call order
       for (const TraceRec& t : tog.run_item(i)) {
+        if (t.kind == TraceRec::DMA && std::any_of(t.dims.begin(), t.dims.end(), [](int64_t d) { return d <= 0; }))
+          throw std::runtime_error(fmt::format(
+              "[TOGSim] TOG {}: work-item {} (key {}) DMA {}, a {} of arg_id {}, has dims [{}]: a DMA moves at least "
+              "one element on every dim", so_path, i, tog.item_key(i), dma, t.dir == 1 ? "store" : "load", t.arg_id,
+              fmt::join(t.dims, ", ")));
+        if (t.kind == TraceRec::DMA) dma++;
         if (t.kind == TraceRec::COMPUTE && t.tile_id >= tog.num_tile_ids())
           throw std::runtime_error(fmt::format(
               "[TOGSim] TOG {}: work-item {} (key {}) computes tile id {}, which the cycle table does "

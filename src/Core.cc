@@ -346,9 +346,13 @@ void Core::finish_instruction(std::shared_ptr<Instruction>& inst, InstFinishTrac
 bool Core::has_inflight() {
   // running() without the "_tiles.size() > 0" term: work that will produce a
   // finish event on its own (so the sim is NOT frozen). If this is false but
-  // tiles remain, only work-items whose heads cannot issue are left.
+  // tiles remain, only work-items whose heads cannot issue are left. A DMA in _dma_waiting_queue moves only when a
+  // response to a request it sent comes back: one with no request outstanding produces no event (the bridge
+  // refuses a DMA of zero elements, which would send none).
   if (!_vu_compute_pipeline.empty()) return true;
-  if (!_dma_waiting_queue.empty() || !_dma_finished_queue.empty()) return true;
+  for (const auto& [inst, dma] : _dma_waiting_queue)
+    if (dma->get_waiting_request()) return true;
+  if (!_dma_finished_queue.empty()) return true;
   if (_dma_ready_pending) return true;
   if (!_dma.empty()) return true;
   if (!_dma_queue.empty()) return true;

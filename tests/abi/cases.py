@@ -1,7 +1,8 @@
 """A TOG built against another version (a 1.x among them: 2.0.0 is a new MAJOR), or against an integer TOG ABI of
 before the one version, is refused naming both; the same TOG at this version replays. Raw C ABI breaks that togsim.hpp cannot write: no togsim_kernel or no
 runtime attribute table is refused, a compute_type other than 0 (the removed typed grouping's 1, 2 and 3) is refused,
-a load with no strides replays unstrided."""
+a load with no strides replays unstrided. A load, store or gather with a dim of 0 or less (which togsim.hpp's
+extent() can also yield) is refused."""
 from togtest import VERSION, Case, write_table
 
 REBUILD = f"TOGSim is version {VERSION}; rebuild the TOG"
@@ -80,6 +81,25 @@ def session_compute_type_refused(t):
         run.fail("expected the refusal before anything was simulated, found instruction trace lines")
 
 
+def empty_dma_refused(defines, saying):
+    """A DMA with a dim of 0 or less moves nothing: refused while the TOG is loaded, exit 1, before anything is
+    simulated, naming the work-item, the DMA and its dims."""
+    def case(t):
+        run = replay(t, *defines).expect_refused(
+            f"[TOGSim] TOG {t.work_dir}/tog.so: work-item 0 (key 0) DMA 0, {saying}: a DMA moves at least one "
+            "element on every dim", exit=1)
+        if run.events():
+            run.fail("expected the refusal before anything was simulated, found instruction trace lines")
+    return case
+
+
+EMPTY_DMAS = {
+    "refused.load_of_zero_elements": (("DMA_DIMS=0,64",), "a load of arg_id 0, has dims [0, 64]"),
+    "refused.store_of_a_negative_dim": (("DMA_DIMS=4,-1", "STORE"), "a store of arg_id 0, has dims [4, -1]"),
+    "refused.gather_of_negative_dims": (("DMA_DIMS=-2,-3", "GATHER"), "a load of arg_id 0, has dims [-2, -3]"),
+}
+
+
 def null_strides_replay_unstrided(t):
     """A load given no strides is not refused and says nothing: it replays with an empty stride list."""
     run = replay(t, "NULL_STRIDES").expect_ok()
@@ -92,5 +112,6 @@ CASES = [Case("this_version_replays", this_version_replays)] + [
     Case(name, refused(**how)) for name, how in REFUSED.items()] + [
     Case("refused.no_kernel_symbol", no_kernel_refused)] + [
     Case(f"refused.compute_type_{n}", compute_type_refused(n)) for n in (1, 2, 3)] + [
-    Case("session.refused.compute_type_1", session_compute_type_refused),
+    Case("session.refused.compute_type_1", session_compute_type_refused)] + [
+    Case(name, empty_dma_refused(*how)) for name, how in EMPTY_DMAS.items()] + [
     Case("null_strides_replay_unstrided", null_strides_replay_unstrided)]

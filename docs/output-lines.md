@@ -205,12 +205,28 @@ are `MOVIN` (load), `MOVOUT` (store), `COMP` and `MEMORY_BAR`.
 | `overlapping_cycle` | `COMP` | The second column of the cycle table. Deprecated: it is printed and changes nothing. |
 | `tag_id`, `tag_idx`, `tag_stride`, `tag`, `subgraph_id` | DMAs, barriers | Bookkeeping that pairs a load with its barrier. Not part of the contract. |
 
+## A stuck run
+
+When work remains and nothing in flight will move it for 100000 cycles in a row, the run ends with
+exit status 1. The error line is followed by one line per work-item in each core, in dispatch order:
+
+| Line | Meaning |
+|---|---|
+| `[Simulator] simulation wedged at cycle <n>: work remains but nothing is in flight` | The run is stuck at cycle `<n>`. |
+| `[Simulator]   core <c> work-item <i>: head pc <pc> of <n>: <OPCODE> #<id>; blocker <blocker>` | Work-item `<i>` of the ones core `<c>` holds (from 0) has issued `<pc>` of its `<n>` instructions; the next, its head, is `<OPCODE>` with `INST_ID=<id>`. |
+| `[Simulator]   core <c> work-item <i>: all <n> instructions issued; blocker <blocker>` | The work-item has issued every instruction and waits for them to finish. |
+
+`<blocker>` is the compute or wait the work-item waits for, as `<OPCODE> #<id>`, followed by
+` (finished)` once it has finished, or `none`. No TOG TOGSim accepts is known to get stuck: a DMA
+of zero elements, which sends no request and so never finishes, is refused when the TOG is read.
+The check stays as a guard against a run that would otherwise loop forever.
+
 ## Exit status
 
 | Status | When |
 |---|---|
 | 0 | The simulation finished (also `--help`). |
-| 1 | A refused TOG (another ABI, a broken semaphore contract, a `tile_id` the cycle table does not hold, a compute tile whose unit table rows exceed what a unit takes in its cycles, a `compute_type` other than 0, a dispatch whose `.spad` is negative or more than a lane's spad, a read of a buffer before the wait on the load that fills it), no cycle table or one that cannot be opened, a failed check, a rejected unit table, a command-line error, no `--config`, a config file that cannot be opened or is not YAML, neither `--tog_so` nor `--models_list`, a `LAUNCH_KERNEL` that fails, a simulation that is stuck (`[Simulator] simulation wedged at cycle N: ...`). |
+| 1 | A refused TOG (another ABI, a broken semaphore contract, a `tile_id` the cycle table does not hold, a compute tile whose unit table rows exceed what a unit takes in its cycles, a `compute_type` other than 0, a dispatch whose `.spad` is negative or more than a lane's spad, a DMA with a dim of 0 or less, a read of a buffer before the wait on the load that fills it), no cycle table or one that cannot be opened, a failed check, a rejected unit table, a command-line error, no `--config`, a config file that cannot be opened or is not YAML, neither `--tog_so` nor `--models_list`, a `LAUNCH_KERNEL` that fails, a simulation that is stuck (`[Simulator] simulation wedged at cycle N: ...`). |
 | 134 | An exception nothing catches ends in `abort`: a config without a required key or with a value TOGSim does not implement, a BookSim2 config that cannot be opened. The reason is on stderr, as `what():  <reason>`. |
 | 136 | `--models_list` names a file that cannot be opened: the log says `[TOGSim] Failed to open trace file: <path>` and the process dies while printing the statistics of a run of zero cycles. |
 | 255 | `ramulator_config_path` names a file that does not exist; Ramulator2 prints `Config file ... does not exist!` on stderr. |

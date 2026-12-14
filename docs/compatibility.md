@@ -95,6 +95,10 @@ The breaking changes against 1.x, each explained below:
     config key `systolic_array_split` is no longer read; `num_systolic_array_per_core` and
     `systolic_array_unit` stay, read by the compiler and the power model and not by TOGSim. A unit
     table is optional on every config, and `[Config/Core]` drops `systolic_arrays_per_core`.
+12. **A DMA with a dim of 0 or less is refused** at load, exit 1 (`... DMA <n>, a load of arg_id <a>,
+    has dims [0, 64]: a DMA moves at least one element on every dim`). 1.x did not check it, and a wait on
+    a load of zero elements never finished. Such a dim is usually a loop that runs past its axis,
+    which togsim.hpp's `extent()` turns into 0 or less.
 
 ### Call order, and a compute blocks its work-item
 
