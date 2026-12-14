@@ -1,13 +1,14 @@
-# TOGSim API 1.0.0
+# TOGSim API 2.0.0
 
 Every TOG, hand-written or compiler-emitted, includes `include/togsim.hpp`, which lowers each call to
 C ABI of `include/togsim_runtime.h` ([The TOG ABI](tog-abi.md#the-tog-abi)). A TOG is C++20 with
 no API macros and no `extern "C"`; build it with
 `g++ -std=c++20 -shared -fPIC -I<TOGSim>/include my_tog.cpp -o tog.so`. The API and the
-C ABI have one version, 1.0.0 ([version numbers](compatibility.md#version-numbers)), defined once
+C ABI have one version, 2.0.0 ([version numbers](compatibility.md#version-numbers)), defined once
 as `TOGSIM_VERSION_MAJOR`, `_MINOR`, `_PATCH` in `togsim_runtime.h`; togsim.hpp derives
-`togsim::API_MAJOR`, `API_MINOR`, `API_PATCH` (1, 0, 0), `togsim::API_VERSION` (`"1.0.0"`) and
-`togsim::VERSION` (the encoded `TOGSIM_VERSION`, `0x10000`) from it.
+`togsim::API_MAJOR`, `API_MINOR`, `API_PATCH` (2, 0, 0), `togsim::API_VERSION` (`"2.0.0"`) and
+`togsim::VERSION` (the encoded `TOGSIM_VERSION`, `0x20000`) from it. What 2.0.0 changed from 1.x is
+in [compatibility.md](compatibility.md#changes-in-200).
 
 ## A TOG
 
@@ -119,8 +120,8 @@ Generated code uses the same types and calls. EmitC has no base classes and no d
 initializers for run-time values, so a compiler registers a free entry function and builds
 run-time structs with parenthesized initialization, in field order.
 
-PyTorchSim's generator emits TOGs for ABI 1.0.0 and must be updated to ABI 2.0.0 before its TOGs
-build against this header ([what changes](compatibility.md#the-coming-200)), so this page quotes
+PyTorchSim's generator emits TOGs for ABI 1.x and must be updated to ABI 2.0.0 before its TOGs
+build against this header ([what changes](compatibility.md#changes-in-200)), so this page quotes
 none of its output. Its work-item and entry are free
 functions, `static void tog_work_item(togsim::Item&, WorkItemArgs)` and
 `static void tog_entry(togsim::Kernel&)`, and its keys are program ids. Lines of the forms

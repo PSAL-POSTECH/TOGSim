@@ -96,7 +96,7 @@ changed):
 | tiles | `dram_channels: 32` to `16` | 8301 | 8705 | The first two computes start as before, at 1012 and 1612; the third at 2779 instead of 2665. |
 | gemm (512 rows) | `num_systolic_array_per_core: 2` to `1` | 5675 | 6208 | `compute_cycle=600` instead of 344. |
 | gemm (128 rows) | `vpu_num_lanes: 128` to `64` | 6208 | 6059 | `compute_cycle=536` instead of 600. |
-| gemm | `systolic_array_split: round_robin` to `none` | 5675 | 6208 | `compute_cycle=600`, and the built-in unit lines. |
+| gemm | `systolic_array_split: round_robin` to `none` | 5675 | 6208 | `compute_cycle=600`, and the built-in `Vector unit` line. |
 
 `examples/run.sh` makes these copies with its `machine` function and prints one
 `# <copy>: <base> with <key>` line for each.

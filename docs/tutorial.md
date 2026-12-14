@@ -103,7 +103,7 @@ Read it from the top down:
   into buffer 1 that signals the semaphore `ready`, a wait for it, a compute from 1 into 2, a store of 2. A load
   does not hold the work-item; its wait does, until the data has arrived.
 
-[The TOGSim API](tog-api.md#togsim-api-v100) lists every call and field.
+[The TOGSim API](tog-api.md#togsim-api-200) lists every call and field.
 
 Three small files stand beside the source:
 
@@ -201,8 +201,8 @@ loads in flight and wait for them together.
     wait(w, {.sem = ab});
 ```
 
-In the log the `wait` is a barrier, `MEMORY_BAR`; a compute that reads buffer 1 or 2 waits for it,
-not for the loads.
+In the log the `wait` is a barrier, `MEMORY_BAR`; the compute after it, which reads buffers 1 and
+2, issues once the barrier has finished.
 
 ```bash
 examples/run.sh async_barrier
@@ -241,9 +241,9 @@ compute that reads only operand A):
 | one compute reads both operands | 2479 | 3446 |
 | `-DTWO_STEPS`: a first compute reads only A | 3080, first compute at 1054 | 4047, first compute at 2021 |
 
-A wait holds every reader of its loads' buffers until all of them have arrived, and the next call
-of its work-item too: with a wait after each load, the second load waits for the first one's data,
-and the two 842-cycle ready latencies no longer overlap.
+A wait holds the next call of its work-item until the data of all its loads has arrived: with a
+wait after each load, the second load issues only once the first one's data is in, and the two
+842-cycle ready latencies no longer overlap.
 
 ## 3. Many work-items, on one core, two and four
 

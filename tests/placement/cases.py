@@ -1,5 +1,5 @@
 """Where a launch's tensors sit: at the addresses tog_tensor_addrs.txt gives when it is beside tog.so, else back to
-back from 0 (each run says which); a file that disagrees with tog_tensor_bytes.txt is refused; --version prints 1.1.0."""
+back from 0 (each run says which); a file that disagrees with tog_tensor_bytes.txt is refused; --version prints the version."""
 import re
 
 from togtest import MIB, VERSION, Case, write_table
