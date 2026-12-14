@@ -96,14 +96,10 @@ class Core {
   void process_due_events();   // drain _due_events due this cycle
   void start_dma(std::shared_ptr<Instruction> inst, uint32_t latency);
   void apply_due(const DueAction& a);
-  // The systolic-array and cross-lane lines: nothing runs on those units, they are idle every compute_cycle().
-  void print_array_stats(uint64_t cycles, bool total) const;
-  void print_cross_lane_stats(uint64_t cycles, bool total) const;
 
   /* Core id & config file */
   const uint32_t _id;
   const SimulationConfig _config;
-  uint32_t _num_systolic_array_per_core;
 
   /* DMA Unit */
   DMA _dma;
@@ -117,7 +113,6 @@ class Core {
   std::vector<uint64_t> _stat_inst_count;
   std::vector<uint64_t> _stat_tot_skipped_inst;
   uint64_t _stat_tot_mem_response = 0;
-  uint64_t _stat_compute_stalls = 0;   // computes held at least once by the compute in flight
   uint64_t _stat_numa_local_access = 0;
   uint64_t _stat_numa_remote_access = 0;
   const UnitTable* _unit_table = nullptr;
@@ -131,9 +126,6 @@ class Core {
   cycle_type _unit_spread_from = 0;            // start of the interval being accumulated
 
   cycle_type _stat_vu_compute_cycle = 0;
-  // compute_cycle() calls: the idle cycles the systolic-array and cross-lane lines print (nothing runs there).
-  cycle_type _stat_compute_calls = 0;
-  cycle_type _stat_tot_compute_calls = 0;
   cycle_type _stat_dma_cycle = 0;
   cycle_type _stat_dma_idle_cycle = 0;
   cycle_type _stat_vu_compute_idle_cycle = 0;

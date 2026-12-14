@@ -77,7 +77,6 @@ std::shared_ptr<Instruction> make_compute(const togsim::TraceRec& t) {
       /*dram_addr=*/0, std::vector<size_t>{}, std::vector<int>{}, /*elem_bits=*/0,
       std::vector<int64_t>{}, std::vector<int64_t>{}, std::vector<int64_t>{});
   inst->set_overlapping_cycle((cycle_type)t.overlapping);
-  inst->set_compute_type(t.compute_type);  // 0: index() refused any other
   inst->set_tile_id((int64_t)t.tile_id);
   return inst;
 }

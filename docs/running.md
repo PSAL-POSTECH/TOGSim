@@ -69,7 +69,7 @@ line. The final statistics of the hello TOG on tpuv6e (the third run of `example
 [info] ===== Instructions count =====
 [info] Core [0] : MOVIN    inst_count: 1
 [info] Core [0] : MOVOUT   inst_count: 1
-[info] Core [0] : COMP     inst_count: 1 (GEMM: 0, Vector: 1, XLU: 0)
+[info] Core [0] : COMP     inst_count: 1
 [info] Core [0] : MEMORY_BAR inst_count: 1
 [info] ========= Core stat =========
 [info] Core [0] : TPUV6E_MXU.rows utilization(%): 5.25, active_cycles: 128, idle_cycles: 2309
@@ -77,7 +77,6 @@ line. The final statistics of the hello TOG on tpuv6e (the third run of `example
 [info] Core [0] : DMA active_cycles: 32, DMA idle_cycles: 2405, DRAM BW: 23.000 GB/s (1024 responses)
 [info] Core [0] : NUMA local memory: 1024 requests, remote memory: 0 requests
 [info] Core [0] : Total_cycles: 2437
-[info] Core [0] : computes held at least once by the core's compute in flight: 0
 [info] Total execution cycles: 2437
 ```
 
@@ -86,8 +85,7 @@ line. The final statistics of the hello TOG on tpuv6e (the third run of `example
   `--tog_so` log; a session prints one more line after it, `Wall-clock time for simulation`. A
   `--tog_so` run also prints the same number earlier, as `[TOGSim] Total cycles`.
 - **`Instructions count`** is what each core ran: loads, stores, computes, barriers. A compute of
-  zero cycles is not counted; it is reported as `skipped inst_count`. All computes with
-  `compute_type` 0 are under `Vector`.
+  zero cycles is not counted; it is reported as `skipped inst_count`.
 - **`<unit> utilization(%)`**: one line per unit of the unit table. 128 rows at 1 per cycle are 128
   active cycles of 2437, or 5.25%. With more than one core each core prints its block, and a
   `Total : <unit> utilization(%)` line per unit follows.
@@ -98,17 +96,15 @@ line. The final statistics of the hello TOG on tpuv6e (the third run of `example
   GB/s, cut to a whole number.
 - **`NUMA local / remote`** counts requests that went to a DRAM channel of the core's own
   partition or to another's (`dram_num_partitions`).
-- **`computes held at least once ...`** is how many computes were ready while the core was still
-  busy with another compute.
 
 **Warnings.** A `[warning]` line before the simulation starts names something that still runs and
 is probably a mistake: a compute whose `tile_id` has no unit-table rows, a DMA whose `arg_id`
 `tog_tensor_bytes.txt` does not list. Each is printed once per TOG. Grep a log for `\[warning\]` before you trust its
 total.
 
-**Without a unit table** (`systolic_array_split: none`) the unit lines are three built-in ones,
-`Systolic array [k]`, `Vector unit` and `Cross-lane unit`, and only `Vector unit` is non-zero; the
-last run of `examples/run.sh gemm` shows them.
+**Without a unit table** (`systolic_array_split: none`) the one unit line is the built-in
+`Vector unit`, the cycles the core's computes ran; the last run of `examples/run.sh gemm` shows
+it.
 
 **The trace.** `--log_level trace` adds one line per event of every instruction. To follow one
 instruction, grep for its id:
@@ -124,9 +120,9 @@ build/bin/Simulator --config configs/tpuv6e.yml \
 [2026-10-12 14:29:13.216] [trace] [2][Core 0][DMA_LATENCY    ][INST_ID=0] MOVIN (cycles=27 addr_name=tag0 tile=0)
 [2026-10-12 14:29:13.218] [trace] [29][Core 0][L2CACHE_STAT   ][INST_ID=0] dram=0x0000000000000000 cacheable=false
 [2026-10-12 14:29:13.216] [trace] [29][Core 0][DRAM_NUMA      ][INST_ID=0] core_id=0 subgraph_id=0 numa_id=0 addr_name=tag0 is_write=false
-[2026-10-12 14:29:13.218] [trace] [45][Core 0][ASYNC_DMA_ISSUE][INST_ID=0] MOVIN (ASYNC subgraph_id=0 addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
-[2026-10-12 14:29:13.219] [trace] [114][Core 0][DRAM_RESP_FIRST][INST_ID=0] MOVIN (ASYNC subgraph_id=0 addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
-[2026-10-12 14:29:13.221] [trace] [1011][Core 0][DRAM_RESP_DONE ][INST_ID=0] MOVIN (ASYNC subgraph_id=0 addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
+[2026-10-12 14:29:13.218] [trace] [45][Core 0][ASYNC_DMA_ISSUE][INST_ID=0] MOVIN (subgraph_id=0 addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
+[2026-10-12 14:29:13.219] [trace] [114][Core 0][DRAM_RESP_FIRST][INST_ID=0] MOVIN (subgraph_id=0 addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
+[2026-10-12 14:29:13.221] [trace] [1011][Core 0][DRAM_RESP_DONE ][INST_ID=0] MOVIN (subgraph_id=0 addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
 ```
 
 | Tag | Meaning |

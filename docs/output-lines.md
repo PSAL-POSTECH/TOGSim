@@ -56,16 +56,13 @@ systolic_array_split: none
 [2026-10-12 13:22:43.517] [info] ===== Instructions count =====
 [2026-10-12 13:22:43.517] [info] Core [0] : MOVIN    inst_count: 1
 [2026-10-12 13:22:43.517] [info] Core [0] : MOVOUT   inst_count: 1
-[2026-10-12 13:22:43.517] [info] Core [0] : COMP     inst_count: 1 (GEMM: 0, Vector: 1, XLU: 0)
+[2026-10-12 13:22:43.517] [info] Core [0] : COMP     inst_count: 1
 [2026-10-12 13:22:43.517] [info] Core [0] : MEMORY_BAR inst_count: 1
 [2026-10-12 13:22:43.517] [info] ========= Core stat =========
-[2026-10-12 13:22:43.517] [info] Core [0] : Systolic array [0] utilization(%): 0.00, active_cycles: 0, idle_cycles: 1659
 [2026-10-12 13:22:43.517] [info] Core [0] : DMA active_cycles: 1024, DMA idle_cycles: 635, DRAM BW: 19.000 GB/s (1024 responses)
-[2026-10-12 13:22:43.517] [info] Core [0] : Vector unit utilization(%): 36.23, active cycle: 601, idle_cycle: 0
-[2026-10-12 13:22:43.517] [info] Core [0] : Cross-lane unit utilization(%): 0.00, active cycle: 0, idle_cycle: 1659
+[2026-10-12 13:22:43.517] [info] Core [0] : Vector unit utilization(%): 36.17, active cycle: 600, idle_cycle: 1059
 [2026-10-12 13:22:43.517] [info] Core [0] : NUMA local memory: 1024 requests, remote memory: 0 requests
 [2026-10-12 13:22:43.517] [info] Core [0] : Total_cycles: 1659
-[2026-10-12 13:22:43.517] [info] Core [0] : computes held at least once by the core's compute in flight: 0
 [2026-10-12 13:22:43.517] [info] Total execution cycles: 1659
 ```
 
@@ -78,13 +75,13 @@ systolic_array_split: none
 | `[Scheduler p] Kernel k has completed ... finished at cycle N` and the `execution summary` line | Printed by the scheduler of partition `p`. `N` is the cycle the kernel ended: its last work-item had finished and its last write had left the interconnect into a memory partition. Here 1645; the run ends at 1659, once that write is answered. The next kernel of the partition starts after it. |
 | `[TOGSim] Total cycles: N` | The result, printed by a `--tog_so` run. |
 | `Simulation finished` | The end of the simulation; the final statistics follow. |
-| `===== Instructions count =====` and the `inst_count` lines | Per core: the loads (`MOVIN`), stores (`MOVOUT`), computes (`COMP`) and barriers (`MEMORY_BAR`) it ran. A compute of zero cycles is reported as `skipped inst_count`. `GEMM` and `XLU` are always 0 (they counted computes of the removed typed grouping). |
-| `========= Core stat =========` and the `Core [i] :` lines | Per core: unit utilization, DMA activity and DRAM bandwidth, DRAM requests by partition, the core's cycles, and how many computes had to wait for the core. |
+| `===== Instructions count =====` and the `inst_count` lines | Per core: the loads (`MOVIN`), stores (`MOVOUT`), computes (`COMP`) and barriers (`MEMORY_BAR`) it ran. A compute of zero cycles is reported as `skipped inst_count`. |
+| `========= Core stat =========` and the `Core [i] :` lines | Per core: unit utilization, DMA activity and DRAM bandwidth, DRAM requests by partition, and the core's cycles. |
 | `Total execution cycles: N` | The result. The last line of a `--tog_so` run; a `--models_list` run prints one more line after it, `Wall-clock time for simulation: S seconds`. |
 
-This machine has no unit table, so its unit lines are the built-in `Systolic array [k]`,
-`Vector unit` and `Cross-lane unit`. With a unit table each unit of the table has its own line
-instead, `Core [i] : <unit> utilization(%): P, active_cycles: A, idle_cycles: I`.
+This machine has no unit table, so its one unit line is the built-in `Vector unit`: `active` is
+the cycles a compute was running on the core (here the one compute's 600), `idle` the others;
+the two add up to `Total_cycles`. With a unit table each unit of the table has its own line instead, `Core [i] : <unit> utilization(%): P, active_cycles: A, idle_cycles: I`.
 
 ## The result file
 
@@ -97,7 +94,7 @@ the run ends. A program reads it instead of matching the lines. Its keys:
 | `total_cycles` | `Total execution cycles: N`. |
 | `wall_clock_s` | `Wall-clock time for simulation: S seconds`; `null` with `--tog_so`, which prints none. |
 | `core_cycles` | Each core's `Core [i] : Total_cycles: N`, keyed by `i`. |
-| `units` | Each unit line, `units["Core [i]"][<unit>]` and, with a unit table on more than one core, `units["Total"][<unit>]`: `utilization_pct`, `active_cycles`, `idle_cycles`. Without a unit table the units are `Systolic array [k]`, `Vector unit` and `Cross-lane unit`. |
+| `units` | Each unit line, `units["Core [i]"][<unit>]` and, with a unit table on more than one core, `units["Total"][<unit>]`: `utilization_pct`, `active_cycles`, `idle_cycles`. Without a unit table the one unit is `Vector unit`. |
 | `dma` | Each core's DMA line, keyed by `i`: `active_cycles`, `idle_cycles`, `dram_bw_gbps`, `responses`. |
 | `dram` | With Ramulator2, `channels` (each `[DRAM] channel c` line, keyed by `c`) and `combined`: `bandwidth_gbps`, `utilization_pct`, `reads`, `writes`. Empty channels and a `null` combined otherwise. |
 | `kernels` | Each `[Scheduler p] Kernel k has completed` line, in order: `scheduler`, `kernel_id`, `started`, `finished`. The line's TOG path and operation are left out: both are the placeholder `kernel`. |
@@ -116,7 +113,7 @@ their shape.
 - The headings that open the final statistics: `===== Instructions count =====` and, with
   Ramulator2 only, `=== DRAM statistics ===` and `[DRAM] Per-channel average bandwidth`.
 - The per-core statistics, each starting `Core [i] :` &mdash; `<name> inst_count: N`,
-  `Systolic array [k] utilization(%)`, `Vector unit utilization(%)`,
+  `Vector unit utilization(%)` (without a unit table),
   `DMA active_cycles: ..., DMA idle_cycles: ..., DRAM BW: ...`, `Total_cycles: N`, and with a unit
   table one `<unit> utilization(%): P, active_cycles: A, idle_cycles: I` line per unit, plus a
   `Total : <unit> ...` line per unit when there is more than one core.
@@ -206,7 +203,6 @@ are `MOVIN` (load), `MOVOUT` (store), `COMP` and `MEMORY_BAR`.
 | `indirect` | DMAs | Whether the DMA is a gather or scatter (it was given element offsets). |
 | `compute_cycle` | `COMP` | The cycles the compute holds its core, after any array split. |
 | `overlapping_cycle` | `COMP` | The second column of the cycle table. Deprecated: it is printed and changes nothing. |
-| `compute_type`, `sa` | `COMP` | `compute_type` as the TOG passed it, always 0. `sa` is always `-1`. |
 | `tag_id`, `tag_idx`, `tag_stride`, `tag`, `subgraph_id` | DMAs, barriers | Bookkeeping that pairs a load with its barrier. Not part of the contract. |
 
 ## Exit status

@@ -2,41 +2,38 @@
 + g++ -std=c++20 -shared -fPIC -O1 -Iinclude examples/gemm/gemm_tog.cpp -o examples/gemm/tog.so
 # examples/gemm/split.gen.yml: configs/tpuv6e.yml with systolic_array_split: round_robin, systolic_array_unit: TPUV6E_MXU
 + build/bin/Simulator --config examples/gemm/split.gen.yml --tog_so examples/gemm/tog.so --cycle_table examples/gemm/tog_tile_cycles.tsv --log_level trace --unit_table examples/gemm/tog_unit_table.tsv
-[trace] [2006][Core 0][INST_ISSUED    ][INST_ID=4] COMP (compute_type=0 compute_cycle=344 overlapping_cycle=0 sa=-1 tile=0)
-[trace] [4355][Core 0][INST_ISSUED    ][INST_ID=9] COMP (compute_type=0 compute_cycle=344 overlapping_cycle=0 sa=-1 tile=0)
-[trace] [4700][Core 0][INST_ISSUED    ][INST_ID=10] COMP (compute_type=0 compute_cycle=150 overlapping_cycle=0 sa=-1 tile=0)
+[trace] [2006][Core 0][INST_ISSUED    ][INST_ID=4] COMP (compute_cycle=344 overlapping_cycle=0 tile=0)
+[trace] [4355][Core 0][INST_ISSUED    ][INST_ID=9] COMP (compute_cycle=344 overlapping_cycle=0 tile=0)
+[trace] [4700][Core 0][INST_ISSUED    ][INST_ID=10] COMP (compute_cycle=150 overlapping_cycle=0 tile=0)
 [info] Core [0] : TPUV6E_MXU.rows utilization(%): 9.02, active_cycles: 512, idle_cycles: 5163
 [info] Core [0] : Vpu utilization(%): 4.41, active_cycles: 250, idle_cycles: 5425
 [info] Total execution cycles: 5675
 + build/bin/Simulator --config examples/gemm/split.gen.yml --tog_so examples/gemm/tog.so --cycle_table examples/gemm/tog_tile_cycles.tsv --log_level trace --unit_table examples/gemm/tog_units_128_rows.tsv
-[trace] [2006][Core 0][INST_ISSUED    ][INST_ID=4] COMP (compute_type=0 compute_cycle=600 overlapping_cycle=0 sa=-1 tile=0)
-[trace] [4632][Core 0][INST_ISSUED    ][INST_ID=9] COMP (compute_type=0 compute_cycle=600 overlapping_cycle=0 sa=-1 tile=0)
-[trace] [5233][Core 0][INST_ISSUED    ][INST_ID=10] COMP (compute_type=0 compute_cycle=150 overlapping_cycle=0 sa=-1 tile=0)
+[trace] [2006][Core 0][INST_ISSUED    ][INST_ID=4] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
+[trace] [4632][Core 0][INST_ISSUED    ][INST_ID=9] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
+[trace] [5233][Core 0][INST_ISSUED    ][INST_ID=10] COMP (compute_cycle=150 overlapping_cycle=0 tile=0)
 [info] Core [0] : TPUV6E_MXU.rows utilization(%): 4.12, active_cycles: 256, idle_cycles: 5952
 [info] Core [0] : Vpu utilization(%): 4.03, active_cycles: 250, idle_cycles: 5958
 [info] Total execution cycles: 6208
 # examples/gemm/one_array.gen.yml: examples/gemm/split.gen.yml with num_systolic_array_per_core: 1
 + build/bin/Simulator --config examples/gemm/one_array.gen.yml --tog_so examples/gemm/tog.so --cycle_table examples/gemm/tog_tile_cycles.tsv --log_level trace --unit_table examples/gemm/tog_unit_table.tsv
-[trace] [2006][Core 0][INST_ISSUED    ][INST_ID=4] COMP (compute_type=0 compute_cycle=600 overlapping_cycle=0 sa=-1 tile=0)
-[trace] [4632][Core 0][INST_ISSUED    ][INST_ID=9] COMP (compute_type=0 compute_cycle=600 overlapping_cycle=0 sa=-1 tile=0)
-[trace] [5233][Core 0][INST_ISSUED    ][INST_ID=10] COMP (compute_type=0 compute_cycle=150 overlapping_cycle=0 sa=-1 tile=0)
+[trace] [2006][Core 0][INST_ISSUED    ][INST_ID=4] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
+[trace] [4632][Core 0][INST_ISSUED    ][INST_ID=9] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
+[trace] [5233][Core 0][INST_ISSUED    ][INST_ID=10] COMP (compute_cycle=150 overlapping_cycle=0 tile=0)
 [info] Core [0] : TPUV6E_MXU.rows utilization(%): 16.49, active_cycles: 1024, idle_cycles: 5184
 [info] Core [0] : Vpu utilization(%): 4.03, active_cycles: 250, idle_cycles: 5958
 [info] Total execution cycles: 6208
 # examples/gemm/64_lanes.gen.yml: examples/gemm/split.gen.yml with vpu_num_lanes: 64
 + build/bin/Simulator --config examples/gemm/64_lanes.gen.yml --tog_so examples/gemm/tog.so --cycle_table examples/gemm/tog_tile_cycles.tsv --log_level trace --unit_table examples/gemm/tog_units_128_rows.tsv
-[trace] [2006][Core 0][INST_ISSUED    ][INST_ID=4] COMP (compute_type=0 compute_cycle=536 overlapping_cycle=0 sa=-1 tile=0)
-[trace] [4547][Core 0][INST_ISSUED    ][INST_ID=9] COMP (compute_type=0 compute_cycle=536 overlapping_cycle=0 sa=-1 tile=0)
-[trace] [5084][Core 0][INST_ISSUED    ][INST_ID=10] COMP (compute_type=0 compute_cycle=150 overlapping_cycle=0 sa=-1 tile=0)
+[trace] [2006][Core 0][INST_ISSUED    ][INST_ID=4] COMP (compute_cycle=536 overlapping_cycle=0 tile=0)
+[trace] [4547][Core 0][INST_ISSUED    ][INST_ID=9] COMP (compute_cycle=536 overlapping_cycle=0 tile=0)
+[trace] [5084][Core 0][INST_ISSUED    ][INST_ID=10] COMP (compute_cycle=150 overlapping_cycle=0 tile=0)
 [info] Core [0] : TPUV6E_MXU.rows utilization(%): 2.11, active_cycles: 128, idle_cycles: 5931
 [info] Core [0] : Vpu utilization(%): 4.13, active_cycles: 250, idle_cycles: 5809
 [info] Total execution cycles: 6059
 + build/bin/Simulator --config configs/tpuv6e.yml --tog_so examples/gemm/tog.so --cycle_table examples/gemm/tog_tile_cycles.tsv --log_level trace
-[trace] [2006][Core 0][INST_ISSUED    ][INST_ID=4] COMP (compute_type=0 compute_cycle=600 overlapping_cycle=0 sa=-1 tile=0)
-[trace] [4632][Core 0][INST_ISSUED    ][INST_ID=9] COMP (compute_type=0 compute_cycle=600 overlapping_cycle=0 sa=-1 tile=0)
-[trace] [5233][Core 0][INST_ISSUED    ][INST_ID=10] COMP (compute_type=0 compute_cycle=150 overlapping_cycle=0 sa=-1 tile=0)
-[info] Core [0] : Systolic array [0] utilization(%): 0.00, active_cycles: 0, idle_cycles: 6208
-[info] Core [0] : Systolic array [1] utilization(%): 0.00, active_cycles: 0, idle_cycles: 6208
-[info] Core [0] : Vector unit utilization(%): 21.79, active cycle: 1353, idle_cycle: 0
-[info] Core [0] : Cross-lane unit utilization(%): 0.00, active cycle: 0, idle_cycle: 6208
+[trace] [2006][Core 0][INST_ISSUED    ][INST_ID=4] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
+[trace] [4632][Core 0][INST_ISSUED    ][INST_ID=9] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
+[trace] [5233][Core 0][INST_ISSUED    ][INST_ID=10] COMP (compute_cycle=150 overlapping_cycle=0 tile=0)
+[info] Core [0] : Vector unit utilization(%): 21.75, active cycle: 1350, idle_cycle: 4858
 [info] Total execution cycles: 6208

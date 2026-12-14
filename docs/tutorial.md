@@ -129,12 +129,12 @@ The script echoes each command after `+`. Its first run is the Quick start's run
 + build/bin/Simulator --config configs/tpuv6e.yml --tog_so examples/hello/tog.so --cycle_table examples/hello/tog_tile_cycles.tsv --unit_table examples/hello/tog_unit_table.tsv --log_level trace
 [trace] [1][Core 0][TILE_SCHEDULED ] spad=256 max_dispatch=2
 [trace] [2][Core 0][INST_ISSUED    ][INST_ID=0] MOVIN (addr_name=tag0 dram=0x0000000000000000 rank=2 size=[64,64] stride=[64,1] elem_bits=32 ...
-[trace] [45][Core 0][ASYNC_DMA_ISSUE][INST_ID=0] MOVIN (ASYNC subgraph_id=0 addr_name=tag0 ...
+[trace] [45][Core 0][ASYNC_DMA_ISSUE][INST_ID=0] MOVIN (subgraph_id=0 addr_name=tag0 ...
 [trace] [46][Core 0][INST_ISSUED    ][INST_ID=1] MEMORY_BAR (addr_name=tag0 ...
-[trace] [1011][Core 0][DRAM_RESP_DONE ][INST_ID=0] MOVIN (ASYNC subgraph_id=0 addr_name=tag0 ...
+[trace] [1011][Core 0][DRAM_RESP_DONE ][INST_ID=0] MOVIN (subgraph_id=0 addr_name=tag0 ...
 [trace] [1012][Core 0][INST_FINISHED  ][INST_ID=1] MEMORY_BAR (addr_name=tag0 ...
-[trace] [1012][Core 0][INST_ISSUED    ][INST_ID=2] COMP (compute_type=0 compute_cycle=600 overlapping_cycle=0 sa=-1 tile=0)
-[trace] [1612][Core 0][INST_FINISHED  ][INST_ID=2] COMP (compute_type=0 compute_cycle=600 overlapping_cycle=0 sa=-1 tile=0)
+[trace] [1012][Core 0][INST_ISSUED    ][INST_ID=2] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
+[trace] [1612][Core 0][INST_FINISHED  ][INST_ID=2] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
 [trace] [1613][Core 0][INST_ISSUED    ][INST_ID=3] MOVOUT (addr_name=tag1 dram=0x0000000000004000 rank=2 elem_bits=32 ...
 [trace] [1653][Core 0][INST_FINISHED  ][INST_ID=3] MOVOUT (addr_name=tag1 tile=0)
 [info] Total execution cycles: 2437
@@ -213,14 +213,14 @@ The first run of four (the dots are cuts made here):
 ```text
 [trace] [2][Core 0][INST_ISSUED    ][INST_ID=0] MOVIN (addr_name=tag0 dram=0x0000000000000000 rank=2 size=[64,64] stride=[64,1] elem_bits=32 ...
 [trace] [3][Core 0][INST_ISSUED    ][INST_ID=1] MOVIN (addr_name=tag1 dram=0x0000000000004000 rank=2 size=[64,64] stride=[64,1] elem_bits=32 ...
-[trace] [45][Core 0][ASYNC_DMA_ISSUE][INST_ID=0] MOVIN (ASYNC subgraph_id=0 addr_name=tag0 ...
-[trace] [88][Core 0][ASYNC_DMA_ISSUE][INST_ID=1] MOVIN (ASYNC subgraph_id=0 addr_name=tag1 ...
+[trace] [45][Core 0][ASYNC_DMA_ISSUE][INST_ID=0] MOVIN (subgraph_id=0 addr_name=tag0 ...
+[trace] [88][Core 0][ASYNC_DMA_ISSUE][INST_ID=1] MOVIN (subgraph_id=0 addr_name=tag1 ...
 [trace] [89][Core 0][INST_ISSUED    ][INST_ID=2] MEMORY_BAR (addr_name=tag0 ...
-[trace] [1011][Core 0][DRAM_RESP_DONE ][INST_ID=0] MOVIN (ASYNC subgraph_id=0 addr_name=tag0 ...
-[trace] [1053][Core 0][DRAM_RESP_DONE ][INST_ID=1] MOVIN (ASYNC subgraph_id=0 addr_name=tag1 ...
+[trace] [1011][Core 0][DRAM_RESP_DONE ][INST_ID=0] MOVIN (subgraph_id=0 addr_name=tag0 ...
+[trace] [1053][Core 0][DRAM_RESP_DONE ][INST_ID=1] MOVIN (subgraph_id=0 addr_name=tag1 ...
 [trace] [1054][Core 0][INST_FINISHED  ][INST_ID=2] MEMORY_BAR (addr_name=tag0 ...
-[trace] [1054][Core 0][INST_ISSUED    ][INST_ID=3] COMP (compute_type=0 compute_cycle=600 overlapping_cycle=0 sa=-1 tile=0)
-[trace] [1654][Core 0][INST_FINISHED  ][INST_ID=3] COMP (compute_type=0 compute_cycle=600 overlapping_cycle=0 sa=-1 tile=0)
+[trace] [1054][Core 0][INST_ISSUED    ][INST_ID=3] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
+[trace] [1654][Core 0][INST_FINISHED  ][INST_ID=3] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
 ...
 [info] Total execution cycles: 2479
 ```
@@ -293,10 +293,10 @@ The run with `num_cores: 2`, where `tile=N` is the work-item's index in dispatch
 [trace] [1][Core 0][TILE_SCHEDULED ] spad=256 max_dispatch=2
 [trace] [2][Core 1][TILE_SCHEDULED ] spad=256 max_dispatch=2
 [trace] [2][Core 1][TILE_SCHEDULED ] spad=256 max_dispatch=2
-[trace] [1009][Core 0][INST_ISSUED    ][INST_ID=2] COMP (compute_type=0 compute_cycle=600 overlapping_cycle=0 sa=-1 tile=0)
-[trace] [1018][Core 1][INST_ISSUED    ][INST_ID=6] COMP (compute_type=0 compute_cycle=600 overlapping_cycle=0 sa=-1 tile=1)
-[trace] [1609][Core 0][INST_ISSUED    ][INST_ID=10] COMP (compute_type=0 compute_cycle=600 overlapping_cycle=0 sa=-1 tile=2)
-[trace] [1618][Core 1][INST_ISSUED    ][INST_ID=14] COMP (compute_type=0 compute_cycle=600 overlapping_cycle=0 sa=-1 tile=3)
+[trace] [1009][Core 0][INST_ISSUED    ][INST_ID=2] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
+[trace] [1018][Core 1][INST_ISSUED    ][INST_ID=6] COMP (compute_cycle=600 overlapping_cycle=0 tile=1)
+[trace] [1609][Core 0][INST_ISSUED    ][INST_ID=10] COMP (compute_cycle=600 overlapping_cycle=0 tile=2)
+[trace] [1618][Core 1][INST_ISSUED    ][INST_ID=14] COMP (compute_cycle=600 overlapping_cycle=0 tile=3)
 ...
 [info] Total execution cycles: 4824
 ```
@@ -377,9 +377,9 @@ The script runs that, then changes one thing at a time:
 The first run:
 
 ```text
-[trace] [2006][Core 0][INST_ISSUED    ][INST_ID=4] COMP (compute_type=0 compute_cycle=344 overlapping_cycle=0 sa=-1 tile=0)
-[trace] [4355][Core 0][INST_ISSUED    ][INST_ID=9] COMP (compute_type=0 compute_cycle=344 overlapping_cycle=0 sa=-1 tile=0)
-[trace] [4700][Core 0][INST_ISSUED    ][INST_ID=10] COMP (compute_type=0 compute_cycle=150 overlapping_cycle=0 sa=-1 tile=0)
+[trace] [2006][Core 0][INST_ISSUED    ][INST_ID=4] COMP (compute_cycle=344 overlapping_cycle=0 tile=0)
+[trace] [4355][Core 0][INST_ISSUED    ][INST_ID=9] COMP (compute_cycle=344 overlapping_cycle=0 tile=0)
+[trace] [4700][Core 0][INST_ISSUED    ][INST_ID=10] COMP (compute_cycle=150 overlapping_cycle=0 tile=0)
 [info] Core [0] : TPUV6E_MXU.rows utilization(%): 9.02, active_cycles: 512, idle_cycles: 5163
 [info] Core [0] : Vpu utilization(%): 4.41, active_cycles: 250, idle_cycles: 5425
 [info] Total execution cycles: 5675
@@ -426,16 +426,16 @@ examples/run.sh session
 # examples/session/split.gen.yml: configs/tpuv6e.yml with systolic_array_split: round_robin, systolic_array_unit: TPUV6E_MXU
 + build/bin/Simulator --config examples/session/split.gen.yml --models_list examples/session/commands.txt --log_level trace
 [info] [Scheduler 0] Enqueued kernel_id: 0, tog_path: examples/session/k0/tog.so, operation: kernel, request_time_cycles: 0
-[trace] [1012][Core 0][INST_ISSUED    ][INST_ID=2] COMP (compute_type=0 compute_cycle=600 overlapping_cycle=0 sa=-1 tile=0)
+[trace] [1012][Core 0][INST_ISSUED    ][INST_ID=2] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
 [info] [Scheduler 0] Enqueued kernel_id: 1, tog_path: examples/session/k1/tog.so, operation: kernel, request_time_cycles: 0
-[trace] [3447][Core 0][INST_ISSUED    ][INST_ID=6] COMP (compute_type=0 compute_cycle=644 overlapping_cycle=0 sa=-1 tile=0)
+[trace] [3447][Core 0][INST_ISSUED    ][INST_ID=6] COMP (compute_cycle=644 overlapping_cycle=0 tile=0)
 [info] Total execution cycles: 4916
 # examples/session/two_partitions.gen.yml: examples/session/split.gen.yml with num_cores: 2, num_partition: 2, partition: {core_0: 0, core_1: 1}
 + build/bin/Simulator --config examples/session/two_partitions.gen.yml --models_list examples/session/commands_two_partitions.txt --log_level trace
 [info] [Scheduler 0] Enqueued kernel_id: 0, tog_path: examples/session/k0/tog.so, operation: kernel, request_time_cycles: 0
 [info] [Scheduler 1] Enqueued kernel_id: 1, tog_path: examples/session/k1/tog.so, operation: kernel, request_time_cycles: 0
-[trace] [1014][Core 1][INST_ISSUED    ][INST_ID=6] COMP (compute_type=0 compute_cycle=644 overlapping_cycle=0 sa=-1 tile=0)
-[trace] [1016][Core 0][INST_ISSUED    ][INST_ID=2] COMP (compute_type=0 compute_cycle=600 overlapping_cycle=0 sa=-1 tile=0)
+[trace] [1014][Core 1][INST_ISSUED    ][INST_ID=6] COMP (compute_cycle=644 overlapping_cycle=0 tile=0)
+[trace] [1016][Core 0][INST_ISSUED    ][INST_ID=2] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
 [info] Total execution cycles: 2483
 ```
 
@@ -494,7 +494,7 @@ names it.
 [trace] [2][Core 0][INST_ISSUED    ][INST_ID=0] MOVIN (addr_name=tag0 dram=0x0000000000000000 rank=2 size=[64,64] stride=[64,1] elem_bits=32 indirect=false tag_id=[0x0000000000000000,0x0000000000000000])
 [trace] [46][Core 0][INST_ISSUED    ][INST_ID=1] MEMORY_BAR (addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
 [trace] [1012][Core 0][INST_ISSUED    ][INST_ID=2] MOVOUT (addr_name=tag1 dram=0x0000000000004000 rank=2 elem_bits=32 indirect=false tag=0x0000000000000000 stride=[64,1] size=[64,64] tag_idx=[0] tile=0)
-[trace] [1013][Core 0][INST_ISSUED    ][INST_ID=3] COMP (compute_type=0 compute_cycle=600 overlapping_cycle=0 sa=-1 tile=0)
+[trace] [1013][Core 0][INST_ISSUED    ][INST_ID=3] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
 [info] Core [0] : DMA active_cycles: 32, DMA idle_cycles: 1804, DRAM BW: 31.000 GB/s (1024 responses)
 [info] Total execution cycles: 1836
 ```

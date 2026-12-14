@@ -355,7 +355,7 @@ int main(int argc, char** argv) {
   cmd_parser.add_command_line_option<std::string>(
       "unit_table", "Path to a per-tile unit admission table (TSV: tile_id unit unit_of_work "
                     "capacity_per_cycle admitted) for --tog_so; prints each unit's utilization "
-                    "in place of the systolic array and cross-lane lines");
+                    "in place of the vector unit line");
   cmd_parser.add_command_line_option<std::string>(
       "result", "Path for the run's results as JSON (the values the end-of-run lines print), "
                 "written when the run ends");

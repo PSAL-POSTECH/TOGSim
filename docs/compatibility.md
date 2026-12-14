@@ -103,3 +103,12 @@ removed in the coming 2.0.0: a TOG that passes any `compute_type` other than 0 i
 (`... with compute_type <n>: only 0 is accepted ...`, exit 1). The config key
 `sa_weight_buffer_depth` went with them; a config that still states it runs and is warned that the
 key is not read.
+
+The output lines that reported only the typed grouping go too: the `Systolic array [k]` and
+`Cross-lane unit` utilization lines (final and periodic) and their `units` in the `--result` file,
+whose active cycles were always 0; the `(GEMM: 0, Vector: N, XLU: 0)` after `COMP inst_count: N`;
+and `sa=-1` and `compute_type=0` on a `COMP` trace line. Without a unit table the one unit line is
+`Vector unit`. The `ASYNC` token of a load's trace lines goes (every load is asynchronous), and so
+does the `computes held at least once by the core's compute in flight` line. The `Vector unit` line
+counts a compute's cycles once (a compute of 600 cycles was 601 active cycles) and its final
+`idle_cycle` is the run's idle cycles (it was always 0): active and idle add up to `Total_cycles`.

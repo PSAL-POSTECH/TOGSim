@@ -76,15 +76,15 @@ def tog_so_with_unit_table(t):
 
 
 def tog_so_without_array_split(t):
-    """--tog_so with systolic_array_split: none and no unit table: each array, the vector and cross-lane units."""
+    """--tog_so with systolic_array_split: none and no unit table: the vector unit is the one unit."""
     path = t.work_dir / "result.json"
     run = t.execute("Simulator", ["--config", t.machine(systolic_array_split="none"), "--tog_so",
                                   t.tog("../outputs/every_instruction_tog.cpp", tensors=[1 << 20] * 5),
                                   "--cycle_table", t.table("cycles", [(600, 0)]), "--result", path]).expect_ok()
     got = read(run, path)
     expect_lines_held(run, got)
-    if not {"Vector unit", "Cross-lane unit", "Systolic array [0]"} <= set(got["units"].get("Core [0]", {})):
-        run.fail(f"expected Core [0]'s arrays, vector unit and cross-lane unit; got {list(got['units'])}")
+    if set(got["units"].get("Core [0]", {})) != {"Vector unit"}:
+        run.fail(f"expected Core [0]'s vector unit and no other unit; got {got['units']}")
 
 
 def session_of_two_kernels(t):

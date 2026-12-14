@@ -61,8 +61,6 @@ class Instruction : public std::enable_shared_from_this<Instruction> {
   addr_type get_base_dram_address() { return dram_addr; }
   void* get_owner() { return _owner; }
   void set_owner(void *owner) { _owner = owner;}
-  void set_compute_type(int type) { _compute_type = type; }
-  int get_compute_type() { return _compute_type; }
   void set_numa_id(int numa_id) { _numa_id = numa_id; }
   uint32_t get_numa_id() { return _numa_id; }
   std::vector<int64_t>& get_tag_idx_list() { return _tag_idx_list; }
@@ -84,7 +82,6 @@ class Instruction : public std::enable_shared_from_this<Instruction> {
   }
   uint64_t get_global_inst_id() const { return _global_inst_id; }
   cycle_type finish_cycle = 0;
-  bool held_for_core = false;   // counted once in Core's compute-hold statistic
   uint32_t array_split = 1;     // N_eff: the arrays systolic_array_split spread it over
 
   bool finished=false;
@@ -104,7 +101,6 @@ class Instruction : public std::enable_shared_from_this<Instruction> {
   size_t _elem_bits = 0;
   addr_type dram_addr = 0;
   uint32_t _numa_id = 0; // For DMA instruction
-  int _compute_type = 0;
   std::vector<int64_t> _tag_idx_list;
   std::vector<int64_t> _tag_stride_list;
   std::vector<int64_t> _tag_key;

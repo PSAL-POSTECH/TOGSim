@@ -79,7 +79,7 @@ def test_the_tiles_a_kernel_computes_are_the_nodes_of_its_table(stem, tmp_path, 
     nodes = KERNELS[stem].nodes
     cycles = [1001 + i for i in range(len(nodes))]
     log = standalone(tmp_path / stem, stem, cycles=cycles, config=unsplit_config, log_level="trace")
-    seen = {int(c) for c in re.findall(r"INST_ISSUED *\]\[INST_ID=\d+\] COMP \(compute_type=0 compute_cycle=(\d+)", log)}
+    seen = {int(c) for c in re.findall(r"INST_ISSUED *\]\[INST_ID=\d+\] COMP \(compute_cycle=(\d+)", log)}
     assert seen == set(cycles), f"{stem}: node_mapping.py lists {len(nodes)} nodes, the kernel computed tiles {seen}"
     assert "skipped inst_count" not in log
 
@@ -391,7 +391,7 @@ def test_a_node_its_tile_does_not_divide_computes_the_tile_ids_predicted_and_sta
     done = subprocess.run([str(paths.simulator()), "--config", str(unsplit_config), "--tog_so", str(tog_dir / "tog.so"),
                            "--cycle_table", str(table), "--log_level", "trace"], capture_output=True, text=True)
     assert done.returncode == 0, (done.stdout + done.stderr)[-600:]
-    issued = re.findall(r"INST_ISSUED *\]\[INST_ID=\d+\] COMP \(compute_type=0 compute_cycle=(\d+)", done.stdout)
+    issued = re.findall(r"INST_ISSUED *\]\[INST_ID=\d+\] COMP \(compute_cycle=(\d+)", done.stdout)
     seen = {int(cycles) - 1001 for cycles in issued}
     assert sorted(seen) == predicted
     tensors = [int(line) for line in (tog_dir / "tog_tensor_bytes.txt").read_text().split()]

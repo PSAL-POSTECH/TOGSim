@@ -72,7 +72,6 @@ class Compute:
     core: int
     start: int
     finish: int
-    compute_type: int
     cycles: int
 
 
@@ -226,7 +225,7 @@ class Run:
             if e.opcode == "COMP" and e.tag in ("INST_ISSUED", "INST_FINISHED"):
                 (issued if e.tag == "INST_ISSUED" else finished)[(e.core, e.inst)] = e
         return [Compute(core, finished[core, inst].cycle - int(e.fields["compute_cycle"]), finished[core, inst].cycle,
-                        int(e.fields["compute_type"]), int(e.fields["compute_cycle"]))
+                        int(e.fields["compute_cycle"]))
                 for (core, inst), e in issued.items() if (core, inst) in finished]
 
     def scheduled(self):

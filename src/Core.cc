@@ -10,7 +10,6 @@ Core::Core(uint32_t id, SimulationConfig config)
       _config(config),
       _core_cycle(0),
       _stat_dma_cycle(0),
-      _num_systolic_array_per_core(config.num_systolic_array_per_core),
       _dma(id, config.dram_req_size, config.l2d_type != L2CacheType::NOCACHE) {
   _stat_inst_count.resize(static_cast<size_t>(Opcode::COUNT), 0);
   _stat_tot_skipped_inst.resize(static_cast<size_t>(Opcode::COUNT), 0);
@@ -97,26 +96,20 @@ std::shared_ptr<Tile> Core::pop_finished_tile() {
 }
 
 void Core::vu_cycle() {
-  bool retry = true;
-  while (retry) {
-    if (!_vu_compute_pipeline.empty()) {
-      _stat_vu_compute_cycle++;
-      if(_vu_compute_pipeline.front()->finish_cycle <= _core_cycle) {
-        finish_instruction(_vu_compute_pipeline.front());
-        _vu_compute_pipeline.pop();
-      } else {
-        retry = false;
-      }
-    } else {
-      _stat_vu_compute_idle_cycle++;
-      retry = false;
-    }
+  // Retire the computes that finish this cycle, then count the cycle: active when a compute is still in the unit,
+  // idle otherwise. A compute of c cycles is c active cycles, and active + idle is the core's cycles.
+  while (!_vu_compute_pipeline.empty() && _vu_compute_pipeline.front()->finish_cycle <= _core_cycle) {
+    finish_instruction(_vu_compute_pipeline.front());
+    _vu_compute_pipeline.pop();
   }
+  if (!_vu_compute_pipeline.empty())
+    _stat_vu_compute_cycle++;
+  else
+    _stat_vu_compute_idle_cycle++;
 }
 
 void Core::compute_cycle() {
   vu_cycle();
-  _stat_compute_calls++;
 }
 
 // Hand `inst` to the DMA engine, which holds it `latency` cycles before its first request.
@@ -240,11 +233,7 @@ bool Core::issue_head(Tile& tile) {
         _dma_queue.push(inst);
         break;
       case Opcode::COMP: {
-        if (inst->get_compute_cycle() > 0 && _core_cycle < _compute_busy_until) {
-          if (!inst->held_for_core) _stat_compute_stalls++;
-          inst->held_for_core = true;
-          return false;
-        }
+        if (inst->get_compute_cycle() > 0 && _core_cycle < _compute_busy_until) return false;
         inst->set_compute_cycle(split_compute_cycles(inst));
         if (inst->get_compute_cycle() > 0 && !_vu_compute_pipeline.empty()
             && _vu_compute_pipeline.back()->finish_cycle > _core_cycle) {
@@ -462,24 +451,10 @@ void Core::print_stats() {
     auto skipped = _stat_tot_skipped_inst.at(i);
     auto name = opcode_to_string(opcode);
 
-    if (opcode == Opcode::COMP) {
-      const uint64_t gemm = 0, xlu = 0;   // every compute runs on the vector unit
-      auto vector = inst - gemm - xlu;
-      if (skipped)
-        spdlog::info("Core [{}] : {:8} inst_count: {} (GEMM: {}, Vector: {}, XLU: {}), skipped inst_count {}",
-            _id, name, inst, gemm, vector, xlu, skipped);
-      else
-        spdlog::info("Core [{}] : {:8} inst_count: {} (GEMM: {}, Vector: {}, XLU: {})",
-            _id, name, inst, gemm, vector, xlu);
-    }
-    else {
-      if (skipped)
-        spdlog::info("Core [{}] : {:8} inst_count: {}, skipped inst_count: {}",
-            _id, name, inst, skipped);
-      else
-        spdlog::info("Core [{}] : {:8} inst_count: {}",
-            _id, name, inst);
-    }
+    if (skipped)
+      spdlog::info("Core [{}] : {:8} inst_count: {}, skipped inst_count: {}", _id, name, inst, skipped);
+    else
+      spdlog::info("Core [{}] : {:8} inst_count: {}", _id, name, inst);
   }
   spdlog::info("========= Core stat =========");
   bool units_ok = true;
@@ -489,8 +464,6 @@ void Core::print_stats() {
                     ? _unit_table->print_spread(fmt::format("Core [{}]", _id), u, _stat_tot_unit_credit.at(u), _core_cycle)
                     : _unit_table->print(fmt::format("Core [{}]", _id), u, _stat_tot_unit_admitted.at(u), _core_cycle, true))
                  && units_ok;
-  } else {
-    print_array_stats(_core_cycle, true);
   }
   float dram_bw = _config.dram_req_size * _stat_tot_mem_response * _config.core_freq_mhz / (_core_cycle * 1000); // B/cycle
   spdlog::info("Core [{}] : DMA active_cycles: {}, DMA idle_cycles: {}, DRAM BW: {:.3f} GB/s ({} responses)", _id, _stat_tot_dma_cycle, _stat_tot_dma_idle_cycle, dram_bw, _stat_tot_mem_response);
@@ -501,12 +474,10 @@ void Core::print_stats() {
     result().unit(fmt::format("Core [{}]", _id), "Vector unit",
                   static_cast<float>(_stat_tot_vu_compute_cycle * 100) / _core_cycle, _stat_tot_vu_compute_cycle,
                   _stat_tot_vu_compute_idle_cycle);
-    print_cross_lane_stats(_core_cycle, true);
   }
   spdlog::info("Core [{}] : NUMA local memory: {} requests, remote memory: {} requests", _id, _stat_numa_local_access, _stat_numa_remote_access);
   spdlog::info("Core [{}] : Total_cycles: {}", _id, _core_cycle);
   result().core_cycles(_id, _core_cycle);
-  spdlog::info("Core [{}] : computes held at least once by the core's compute in flight: {}", _id, _stat_compute_stalls);
   if (!units_ok) {
     spdlog::error("[TOGSim] --unit_table: a unit admitted more than its capacity allows");
     exit(EXIT_FAILURE);
@@ -566,14 +537,11 @@ void Core::print_current_stats() {
       _stat_unit_spread.at(u) = 0.0;
     }
     _unit_spread_from = _core_cycle;
-  } else {
-    print_array_stats(_config.core_print_interval, false);
   }
   spdlog::info("Core [{}] : DMA active_cycles: {}, DMA idle_cycles: {}, DRAM BW: {:.3f} GB/s ({} responses)", _id, _stat_dma_cycle, _stat_dma_idle_cycle, dram_bw, _stat_mem_response);
   if (!_unit_table) {
     spdlog::info("Core [{}] : Vector unit Utilization(%): {:.2f}, active_cycles: {}, idle_cycles: {}", _id,
       static_cast<float>(_stat_vu_compute_cycle * 100) / _config.core_print_interval, _stat_vu_compute_cycle, _stat_vu_compute_idle_cycle);
-    print_cross_lane_stats(_config.core_print_interval, false);
   }
   spdlog::info("Core [{}] : Total_cycles: {}", _id, _core_cycle);
   update_stats();
@@ -584,9 +552,8 @@ void Core::print_current_stats() {
 }
 
 void Core::update_stats() {
-  _stat_tot_compute_calls += _stat_compute_calls;
-  _stat_compute_calls = 0;
   _stat_tot_vu_compute_cycle += _stat_vu_compute_cycle;
+  _stat_tot_vu_compute_idle_cycle += _stat_vu_compute_idle_cycle;
   _stat_tot_dma_cycle += _stat_dma_cycle;
   _stat_tot_dma_idle_cycle += _stat_dma_idle_cycle;
   _stat_tot_mem_response += +_stat_mem_response;
@@ -600,29 +567,4 @@ void Core::update_stats() {
   _stat_dma_idle_cycle = 0;
   _stat_vu_compute_idle_cycle = 0;
   _stat_mem_response = 0;
-}
-// The run's totals over `cycles`, or the interval since the last update_stats().
-void Core::print_array_stats(uint64_t cycles, bool total) const {
-  const uint64_t active = 0;
-  const uint64_t idle = total ? _stat_tot_compute_calls : _stat_compute_calls;
-  for (uint32_t i = 0; i < _num_systolic_array_per_core; i++) {
-    spdlog::info("Core [{}] : Systolic array [{}] utilization(%): {:.2f}, active_cycles: {}, idle_cycles: {}", _id, i,
-      static_cast<float>(active * 100) / cycles, active, idle);
-    if (total)
-      result().unit(fmt::format("Core [{}]", _id), fmt::format("Systolic array [{}]", i),
-                    static_cast<float>(active * 100) / cycles, active, idle);
-  }
-}
-
-void Core::print_cross_lane_stats(uint64_t cycles, bool total) const {
-  const uint64_t active = 0;
-  if (total) {
-    spdlog::info("Core [{}] : Cross-lane unit utilization(%): {:.2f}, active cycle: {}, idle_cycle: {}", _id,
-      static_cast<float>(active * 100) / cycles, active, _stat_tot_compute_calls);
-    result().unit(fmt::format("Core [{}]", _id), "Cross-lane unit",
-                  static_cast<float>(active * 100) / cycles, active, _stat_tot_compute_calls);
-  }
-  else
-    spdlog::info("Core [{}] : Cross-lane unit Utilization(%): {:.2f}, active_cycles: {}, idle_cycles: {}", _id,
-      static_cast<float>(active * 100) / cycles, active, _stat_compute_calls);
 }

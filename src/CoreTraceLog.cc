@@ -55,16 +55,14 @@ std::string format_instruction_detail_line(Instruction& inst) {
   const Opcode op = inst.get_opcode();
   const std::string opname = opcode_to_string(op);
   if (op == Opcode::COMP) {
-    return fmt::format("{} (compute_type={} compute_cycle={} overlapping_cycle={} sa={} tile={})",
+    return fmt::format("{} (compute_cycle={} overlapping_cycle={} tile={})",
                        opname,
-                       inst.get_compute_type(),
                        inst.get_compute_cycle(),
                        inst.get_overlapping_cycle(),
-                       -1,   // sa: no compute is pinned to a systolic array
                        inst.get_tile_group());
   }
   if (op == Opcode::MOVIN) {
-    return fmt::format("{} (ASYNC subgraph_id={} addr_name={} tag_id=[{}] tag_idx=[{}] tag_stride=[{}] tile={})",
+    return fmt::format("{} (subgraph_id={} addr_name={} tag_id=[{}] tag_idx=[{}] tag_stride=[{}] tile={})",
                        opname,
                        inst.subgraph_id,
                        inst.get_addr_name(),
