@@ -86,13 +86,10 @@ std::shared_ptr<Tile> Core::pop_finished_tile() {
 }
 
 void Core::vu_cycle() {
-  // Retire the computes that finish this cycle, then count the cycle: active when a compute is still in the unit,
-  // idle otherwise. A compute of c cycles is c active cycles, and active + idle is the core's cycles.
-  while (!_vu_compute_pipeline.empty() && _vu_compute_pipeline.front()->finish_cycle <= _core_cycle) {
-    finish_instruction(_vu_compute_pipeline.front());
-    _vu_compute_pipeline.pop();
-  }
-  if (!_vu_compute_pipeline.empty())
+  // Count the cycle: active when a compute is in the unit, idle otherwise. A compute of c cycles issued at t is in
+  // the unit in cycles t to t+c-1, c active cycles (retire_compute takes it out at t+c), and active + idle is the
+  // core's cycles.
+  if (_computing)
     _stat_vu_compute_cycle++;
   else
     _stat_vu_compute_idle_cycle++;
@@ -100,6 +97,15 @@ void Core::vu_cycle() {
 
 void Core::compute_cycle() {
   vu_cycle();
+}
+
+// A compute issued at t with c cycles finishes at t+c, before that cycle's issue: its work-item's next instruction
+// may issue at t+c, the cycle another work-item's compute may take the unit.
+void Core::retire_compute() {
+  if (_computing && _computing->finish_cycle <= _core_cycle) {
+    finish_instruction(_computing);
+    _computing.reset();
+  }
 }
 
 // Hand `inst` to the DMA engine, which holds it `latency` cycles before its first request.
@@ -223,7 +229,7 @@ bool Core::issue_head(Tile& tile) {
         _dma_queue.push(inst);
         break;
       case Opcode::COMP: {
-        if (inst->get_compute_cycle() > 0 && _core_cycle < _compute_busy_until) return false;
+        if (inst->get_compute_cycle() > 0 && _computing) return false;
         inst->finish_cycle = _core_cycle + inst->get_compute_cycle();
         record_unit_window(inst);
         if (inst->get_compute_cycle() == 0) {   // finishes at issue, takes no slot
@@ -239,8 +245,7 @@ bool Core::issue_head(Tile& tile) {
                                                  TraceLogTag::pad15(TraceLogTag::kInstructionIssued),
                                                  inst->get_global_inst_id(),
                                                  core_trace_log::format_instruction_detail_line(*inst));
-        _vu_compute_pipeline.push(inst);
-        _compute_busy_until = inst->finish_cycle;
+        _computing = inst;
         break;
       }
       case Opcode::MEMORY_BAR: {
@@ -285,27 +290,26 @@ void Core::cycle() {
   /* Increase core cycle counter */
   _core_cycle++;
 
+  // What finishes this cycle releases its work-item before the issue: the computes that end now, and the waits
+  // whose data arrived in the cycle before (a load's data taken in at t-1 releases its wait at t, as a compute in
+  // the unit until t-1 does).
   process_due_events();  // DMA-arrival wakeups and ready latencies due this cycle
+  retire_compute();
 
   // One issue per core per cycle: the first work-item (in dispatch order) whose head issues.
   bool issued = false;
   for (size_t i = 0; i < _tiles.size() && !issued; i++)
     issued = issue_head(*_tiles[i]);
 
-  /* Remove finshed tiles */
-  bool retry = true;
-  while (retry) {
-    for (int i=0; i<_tiles.size() && !issued; i++) {
-      if (_tiles[i]->all_insts_finshed()) {
-        _tiles[i]->set_status(Tile::Status::FINISH);
-        release_spad(_tiles[i]);
-        _finished_tiles.push(std::move(_tiles[i]));
-        _tiles.erase(_tiles.begin() + i); // FIXME. Inefficient data structure
-        /* Let's retry */
-        break;
-      }
-    }
-    retry = false;
+  // Every work-item whose instructions have all finished ends now, whether or not an instruction issued: its spad
+  // and its dispatch slot are free for the next work-item. The simulator dispatches that one before the core's next
+  // cycle, so its TILE_SCHEDULED line names this cycle, and its first instruction can issue in the next.
+  for (auto it = _tiles.begin(); it != _tiles.end();) {
+    if (!(*it)->all_insts_finshed()) { ++it; continue; }
+    (*it)->set_status(Tile::Status::FINISH);
+    release_spad(*it);
+    _finished_tiles.push(std::move(*it));
+    it = _tiles.erase(it);
   }
   if(_config.core_print_interval && _core_cycle % _config.core_print_interval == 0) {
     print_current_stats();
@@ -349,7 +353,7 @@ bool Core::has_inflight() {
   // tiles remain, only work-items whose heads cannot issue are left. A DMA in _dma_waiting_queue moves only when a
   // response to a request it sent comes back: one with no request outstanding produces no event (the bridge
   // refuses a DMA of zero elements, which would send none).
-  if (!_vu_compute_pipeline.empty()) return true;
+  if (_computing) return true;
   for (const auto& [inst, dma] : _dma_waiting_queue)
     if (dma->get_waiting_request()) return true;
   if (!_dma_finished_queue.empty()) return true;
@@ -380,7 +384,7 @@ void Core::print_work_items() const {
 bool Core::running() {
   bool running = false;
   running = running || _tiles.size() > 0;
-  running = running || !_vu_compute_pipeline.empty();
+  running = running || _computing;
   running = running || !_dma_waiting_queue.empty() || !_dma_finished_queue.empty();
   running = running || _dma_ready_pending;
   running = running || !_dma.empty();

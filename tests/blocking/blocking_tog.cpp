@@ -4,6 +4,8 @@
 //   -DZERO         compute 2 (tile 2, 0 cycles) instead of compute 0, then the load and its wait
 //   -DTWO_ITEMS    two work-items on the core: the first computes tile 0; the second loads buffer 2, waits, then
 //                  computes tile 1, which reads it
+//   -DTHREE_ITEMS  three work-items, two in flight at once: the first computes tile 0, the second tile 1, the third
+//                  loads buffer 2 and waits
 //   none of them   compute 0, then the load and its wait
 #include "togsim_runtime.h"
 
@@ -17,7 +19,10 @@ static void tile(EmitCtx* ctx, int64_t* iv, int32_t n_iv) {
   (void)n_iv;
   const int64_t x[1] = {1}, y[1] = {2}, z[1] = {3};
   (void)y; (void)z; (void)iv;
-#if defined(TWO_ITEMS)
+#if defined(THREE_ITEMS)
+  if (iv[0] == 2) load_and_wait(ctx);
+  else togsim_compute(ctx, iv[0], 0, 0, nullptr, nullptr, 0, iv[0] == 0 ? x : z, 1);
+#elif defined(TWO_ITEMS)
   if (iv[0] == 0) {
     togsim_compute(ctx, 0, 0, 0, nullptr, nullptr, 0, x, 1);
   } else {
@@ -43,8 +48,13 @@ static void tile(EmitCtx* ctx, int64_t* iv, int32_t n_iv) {
 
 extern "C" void togsim_kernel(EmitCtx* ctx, int64_t* shape_args, int32_t n_shape_args) {
   (void)shape_args; (void)n_shape_args;
-#if defined(TWO_ITEMS)
-  for (int64_t i = 0; i < 2; i++) {
+#if defined(TWO_ITEMS) || defined(THREE_ITEMS)
+#if defined(THREE_ITEMS)
+  const int64_t items = 3;
+#else
+  const int64_t items = 2;
+#endif
+  for (int64_t i = 0; i < items; i++) {
     int64_t iv[1] = {i};
     togsim_dispatch(ctx, tile, iv, 1, i, 8);
   }

@@ -3,20 +3,20 @@
 + build/bin/Simulator --config configs/tpuv6e.yml --tog_so examples/gemm/tog.so --cycle_table examples/gemm/tog_tile_cycles.tsv --log_level trace --unit_table examples/gemm/tog_unit_table.tsv
 [trace] [2006][Core 0][INST_ISSUED    ][INST_ID=4] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
 [trace] [4632][Core 0][INST_ISSUED    ][INST_ID=9] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
-[trace] [5233][Core 0][INST_ISSUED    ][INST_ID=10] COMP (compute_cycle=150 overlapping_cycle=0 tile=0)
-[info] Core [0] : TPUV6E_MXU.rows utilization(%): 16.49, active_cycles: 1024, idle_cycles: 5184
-[info] Core [0] : Vpu utilization(%): 4.03, active_cycles: 250, idle_cycles: 5958
-[info] Total execution cycles: 6208
+[trace] [5232][Core 0][INST_ISSUED    ][INST_ID=10] COMP (compute_cycle=150 overlapping_cycle=0 tile=0)
+[info] Core [0] : TPUV6E_MXU.rows utilization(%): 16.50, active_cycles: 1024, idle_cycles: 5182
+[info] Core [0] : Vpu utilization(%): 4.03, active_cycles: 250, idle_cycles: 5956
+[info] Total execution cycles: 6206
 + build/bin/Simulator --config configs/tpuv6e.yml --tog_so examples/gemm/tog.so --cycle_table examples/gemm/tog_tile_cycles.tsv --log_level trace --unit_table examples/gemm/tog_units_128_rows.tsv
 [trace] [2006][Core 0][INST_ISSUED    ][INST_ID=4] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
 [trace] [4632][Core 0][INST_ISSUED    ][INST_ID=9] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
-[trace] [5233][Core 0][INST_ISSUED    ][INST_ID=10] COMP (compute_cycle=150 overlapping_cycle=0 tile=0)
-[info] Core [0] : TPUV6E_MXU.rows utilization(%): 4.12, active_cycles: 256, idle_cycles: 5952
-[info] Core [0] : Vpu utilization(%): 4.03, active_cycles: 250, idle_cycles: 5958
-[info] Total execution cycles: 6208
+[trace] [5232][Core 0][INST_ISSUED    ][INST_ID=10] COMP (compute_cycle=150 overlapping_cycle=0 tile=0)
+[info] Core [0] : TPUV6E_MXU.rows utilization(%): 4.13, active_cycles: 256, idle_cycles: 5950
+[info] Core [0] : Vpu utilization(%): 4.03, active_cycles: 250, idle_cycles: 5956
+[info] Total execution cycles: 6206
 + build/bin/Simulator --config configs/tpuv6e.yml --tog_so examples/gemm/tog.so --cycle_table examples/gemm/tog_tile_cycles.tsv --log_level trace
 [trace] [2006][Core 0][INST_ISSUED    ][INST_ID=4] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
 [trace] [4632][Core 0][INST_ISSUED    ][INST_ID=9] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
-[trace] [5233][Core 0][INST_ISSUED    ][INST_ID=10] COMP (compute_cycle=150 overlapping_cycle=0 tile=0)
-[info] Core [0] : Vector unit utilization(%): 21.75, active cycle: 1350, idle_cycle: 4858
-[info] Total execution cycles: 6208
+[trace] [5232][Core 0][INST_ISSUED    ][INST_ID=10] COMP (compute_cycle=150 overlapping_cycle=0 tile=0)
+[info] Core [0] : Vector unit utilization(%): 21.75, active cycle: 1350, idle_cycle: 4856
+[info] Total execution cycles: 6206

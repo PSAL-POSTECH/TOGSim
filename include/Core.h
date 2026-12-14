@@ -32,7 +32,7 @@ class Core {
   Core(uint32_t id, SimulationConfig config);
   ~Core()=default;
   virtual bool running();
-  // True if this core has work actively in flight (DMA / compute pipeline / queues)
+  // True if this core has work actively in flight (DMA / compute / queues)
   // that will produce a future finish event -- i.e. running() minus "tiles waiting".
   // Used by the frozen-state guard.
   bool has_inflight();
@@ -73,6 +73,7 @@ class Core {
   void compute_cycle();
   bool issue_head(Tile& tile);   // in-order issue of one work-item's head (see Core.cc)
   void vu_cycle();
+  void retire_compute();   // the compute that finishes this cycle (see Core.cc)
   void update_stats();
   // Called once per finished instruction; counts a compute's tile into the unit table, and into
   // _stat_tot_unit_credit, against which the periodic credit is checked.
@@ -130,12 +131,9 @@ class Core {
   std::vector<std::shared_ptr<Tile>> _tiles;
   std::queue<std::shared_ptr<Tile>> _finished_tiles;
 
-  // One compute at a time per core: a compute with cycles is held at its work-item's head until
-  // the previous one finished (gem5 issues in order; a pop waits for its row). cc==0 computes are
-  // exempt; DMA is not serialized, by design.
-  cycle_type _compute_busy_until = 0;
-
-  std::queue<std::shared_ptr<Instruction>> _vu_compute_pipeline;
+  // The compute in the core's compute unit, null when it is idle. One compute at a time per core: a compute with
+  // cycles is held at its work-item's head until this one finished; a compute of 0 cycles takes no unit.
+  std::shared_ptr<Instruction> _computing;
   std::queue<std::shared_ptr<Instruction>> _dma_queue;   // issued DMAs, started one at a time in issue order
 
   std::unordered_map<Instruction*, std::shared_ptr<Instruction>> _dma_waiting_queue;

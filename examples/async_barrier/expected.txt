@@ -12,9 +12,9 @@
 [trace] [1054][Core 0][INST_FINISHED  ][INST_ID=2] MEMORY_BAR (addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
 [trace] [1054][Core 0][INST_ISSUED    ][INST_ID=3] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
 [trace] [1654][Core 0][INST_FINISHED  ][INST_ID=3] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
-[trace] [1655][Core 0][INST_ISSUED    ][INST_ID=4] MOVOUT (addr_name=tag2 dram=0x0000000000008000 rank=2 elem_bits=32 indirect=false tag=0x0000000000000000 stride=[64,1] size=[64,64] tag_idx=[0] tile=0)
-[trace] [1695][Core 0][INST_FINISHED  ][INST_ID=4] MOVOUT (addr_name=tag2 tile=0)
-[info] Total execution cycles: 2479
+[trace] [1654][Core 0][INST_ISSUED    ][INST_ID=4] MOVOUT (addr_name=tag2 dram=0x0000000000008000 rank=2 elem_bits=32 indirect=false tag=0x0000000000000000 stride=[64,1] size=[64,64] tag_idx=[0] tile=0)
+[trace] [1694][Core 0][INST_FINISHED  ][INST_ID=4] MOVOUT (addr_name=tag2 tile=0)
+[info] Total execution cycles: 2478
 + g++ -std=c++20 -shared -fPIC -O1 -Iinclude -DWAIT_EACH examples/async_barrier/async_barrier_tog.cpp -o examples/async_barrier/wait_each.so
 + build/bin/Simulator --config configs/tpuv6e.yml --tog_so examples/async_barrier/wait_each.so --cycle_table examples/async_barrier/tog_tile_cycles.tsv --unit_table examples/async_barrier/tog_unit_table.tsv --log_level trace
 [trace] [1][Core 0][TILE_SCHEDULED ] spad=512 max_dispatch=2
@@ -30,16 +30,16 @@
 [trace] [2021][Core 0][INST_FINISHED  ][INST_ID=3] MEMORY_BAR (addr_name=tag1 tag_id=[0x0000000000000001,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
 [trace] [2021][Core 0][INST_ISSUED    ][INST_ID=4] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
 [trace] [2621][Core 0][INST_FINISHED  ][INST_ID=4] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
-[trace] [2622][Core 0][INST_ISSUED    ][INST_ID=5] MOVOUT (addr_name=tag2 dram=0x0000000000008000 rank=2 elem_bits=32 indirect=false tag=0x0000000000000000 stride=[64,1] size=[64,64] tag_idx=[0] tile=0)
-[trace] [2662][Core 0][INST_FINISHED  ][INST_ID=5] MOVOUT (addr_name=tag2 tile=0)
-[info] Total execution cycles: 3446
+[trace] [2621][Core 0][INST_ISSUED    ][INST_ID=5] MOVOUT (addr_name=tag2 dram=0x0000000000008000 rank=2 elem_bits=32 indirect=false tag=0x0000000000000000 stride=[64,1] size=[64,64] tag_idx=[0] tile=0)
+[trace] [2661][Core 0][INST_FINISHED  ][INST_ID=5] MOVOUT (addr_name=tag2 tile=0)
+[info] Total execution cycles: 3445
 + g++ -std=c++20 -shared -fPIC -O1 -Iinclude -DTWO_STEPS examples/async_barrier/async_barrier_tog.cpp -o examples/async_barrier/two_steps.so
 + build/bin/Simulator --config configs/tpuv6e.yml --tog_so examples/async_barrier/two_steps.so --cycle_table examples/async_barrier/tog_tile_cycles.tsv --unit_table examples/async_barrier/tog_unit_table.tsv --log_level trace
 [trace] [1054][Core 0][INST_ISSUED    ][INST_ID=3] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
-[trace] [1655][Core 0][INST_ISSUED    ][INST_ID=4] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
-[info] Total execution cycles: 3080
+[trace] [1654][Core 0][INST_ISSUED    ][INST_ID=4] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
+[info] Total execution cycles: 3078
 + g++ -std=c++20 -shared -fPIC -O1 -Iinclude -DTWO_STEPS -DWAIT_EACH examples/async_barrier/async_barrier_tog.cpp -o examples/async_barrier/two_steps_wait_each.so
 + build/bin/Simulator --config configs/tpuv6e.yml --tog_so examples/async_barrier/two_steps_wait_each.so --cycle_table examples/async_barrier/tog_tile_cycles.tsv --unit_table examples/async_barrier/tog_unit_table.tsv --log_level trace
 [trace] [2021][Core 0][INST_ISSUED    ][INST_ID=4] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
-[trace] [2622][Core 0][INST_ISSUED    ][INST_ID=5] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
-[info] Total execution cycles: 4047
+[trace] [2621][Core 0][INST_ISSUED    ][INST_ID=5] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
+[info] Total execution cycles: 4045

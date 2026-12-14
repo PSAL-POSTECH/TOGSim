@@ -33,14 +33,22 @@ Two rules follow, and nothing checks them:
 
 - The instructions of a work-item issue in call order, one at a time.
 - A compute blocks its work-item: the next instruction issues once the compute has finished. A
+  compute of `c` cycles that issues at cycle `t` finishes at `t + c`, and its work-item's next
+  instruction can issue at `t + c`, the cycle another work-item's compute can take the unit. A
   compute of 0 cycles finishes when it issues and takes no issue slot.
-- A wait blocks its work-item until the data of its loads has arrived.
+- A wait blocks its work-item until the data of its loads has arrived. The data of a load taken in
+  at cycle `t - 1` (`DRAM_RESP_DONE`) finishes its wait at `t`, and the next instruction can issue at
+  `t`: a wait and a compute that finish at `t` release their work-item at the same point, before
+  the instruction of cycle `t` is chosen.
 - Loads and stores are asynchronous: each issues and the work-item goes on. A load's data is read
   only after a wait on its semaphore; TOGSim refuses a read of a loaded buffer before that wait.
 - The two work-items a core keeps in flight interleave: one instruction issues per core per cycle,
   from the first work-item (in dispatch order) whose next instruction can issue. They share the
   core's one compute unit, so a compute waits for the other work-item's compute to finish; a
   blocked work-item does not hold up the other one's loads, stores and waits.
+- A work-item ends in the cycle its last instruction finishes, whether or not another instruction
+  issued in that cycle; the next work-item dispatched to the core enters in that cycle
+  (`TILE_SCHEDULED`) and its first instruction can issue in the next.
 
 ## DMAs
 
@@ -229,8 +237,8 @@ lines and a check.
 
 **Utilization.** A unit's busy cycles are `admitted / capacity_per_cycle`, summed over the
 computes that ran. The final statistics print one line per unit:
-`Core [0] : Vpu utilization(%): 4.03, active_cycles: 250, idle_cycles: 5958` is 2 x 50 + 150 busy
-cycles of 6208. A unit that comes out above 100% ends the run with an error.
+`Core [0] : Vpu utilization(%): 4.03, active_cycles: 250, idle_cycles: 5956` is 2 x 50 + 150 busy
+cycles of 6206. A unit that comes out above 100% ends the run with an error.
 
 **What a tile's cycles hold.** A unit cannot be busy for longer than the compute runs, so every row
 of a compute tile must fit the tile's `cc` cycles:

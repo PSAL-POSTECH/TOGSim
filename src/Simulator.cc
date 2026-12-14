@@ -100,7 +100,7 @@ void Simulator::core_cycle() {
     }
   }
   for (int core_id = 0; core_id < _n_cores; core_id++) {
-    return_finished_tile(core_id);
+    while (return_finished_tile(core_id)) {}   // every work-item the core ended in the cycle before
     _cores[core_id]->cycle();
   }
   /* L2 cache */

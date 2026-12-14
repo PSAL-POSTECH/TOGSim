@@ -72,12 +72,12 @@ line. The final statistics of the hello TOG on tpuv6e (the third run of `example
 [info] Core [0] : COMP     inst_count: 1
 [info] Core [0] : MEMORY_BAR inst_count: 1
 [info] ========= Core stat =========
-[info] Core [0] : TPUV6E_MXU.rows utilization(%): 5.25, active_cycles: 128, idle_cycles: 2309
-[info] Core [0] : Vpu utilization(%): 4.10, active_cycles: 100, idle_cycles: 2337
-[info] Core [0] : DMA active_cycles: 32, DMA idle_cycles: 2405, DRAM BW: 23.000 GB/s (1024 responses)
+[info] Core [0] : TPUV6E_MXU.rows utilization(%): 5.25, active_cycles: 128, idle_cycles: 2308
+[info] Core [0] : Vpu utilization(%): 4.11, active_cycles: 100, idle_cycles: 2336
+[info] Core [0] : DMA active_cycles: 32, DMA idle_cycles: 2404, DRAM BW: 23.000 GB/s (1024 responses)
 [info] Core [0] : NUMA local memory: 1024 requests, remote memory: 0 requests
-[info] Core [0] : Total_cycles: 2437
-[info] Total execution cycles: 2437
+[info] Core [0] : Total_cycles: 2436
+[info] Total execution cycles: 2436
 ```
 
 - **`Total execution cycles`** is the result: the cycles of the core clock (`core_freq_mhz`) until
@@ -87,7 +87,7 @@ line. The final statistics of the hello TOG on tpuv6e (the third run of `example
 - **`Instructions count`** is what each core ran: loads, stores, computes, barriers. A compute of
   zero cycles is not counted; it is reported as `skipped inst_count`.
 - **`<unit> utilization(%)`**: one line per unit of the unit table. 128 rows at 1 per cycle are 128
-  active cycles of 2437, or 5.25%. With more than one core each core prints its block, and a
+  active cycles of 2436, or 5.25%. With more than one core each core prints its block, and a
   `Total : <unit> utilization(%)` line per unit follows.
 - **`DMA active_cycles`** are the cycles the core's DMA engine spent sending requests: 2 DMAs of
   512 requests at 32 per cycle. The cycles it holds a DMA (`dma_load_latency_cycles`, `dma_store_latency_cycles`) count as

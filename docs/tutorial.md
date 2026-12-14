@@ -135,9 +135,9 @@ The script echoes each command after `+`. Its first run is the Quick start's run
 [trace] [1012][Core 0][INST_FINISHED  ][INST_ID=1] MEMORY_BAR (addr_name=tag0 ...
 [trace] [1012][Core 0][INST_ISSUED    ][INST_ID=2] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
 [trace] [1612][Core 0][INST_FINISHED  ][INST_ID=2] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
-[trace] [1613][Core 0][INST_ISSUED    ][INST_ID=3] MOVOUT (addr_name=tag1 dram=0x0000000000004000 rank=2 elem_bits=32 ...
-[trace] [1653][Core 0][INST_FINISHED  ][INST_ID=3] MOVOUT (addr_name=tag1 tile=0)
-[info] Total execution cycles: 2437
+[trace] [1612][Core 0][INST_ISSUED    ][INST_ID=3] MOVOUT (addr_name=tag1 dram=0x0000000000004000 rank=2 elem_bits=32 ...
+[trace] [1652][Core 0][INST_FINISHED  ][INST_ID=3] MOVOUT (addr_name=tag1 tile=0)
+[info] Total execution cycles: 2436
 ```
 
 Each trace line is `[cycle][Core c][TAG][INST_ID=n] OPCODE (fields)`:
@@ -150,10 +150,9 @@ Each trace line is `[cycle][Core c][TAG][INST_ID=n] OPCODE (fields)`:
 | 46 | `INST_ISSUED` `MEMORY_BAR` | The wait issues and holds the work-item. |
 | 1011 | `DRAM_RESP_DONE` `MOVIN` | The load's data is in, 842 cycles after its last response arrived (`dma_load_ready_cycles: 842` on tpuv6e). |
 | 1012 | `INST_FINISHED` `MEMORY_BAR`, `INST_ISSUED` `COMP` `compute_cycle=600` | The wait finishes and the compute starts in the same cycle, with the 600 cycles of the cycle table. |
-| 1612 | `INST_FINISHED` `COMP` | 1012 + 600. |
-| 1613 | `INST_ISSUED` `MOVOUT` `dram=0x...4000` | The store starts. Tensor 1 sits at 0x4000, after the 16384 bytes of tensor 0. |
-| 1653 | `INST_FINISHED` `MOVOUT` | The last write request was sent: the DMA engine held the store 24 cycles (`dma_store_latency_cycles: 24` on tpuv6e), then sent 512 requests at 32 per cycle. |
-| 2437 | `Total execution cycles` | The simulation ends 784 cycles after the store's last request (`dma_store_ready_cycles: 784` on tpuv6e). |
+| 1612 | `INST_FINISHED` `COMP`, `INST_ISSUED` `MOVOUT` `dram=0x...4000` | The compute finishes, 1012 + 600, and the store starts in the same cycle. Tensor 1 sits at 0x4000, after the 16384 bytes of tensor 0. |
+| 1652 | `INST_FINISHED` `MOVOUT` | The last write request was sent: the DMA engine held the store 24 cycles (`dma_store_latency_cycles: 24` on tpuv6e), then sent 512 requests at 32 per cycle. |
+| 2436 | `Total execution cycles` | The simulation ends 784 cycles after the store's last request (`dma_store_ready_cycles: 784` on tpuv6e). |
 
 In a trace line `tile=0` is the index of the work-item, not a `tile_id`
 ([all fields](output-lines.md#trace-lines)). The script's later runs print one instruction's
@@ -176,10 +175,10 @@ build/bin/Simulator --config configs/tpuv6e.yml \
 ```
 
 ```text
-[2026-10-12 14:29:13.020] [info] Total execution cycles: 2437
+[2026-10-12 14:29:13.020] [info] Total execution cycles: 2436
 ```
 
-Change the 600 in `tog_tile_cycles.tsv` to 1000 and the total becomes 2837.
+Change the 600 in `tog_tile_cycles.tsv` to 1000 and the total becomes 2836.
 
 ## 2. Loads and a wait
 
@@ -222,7 +221,7 @@ The first run of four (the dots are cuts made here):
 [trace] [1054][Core 0][INST_ISSUED    ][INST_ID=3] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
 [trace] [1654][Core 0][INST_FINISHED  ][INST_ID=3] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
 ...
-[info] Total execution cycles: 2479
+[info] Total execution cycles: 2478
 ```
 
 The DMA engine holds each load 27 cycles before its requests, one load after the other, so the
@@ -238,8 +237,8 @@ compute that reads only operand A):
 
 | TOG | One wait for both loads | A wait after each load |
 |---|---|---|
-| one compute reads both operands | 2479 | 3446 |
-| `-DTWO_STEPS`: a first compute reads only A | 3080, first compute at 1054 | 4047, first compute at 2021 |
+| one compute reads both operands | 2478 | 3445 |
+| `-DTWO_STEPS`: a first compute reads only A | 3078, first compute at 1054 | 4045, first compute at 2021 |
 
 A wait holds the next call of its work-item until the data of all its loads has arrived: with a
 wait after each load, the second load issues only once the first one's data is in, and the two
@@ -282,7 +281,7 @@ one key changed. The first three:
 
 | Machine | `Total execution cycles` | What the trace shows |
 |---|---|---|
-| tpuv6e (`num_cores: 1`) | 8301 | Computes are issued at 1012, 1612, 2665, ...: one at a time, each after its work-item's load. |
+| tpuv6e (`num_cores: 1`) | 8300 | Computes are issued at 1012, 1613, 2663, ...: one at a time, each after its work-item's load. |
 | `num_cores: 2` | 4824 | Work-items 0, 2, 4, 6 are on core 0 and 1, 3, 5, 7 on core 1. The first computes start at 1009 and 1018. |
 | `num_cores: 4` | 3086 | Two work-items per core. The first computes start at 1041 to 1061. |
 
@@ -295,8 +294,8 @@ The run with `num_cores: 2`, where `tile=N` is the work-item's index in dispatch
 [trace] [2][Core 1][TILE_SCHEDULED ] spad=256 max_dispatch=2
 [trace] [1009][Core 0][INST_ISSUED    ][INST_ID=2] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
 [trace] [1018][Core 1][INST_ISSUED    ][INST_ID=6] COMP (compute_cycle=600 overlapping_cycle=0 tile=1)
-[trace] [1609][Core 0][INST_ISSUED    ][INST_ID=10] COMP (compute_cycle=600 overlapping_cycle=0 tile=2)
-[trace] [1618][Core 1][INST_ISSUED    ][INST_ID=14] COMP (compute_cycle=600 overlapping_cycle=0 tile=3)
+[trace] [1610][Core 0][INST_ISSUED    ][INST_ID=10] COMP (compute_cycle=600 overlapping_cycle=0 tile=2)
+[trace] [1619][Core 1][INST_ISSUED    ][INST_ID=14] COMP (compute_cycle=600 overlapping_cycle=0 tile=3)
 ...
 [info] Total execution cycles: 4824
 ```
@@ -304,7 +303,7 @@ The run with `num_cores: 2`, where `tile=N` is the work-item's index in dispatch
 Two things to take from these runs:
 
 - **More cores are not proportionally faster.** Two cores take 4824 cycles and four take 3086,
-  against 8301 for one. All cores load through the same DRAM and interconnect: on four
+  against 8300 for one. All cores load through the same DRAM and interconnect: on four
   cores the first computes start at 1041 to 1061, against 1012 on one core.
 - **Do not rely on the order of work-items.** On one core the computes run in the order
   `tile=` 0, 1, 2, 4, 5, 6, 7, 3. A work-item's instructions run in its call order; nothing
@@ -357,15 +356,15 @@ examples/run.sh gemm
 ```
 
 The script runs it with that table, with `tog_units_128_rows.tsv` (128 rows of the array) and with
-no unit table. Every run takes 6208 cycles, each compute its table cycles:
+no unit table. Every run takes 6206 cycles, each compute its table cycles:
 
 ```text
 [trace] [2006][Core 0][INST_ISSUED    ][INST_ID=4] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
 [trace] [4632][Core 0][INST_ISSUED    ][INST_ID=9] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
-[trace] [5233][Core 0][INST_ISSUED    ][INST_ID=10] COMP (compute_cycle=150 overlapping_cycle=0 tile=0)
-[info] Core [0] : TPUV6E_MXU.rows utilization(%): 16.49, active_cycles: 1024, idle_cycles: 5184
-[info] Core [0] : Vpu utilization(%): 4.03, active_cycles: 250, idle_cycles: 5958
-[info] Total execution cycles: 6208
+[trace] [5232][Core 0][INST_ISSUED    ][INST_ID=10] COMP (compute_cycle=150 overlapping_cycle=0 tile=0)
+[info] Core [0] : TPUV6E_MXU.rows utilization(%): 16.50, active_cycles: 1024, idle_cycles: 5182
+[info] Core [0] : Vpu utilization(%): 4.03, active_cycles: 250, idle_cycles: 5956
+[info] Total execution cycles: 6206
 ```
 
 All three lines say `tile=0`, the third too although it runs `tile_id` 1: `tile=N` in the log is
@@ -410,21 +409,21 @@ examples/run.sh session
 [info] [Scheduler 0] Enqueued kernel_id: 0, tog_path: examples/session/k0/tog.so, operation: kernel, request_time_cycles: 0
 [trace] [1012][Core 0][INST_ISSUED    ][INST_ID=2] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
 [info] [Scheduler 0] Enqueued kernel_id: 1, tog_path: examples/session/k1/tog.so, operation: kernel, request_time_cycles: 0
-[trace] [3447][Core 0][INST_ISSUED    ][INST_ID=6] COMP (compute_cycle=900 overlapping_cycle=0 tile=0)
-[info] Total execution cycles: 5172
+[trace] [3446][Core 0][INST_ISSUED    ][INST_ID=6] COMP (compute_cycle=900 overlapping_cycle=0 tile=0)
+[info] Total execution cycles: 5170
 # examples/session/two_partitions.gen.yml: configs/tpuv6e.yml with num_cores: 2, num_partition: 2, partition: {core_0: 0, core_1: 1}
 + build/bin/Simulator --config examples/session/two_partitions.gen.yml --models_list examples/session/commands_two_partitions.txt --log_level trace
 [info] [Scheduler 0] Enqueued kernel_id: 0, tog_path: examples/session/k0/tog.so, operation: kernel, request_time_cycles: 0
 [info] [Scheduler 1] Enqueued kernel_id: 1, tog_path: examples/session/k1/tog.so, operation: kernel, request_time_cycles: 0
 [trace] [1014][Core 1][INST_ISSUED    ][INST_ID=6] COMP (compute_cycle=900 overlapping_cycle=0 tile=0)
 [trace] [1016][Core 0][INST_ISSUED    ][INST_ID=2] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
-[info] Total execution cycles: 2739
+[info] Total execution cycles: 2738
 ```
 
 - **First run, one partition**, on tpuv6e. Kernel 1 starts after kernel 0 is done, and each
   kernel's compute takes its own cycle table's cycles: 600 for `k0`, 900 for `k1`.
 - **Second run, two partitions.** A copy of tpuv6e with two cores, one in each partition
-  (`num_partition: 2` and its `partition` map), and the kernels run side by side: 2739 cycles, each
+  (`num_partition: 2` and its `partition` map), and the kernels run side by side: 2738 cycles, each
   compute as in the first run.
 
 In a session the total is followed by one more line, `Wall-clock time for simulation`.
@@ -453,12 +452,12 @@ cause and its fix.
 
 **Said, but not refused.** Two mistakes still run to the end with exit 0, and TOGSim names them in
 one `[warning]` line while it loads the TOG. The valid TOG of `examples/mistakes/silent_tog.cpp`
-takes 2437 cycles.
+takes 2436 cycles.
 
 | Mistake | Total | What happens | The warning |
 |---|---|---|---|
-| `TENSOR_PAST_LIST`: a `.ptr` `tog_tensor_bytes.txt` has no line for | 2437 | The tensor is placed at address 0, on top of tensor 0: `dram=0x0000000000000000` on the store's trace line. | `its DMAs name arg_id 2, and tog_tensor_bytes.txt lists 2 tensor(s): those DMAs are addressed from base 0` |
-| a unit table whose rows are all for `tile_id` 1, while the TOG computes `tile_id` 0 | 2437 | The compute adds nothing to any unit: `TPUV6E_MXU.rows utilization(%): 0.00`. | `the unit table has no rows for tile ids 0, which its computes name: those computes add nothing to the units` |
+| `TENSOR_PAST_LIST`: a `.ptr` `tog_tensor_bytes.txt` has no line for | 2436 | The tensor is placed at address 0, on top of tensor 0: `dram=0x0000000000000000` on the store's trace line. | `its DMAs name arg_id 2, and tog_tensor_bytes.txt lists 2 tensor(s): those DMAs are addressed from base 0` |
+| a unit table whose rows are all for `tile_id` 1, while the TOG computes `tile_id` 0 | 2436 | The compute adds nothing to any unit: `TPUV6E_MXU.rows utilization(%): 0.00`. | `the unit table has no rows for tile ids 0, which its computes name: those computes add nothing to the units` |
 
 ```text
 + build/bin/Simulator --config configs/tpuv6e.yml --tog_so examples/mistakes/TENSOR_PAST_LIST.so --cycle_table examples/mistakes/tog_tile_cycles.tsv --unit_table examples/mistakes/tog_unit_table.tsv --log_level trace
