@@ -38,18 +38,21 @@ struct Concat : Tog<Concat> {
   }
 
   void tile(Item& w, const TileArgs& a) const {
+    Semaphore ready = semaphore(w);
     const int64_t td = extent({.dim = a.D, .at = a.d0, .tile = TILE_D});
     const auto rows = [&](int32_t ptr, int64_t r, int64_t n) {
       return Desc{.ptr = ptr, .type = f32, .offset = r * a.D + a.d0, .dims = {n, td}, .strides = {a.D, 1}};
     };
     for (int64_t r = 0; r < a.A_ROWS; r += TILE_ROWS) {
       const int64_t tr = extent({.dim = a.A_ROWS, .at = r, .tile = TILE_ROWS});
-      load(w, {.src = rows(0, r, tr), .dst = A});
+      load(w, {.src = rows(0, r, tr), .dst = A, .sem = ready});
+      wait(w, {.sem = ready});
       store(w, {.src = A, .dst = rows(2, r, tr)});
     }
     for (int64_t r = 0; r < a.B_ROWS; r += TILE_ROWS) {
       const int64_t tr = extent({.dim = a.B_ROWS, .at = r, .tile = TILE_ROWS});
-      load(w, {.src = rows(1, r, tr), .dst = B});
+      load(w, {.src = rows(1, r, tr), .dst = B, .sem = ready});
+      wait(w, {.sem = ready});
       store(w, {.src = B, .dst = rows(2, r + a.A_ROWS, tr)});
     }
   }

@@ -16,8 +16,8 @@ TO_MEMORY = re.compile(r"\[REQ_TO_MEM *\] MOVIN dram=0x([0-9a-f]+) channel=\d+$"
 
 
 def machine(t):
-    """tpuv6e without the array split: these TOGs bring no unit table."""
-    return t.machine(systolic_array_split="none")
+    """tpuv6e: these TOGs bring no unit table."""
+    return t.machine()
 
 
 def replay(t, source, records, defines=(), attributes="attributes", tensors=(MIB, MIB, MIB)):
@@ -107,8 +107,11 @@ LOADER = {
         make=broken_dir(write("programs.bin", programs_bytes([0, KEY1], abi=17))),
         saying="{dir}/programs.bin was recorded at TOG ABI 17, TOGSim is version " + VERSION),
     "e04.record_of_next_major": dict(
-        make=broken_dir(write("attr_0_0.bin", record_bytes(0, 0, 4096, abi=0x20000))),
-        saying="{dir}/attr_0_0.bin was recorded at version 2.0.0, TOGSim is version " + VERSION),
+        make=broken_dir(write("attr_0_0.bin", record_bytes(0, 0, 4096, abi=0x30000))),
+        saying="{dir}/attr_0_0.bin was recorded at version 3.0.0, TOGSim is version " + VERSION),
+    "e04.programs_bin_of_1_1_0": dict(
+        make=broken_dir(write("programs.bin", programs_bytes([0, KEY1], abi=0x10100))),
+        saying="{dir}/programs.bin was recorded at version 1.1.0, TOGSim is version " + VERSION),
     "e04.record_without_magic": dict(
         make=broken_dir(write("attr_0_0.bin", record_bytes(0, 0, 4096, magic=0))),
         saying="{dir}/attr_0_0.bin: not a runtime attribute file"),

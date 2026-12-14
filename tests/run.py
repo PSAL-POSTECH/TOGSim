@@ -26,7 +26,7 @@ def broken(said):
 
 
 def discover():
-    """[(case id, directory, Case, whether its TOGs are typed)] of every tests/*/cases.py, directories by name and
+    """[(case id, directory, Case)] of every tests/*/cases.py, directories by name and
     cases in the order listed; and each directory's one-line description. A cases.py that raises is one failing case."""
     found, about = [], {}
     for path in sorted(HERE.glob("*/cases.py")):
@@ -38,25 +38,24 @@ def discover():
             where = traceback.extract_tb(error.__traceback__)[-1]
             said = f"it does not import: {type(error).__name__}: {error} ({Path(where.filename).name}:{where.lineno})"
             about[path.parent.name] = "its cases.py does not import"
-            found.append((f"{path.parent.name}/cases.py", path.parent, togtest.Case("cases.py", broken(said)), False))
+            found.append((f"{path.parent.name}/cases.py", path.parent, togtest.Case("cases.py", broken(said))))
             continue
         about[path.parent.name] = (module.__doc__ or "").strip().splitlines()[0]
         names = [c.name for c in module.CASES]
         if len(set(names)) != len(names):
             sys.exit(f"{path}: two cases share a name")
-        typed = getattr(module, "TYPED_GROUPING", False)
-        found += [(f"{path.parent.name}/{c.name}", path.parent, c, typed) for c in module.CASES]
+        found += [(f"{path.parent.name}/{c.name}", path.parent, c) for c in module.CASES]
     return found, about
 
 
-def run_case(case_id, source_dir, case, typed, workdir, build):
+def run_case(case_id, source_dir, case, workdir, build):
     """Run one case in its own fresh directory: (failure text or None, seconds)."""
     work = workdir / case_id
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
     start = time.monotonic()
     try:
-        case.run(togtest.Ctx(source_dir, work, build, workdir / ".togs", typed))
+        case.run(togtest.Ctx(source_dir, work, build, workdir / ".togs"))
         said = None
     except togtest.Failure as failure:
         said = str(failure)

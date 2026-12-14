@@ -31,6 +31,7 @@ struct ScalarOffset : Tog<ScalarOffset> {
   }
 
   void tile(Item& w, const At& a) const {
+    Semaphore ready = semaphore(w);
 #if defined(NO_ATTRIBUTES)
     const int64_t off = 0;
 #elif defined(UNDECLARED)
@@ -40,7 +41,9 @@ struct ScalarOffset : Tog<ScalarOffset> {
 #else
     const int64_t off = scalar(w, OFF);
 #endif
-    load(w, {.src = {.ptr = 0, .type = f32, .offset = off, .dims = {T, T}, .strides = {T, 1}}, .dst = IN});
+    load(w, {.src = {.ptr = 0, .type = f32, .offset = off, .dims = {T, T}, .strides = {T, 1}}, .dst = IN,
+             .sem = ready});
+    wait(w, {.sem = ready});
     compute(w, {.node = STEP, .reads = {IN}, .writes = {OUT}});
     store(w, {.src = OUT, .dst = {.ptr = 1, .type = f32, .offset = a.i * T * T, .dims = {T, T}, .strides = {T, 1}}});
   }

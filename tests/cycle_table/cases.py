@@ -13,7 +13,7 @@ def refusal(tile_id, held):
 
 def replay(t, cycles, *defines, units=None, **machine):
     """--tog_so: the TOG (naming tile id 1 unless a define says otherwise) with `cycles` as its cycle table."""
-    machine = machine or dict(systolic_array_split="none")
+    machine = machine or dict()
     return t.simulate(t.tog(TOG, defines, tensors=(MIB, MIB)), t.machine(**machine), cycles, units)
 
 
@@ -27,7 +27,7 @@ def session(t, cycles, *defines, link=None):
         write_table(home / "tog_tile_cycles.tsv", [(c, 0) for c in cycles])
     stream = t.work_dir / "commands.txt"
     stream.write_text(f"LAUNCH_KERNEL,0,0,0,{home}/kernel,{home}/attributes,0\nDEVICE_SYNC,0,0,0,-,-,0\n")
-    return t.execute("Simulator", ["--config", t.machine(systolic_array_split="none"), "--models_list", stream,
+    return t.execute("Simulator", ["--config", t.machine(), "--models_list", stream,
                                    "--log_level", "trace"])
 
 
@@ -73,7 +73,7 @@ def tile_id_past_32_bits_refused(t):
 def without(t, *table):
     """--tog_so with `table` in place of a cycle table that opens: nothing, or --cycle_table and a path."""
     tog = t.tog(TOG, tensors=(MIB, MIB))
-    return t.execute("Simulator", ["--config", t.machine(systolic_array_split="none"), "--tog_so", tog, *table,
+    return t.execute("Simulator", ["--config", t.machine(), "--tog_so", tog, *table,
                                    "--log_level", "trace"])
 
 
@@ -124,7 +124,7 @@ def session_that_launches_nothing_needs_no_table(t):
     """A command stream without a LAUNCH_KERNEL loads no TOG and asks for no cycle table."""
     stream = t.work_dir / "commands.txt"
     stream.write_text("# nothing to launch\nDEVICE_SYNC,0,0,0,-,-,0\n")
-    t.execute("Simulator", ["--config", t.machine(systolic_array_split="none"), "--models_list", stream]).expect_ok()
+    t.execute("Simulator", ["--config", t.machine(), "--models_list", stream]).expect_ok()
 
 
 def unit_rows_beyond_the_cycle_table_are_ignored(t):

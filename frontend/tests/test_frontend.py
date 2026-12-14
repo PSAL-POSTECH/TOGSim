@@ -3,7 +3,6 @@ import os
 import subprocess
 
 import pytest
-import yaml
 from onnx import helper
 
 from togsim_frontend import paths
@@ -14,7 +13,7 @@ from togsim_frontend.onnx_frontend import emit
 from togsim_frontend.onnx_frontend import run as frontend
 from togsim_frontend.onnx_frontend import shapes
 from togsim_frontend.onnx_frontend import tiling
-from togsim_frontend.onnx_frontend.config import check_spad, read_hardware, vector_length
+from togsim_frontend.onnx_frontend.config import array_unit, check_spad, read_hardware, vector_length
 from togsim_frontend.onnx_frontend.onnx_ops import OPS, resolve
 from togsim_frontend.onnx_frontend.tiling import Hardware, check_systolic, systolic_tile, unsupported
 
@@ -254,36 +253,23 @@ def test_the_second_pass_of_layernorm_and_global_avgpool_keeps_the_128_row_tile_
 
 def test_the_array_dimension_is_vpu_num_lanes_unless_sa_is_given(tmp_path):
     config = tmp_path / "machine.yml"
-    config.write_text("vpu_num_lanes: 8\nisa: [v, zvl256b]\nsystolic_array_unit: TPUV3_MXU\n")
+    config.write_text("vpu_num_lanes: 8\nisa: [v, zvl256b, pytorchsim_tpuv3]\n")
     assert read_hardware(str(config)).sa == 8 and read_hardware(str(config), 16).sa == 16
 
 
-def test_the_array_unit_is_the_configs_and_the_split_needs_one(tmp_path):
-    """The unit table names systolic_array_unit; without the split there is none, and no array rows."""
+def test_the_array_unit_is_systolic_array_unit(tmp_path):
+    """The unit table's array unit is <unit>.rows of systolic_array_unit; without the key there is none, and no
+    array rows; a key that is not a name is refused."""
     config = tmp_path / "machine.yml"
-    config.write_text("vpu_num_lanes: 8\nisa: [v, zvl256b]\n")
-    with pytest.raises(ValueError, match=r"round_robin \(the default\) needs systolic_array_unit"):
-        read_hardware(str(config))
-    config.write_text("vpu_num_lanes: 8\nisa: [v, zvl256b]\nsystolic_array_split: none\n")
-    unsplit = read_hardware(str(config))
-    assert unsplit.array_unit is None
-    assert {row[1] for row in acs_cycles.build_units(lookup("gemm"), {"rows": 8}, unsplit)} == {"Vpu"}
+    config.write_text("vpu_num_lanes: 8\nisa: [v, zvl256b, pytorchsim_tpuv3]\n")
+    bare = read_hardware(str(config))
+    assert bare.array_unit is None
+    assert {row[1] for row in acs_cycles.build_units(lookup("gemm"), {"rows": 8}, bare)} == {"Vpu"}
     assert read_hardware(str(paths.root() / "configs" / "tpuv4.yml")).array_unit == "TPUV4_MXU.rows"
-
-
-@pytest.mark.parametrize("over,said", [
-    ({"systolic_array_unit": ""}, "systolic_array_unit: '' is not a name"),
-    ({"systolic_array_unit": None}, "systolic_array_unit: None is not a name"),
-    ({"systolic_array_unit": 7}, "systolic_array_unit: 7 is not a name"),
-    ({"systolic_array_unit": "TPUV6E_MXU"}, "systolic_array_unit: TPUV6E_MXU is ignored without systolic_array_split"),
-    ({"systolic_array_split": "sideways"}, r"systolic_array_split: sideways \(none \| round_robin\)"),
-])
-def test_an_array_unit_or_split_togsim_refuses_is_refused(over, said, tmp_path):
-    """tpuv6e with an array unit that is not a name, a unit beside the split off, or a split TOGSim does not know."""
-    config, v6e = tmp_path / "machine.yml", paths.root() / "configs" / "tpuv6e.yml"
-    config.write_text(yaml.safe_dump({**yaml.safe_load(v6e.read_text()), **over}))
-    with pytest.raises(ValueError, match=said):
-        read_hardware(str(config))
+    assert read_hardware(str(paths.root() / "configs" / "tpuv6e.yml")).array_unit is None
+    for unit in ("", 3, ["TPUV3_MXU"]):
+        with pytest.raises(ValueError, match="is not a name"):
+            array_unit({"systolic_array_unit": unit})
 
 
 def test_the_vector_length_is_the_zvl_entry_of_isa():

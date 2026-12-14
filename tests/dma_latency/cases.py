@@ -25,12 +25,12 @@ def work_item(t, body, **machine):
     of tpuv6e's 128 lanes), compute 200."""
     tog = t.tog(WORK_ITEM, (f"BODY={body}", "SIZES=0,16384,16384", "ITEMS=1", "SPAD=256"),
                 tensors=(256 * MIB, 256 * MIB))
-    return t.simulate(tog, t.machine(systolic_array_split="none", **machine), cycles=[200]).expect_ok()
+    return t.simulate(tog, t.machine(**machine), cycles=[200]).expect_ok()
 
 
 def barrier(t, **machine):
-    """The semaphore TOG: two async loads, one barrier on both, one compute."""
-    return t.simulate(t.tog(BARRIER), t.machine(systolic_array_split="none", **machine), cycles=[200]).expect_ok()
+    """The semaphore TOG: two loads, one barrier on both, one compute."""
+    return t.simulate(t.tog(BARRIER), t.machine(**machine), cycles=[200]).expect_ok()
 
 
 def grows_by(run, base, cycles):
@@ -53,16 +53,16 @@ def dma_cycles(run):
 
 
 def one_load(t):
-    """A load and its reader: the load and the run finish exactly L later, and the hold counts as DMA idle, not
-    active."""
+    """A load, its wait and its reader: the wait and the run finish exactly L later, and the hold counts as DMA idle,
+    not active."""
     base, run = work_item(t, LOAD_READ, **SIMPLE_DRAM), work_item(t, LOAD_READ, **keys(load=L))
     grows_by(run, base, L)
     (active, idle), (base_active, base_idle) = dma_cycles(run), dma_cycles(base)
     if (active, idle) != (base_active, base_idle + L):
         run.fail(f"expected DMA active {base_active} and idle {base_idle + L}, got {active} and {idle}")
-    if run.when("INST_FINISHED", 0) != base.when("INST_FINISHED", 0) + L:
-        run.fail(f"expected the load to finish @{base.when('INST_FINISHED', 0) + L}, "
-                 f"got @{run.when('INST_FINISHED', 0)}")
+    if run.when("INST_FINISHED", 1) != base.when("INST_FINISHED", 1) + L:
+        run.fail(f"expected the load's wait to finish @{base.when('INST_FINISHED', 1) + L}, "
+                 f"got @{run.when('INST_FINISHED', 1)}")
 
 
 def async_loads_take_turns(t):
@@ -77,12 +77,12 @@ def async_loads_take_turns(t):
 
 
 def store_takes_its_turn(t):
-    """A load, a compute and a store: only the store key set, the store and the run finish L later."""
+    """A load, its wait, a compute and a store: only the store key set, the store and the run finish L later."""
     base, run = work_item(t, LOAD_COMPUTE_STORE, **SIMPLE_DRAM), work_item(t, LOAD_COMPUTE_STORE, **keys(store=L))
     grows_by(run, base, L)
-    if (run.when("INST_FINISHED", 0), run.when("INST_FINISHED", 2)) != (base.when("INST_FINISHED", 0),
-                                                                         base.when("INST_FINISHED", 2) + L):
-        run.fail("expected the load to stay and the store to finish L later")
+    if (run.when("INST_FINISHED", 1), run.when("INST_FINISHED", 3)) != (base.when("INST_FINISHED", 1),
+                                                                         base.when("INST_FINISHED", 3) + L):
+        run.fail("expected the load's wait to stay and the store to finish L later")
 
 
 def latency_longer_than_the_wedge_guard(t):
@@ -104,12 +104,12 @@ def ready_zero_is_absent(t):
 
 
 def one_load_ready(t):
-    """A load and its reader: the load and the run finish exactly L later."""
+    """A load, its wait and its reader: the wait and the run finish exactly L later."""
     base, run = work_item(t, LOAD_READ, **SIMPLE_DRAM), work_item(t, LOAD_READ, **ready(load=L))
     grows_by(run, base, L)
-    if run.when("INST_FINISHED", 0) != base.when("INST_FINISHED", 0) + L:
-        run.fail(f"expected the load to finish @{base.when('INST_FINISHED', 0) + L}, "
-                 f"got @{run.when('INST_FINISHED', 0)}")
+    if run.when("INST_FINISHED", 1) != base.when("INST_FINISHED", 1) + L:
+        run.fail(f"expected the load's wait to finish @{base.when('INST_FINISHED', 1) + L}, "
+                 f"got @{run.when('INST_FINISHED', 1)}")
 
 
 def async_loads_wait_together(t):
@@ -124,14 +124,14 @@ def async_loads_wait_together(t):
 
 
 def store_ready_waits_at_the_end(t):
-    """A load, a compute and a store: only the store ready key set, the store finishes as before and the run
-    L after it."""
+    """A load, its wait, a compute and a store: only the store ready key set, the store finishes as before and the
+    run L after it."""
     base = work_item(t, LOAD_COMPUTE_STORE, **SIMPLE_DRAM)
     run = work_item(t, LOAD_COMPUTE_STORE, **ready(store=L))
-    if run.when("INST_FINISHED", 2) != base.when("INST_FINISHED", 2):
-        run.fail(f"expected the store to finish @{base.when('INST_FINISHED', 2)}, got @{run.when('INST_FINISHED', 2)}")
-    if run.total_cycles() < run.when("INST_FINISHED", 2) + L:
-        run.fail(f"expected the run to end at least L after the store: store @{run.when('INST_FINISHED', 2)}, "
+    if run.when("INST_FINISHED", 3) != base.when("INST_FINISHED", 3):
+        run.fail(f"expected the store to finish @{base.when('INST_FINISHED', 3)}, got @{run.when('INST_FINISHED', 3)}")
+    if run.total_cycles() < run.when("INST_FINISHED", 3) + L:
+        run.fail(f"expected the run to end at least L after the store: store @{run.when('INST_FINISHED', 3)}, "
                  f"total {run.total_cycles()}")
 
 

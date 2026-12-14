@@ -2,11 +2,11 @@
 #include <fstream>
 #include <spdlog/fmt/ranges.h>
 #include <spdlog/spdlog.h>
-#include <list>
 #include <numeric>
 
 #include <algorithm>
 #include <array>
+#include <map>
 #include <set>
 #include <cassert>
 #include <cstdint>
@@ -14,15 +14,9 @@
 #include <vector>
 
 #include "TensorTiling.h"
-#include "TypedGrouping.h"
 
-// MEMORY_BAR: the DMA/memory barrier (waits a DMA tag in the tag table).
+// MEMORY_BAR: a wait on a semaphore (togsim_memory_barrier).
 enum class Opcode { MOVIN, MOVOUT, COMP, MEMORY_BAR, COUNT};
-
-// A dependency edge releases its consumer on one of the producer's lifecycle
-// events: ISSUE (occupancy -- the consumer overlaps the producer on the SA
-// pipeline) or DONE (latency -- the consumer needs the producer's result).
-enum class DepEvent : uint8_t { ISSUE = 0, DONE = 1, COUNT = 2 };
 
 typedef uint64_t addr_type;
 typedef uint64_t cycle_type;
@@ -31,36 +25,21 @@ std::string opcode_to_string(Opcode opcode);
 std::string format_tag_key_list_hex(const std::vector<int64_t>& tag_keys);
 
 class Instruction;
-// Order dependents by creation order, NOT by heap address: std::set<shared_ptr>'s
-// default comparator sorts by pointer value, which makes fire()'s release order --
-// and with it the issue order and the reported cycle count -- allocator-dependent.
-struct DepLess {
-  bool operator()(const std::shared_ptr<Instruction>& a,
-                  const std::shared_ptr<Instruction>& b) const;
+
+// A semaphore of one work-item: the bytes its loads delivered and its waits have not consumed, and the wait held on
+// it until it counts that wait's bytes (a work-item holds at most one wait at a time).
+struct Semaphore {
+  int64_t bytes = 0;
+  std::shared_ptr<Instruction> waiter;
 };
 
 class Instruction : public std::enable_shared_from_this<Instruction> {
  public:
-  Instruction(Opcode opcode, cycle_type compute_cycle, size_t num_parents, addr_type dram_addr,
+  Instruction(Opcode opcode, cycle_type compute_cycle, addr_type dram_addr,
               std::vector<size_t> tile_size, std::vector<int> tile_stride, size_t elem_bits,
               std::vector<int64_t> tag_idx_list, std::vector<int64_t> tag_stride_list,
               std::vector<int64_t> accum_tag_idx_list);
-  Instruction(Opcode opcode);
   void finish_instruction();
-  // Subscribe `c` to this op's `on` event (ISSUE=occupancy, DONE=latency). The set
-  // dedups, so ready_counter is bumped only on a new edge (a producer writing
-  // several buffers one consumer reads links the pair once per buffer).
-  void add_dep(std::shared_ptr<Instruction> c, DepEvent on) {
-    if (_deps[static_cast<size_t>(on)].insert(c).second) c->inc_ready_counter();
-  }
-  // Release every subscriber of `e` (decrement its ready_counter) and clear.
-  void fire(DepEvent e) {
-    for (auto& c : _deps[static_cast<size_t>(e)]) c->dec_ready_counter();
-    _deps[static_cast<size_t>(e)].clear();
-  }
-  const std::set<std::shared_ptr<Instruction>, DepLess>& get_deps(DepEvent e) {
-    return _deps[static_cast<size_t>(e)];
-  }
   // Trace-only: which work-item (togsim_dispatch tile) this op belongs to, for
   // grouping/coloring in the timeline. Set by the bridge per TILE_BEGIN.
   void set_tile_group(int g) { _tile_group = g; }
@@ -68,24 +47,10 @@ class Instruction : public std::enable_shared_from_this<Instruction> {
   // The TOG's tile_id of a compute (-1 = none): keys the --unit_table rows.
   void set_tile_id(int64_t id) { _tile_id = id; }
   int64_t get_tile_id() const { return _tile_id; }
-  bool check_ready() { return ready_counter == 0; }
   const Opcode get_opcode() { return opcode; }
   bool is_dma_read() { return opcode == Opcode::MOVIN; }
   bool is_dma_write() { return opcode == Opcode::MOVOUT; }
-  bool is_dma_instruction() const { return opcode == Opcode::MOVIN || opcode == Opcode::MOVOUT; }
-  bool is_async_dma() { return _is_async_dma; }
   bool has_element_offsets() const { return !_element_offsets.empty(); }
-  bool is_ready() { return ready_counter == 0; }
-  void inc_ready_counter() { ready_counter++; }
-  void dec_ready_counter() {
-    assert(ready_counter!=0);
-    ready_counter--;
-    if (!ready_counter && _owner_ready_queue_ref != nullptr) {
-      _owner_ready_queue_ref->push_back(shared_from_this());
-      if (_owner_dirty_ref) *_owner_dirty_ref = true;   // ready set grew -> re-arm the owning Core's issue scan
-    }
-  }
-  size_t get_tile_numel() { return _tile_numel; }
   size_t get_elem_bits() const { return _elem_bits; }
   void inc_waiting_request();
   void dec_waiting_request();
@@ -98,23 +63,16 @@ class Instruction : public std::enable_shared_from_this<Instruction> {
   void set_overlapping_cycle(cycle_type cycle) { overlapping_cycle = cycle; }
   cycle_type get_overlapping_cycle() { return overlapping_cycle; }
   cycle_type get_compute_cycle() { return compute_cycle; }
-  void set_compute_cycle(cycle_type cycle) { compute_cycle = cycle; }
   void set_tensor_tiling(std::shared_ptr<const TensorTiling> t) { _tiling = std::move(t); }
   // A gather or scatter: element e of the tile (row-major) also moves by offsets[e] elements.
   void set_element_offsets(std::vector<int64_t> offsets) { _element_offsets = std::move(offsets); }
-  void print();
-  std::shared_ptr<std::set<addr_type>> get_dram_address(addr_type dram_req_size);
-  std::vector<addr_type> get_trace_address() { return _trace_address; }
-  void set_trace_address(std::vector<addr_type>& trace_address) { _trace_address = trace_address; }
+  // The bit of the base byte (dram_addr) the tile's first element starts at: 0 unless its elements are sub-byte.
+  void set_addr_bit(int64_t bit) { _addr_bit = bit; }
+  // The dram_req_size-aligned requests of the tile, each with how many of its elements it carries.
+  std::shared_ptr<std::map<addr_type, int64_t>> get_dram_address(addr_type dram_req_size);
   addr_type get_base_dram_address() { return dram_addr; }
   void* get_owner() { return _owner; }
   void set_owner(void *owner) { _owner = owner;}
-  void set_owner_ready_queue(std::list<std::shared_ptr<Instruction>>* q) { _owner_ready_queue_ref = q; }
-  // Points at the owning Core's _issue_dirty; set when the tile is issued to a core
-  // (Core::issue) so a dep-resolved enqueue re-arms only that core's issue scan.
-  void set_owner_dirty(bool* d) { _owner_dirty_ref = d; }
-  void set_compute_type(int type) { _compute_type = type; }
-  int get_compute_type() { return _compute_type; }
   void set_numa_id(int numa_id) { _numa_id = numa_id; }
   uint32_t get_numa_id() { return _numa_id; }
   std::vector<int64_t>& get_tag_idx_list() { return _tag_idx_list; }
@@ -123,21 +81,27 @@ class Instruction : public std::enable_shared_from_this<Instruction> {
   void set_addr_name(std::string name, int64_t id) { _addr_name = name; _addr_id = id; }
   std::string get_addr_name() { return _addr_name; }
   int64_t get_addr_id() { return _addr_id; }
-  void set_nr_inner_loop(int nr) { _nr_inner_loop = nr; }
-  int get_nr_inner_loop() { return _nr_inner_loop; }
-  void set_is_async(bool is_async) { _is_async_dma = is_async; }
   void prepare_tag_key();
-  // MEMORY_BAR: the async-load tag keys it waits; none added = its own tag key.
-  void add_wait_key(const std::vector<int64_t>& k) { _wait_keys.push_back(k); }
-  std::vector<std::vector<int64_t>>& get_wait_keys() {
-    if (_wait_keys.empty()) _wait_keys.push_back(_tag_key);
-    return _wait_keys;
+  // MOVIN: the semaphore it adds its bytes to; MEMORY_BAR: the semaphore it waits.
+  void set_semaphore(std::shared_ptr<Semaphore> s) { _semaphore = std::move(s); }
+  Semaphore& semaphore() { return *_semaphore; }
+  // MOVIN: `elements` more of its elements arrived; returns the bytes that adds, togsim_bytes of the elements
+  // delivered so far less what the ones before made, so a load adds togsim_bytes of all its elements in the end.
+  int64_t deliver(int64_t elements);
+  // MEMORY_BAR: it holds its work-item until its semaphore counts `bytes`, then takes `consume` from it.
+  void set_wait(int64_t bytes, int64_t consume) { _wait_bytes = bytes; _consume = consume; }
+  int64_t get_wait_bytes() const { return _wait_bytes; }
+  int64_t get_consume() const { return _consume; }
+  // MEMORY_BAR: the loads on its semaphore since the wait before it. It issues once each has sent its requests
+  // (finished), not before.
+  void add_waited_load(std::shared_ptr<Instruction> load) { _waited_loads.push_back(std::move(load)); }
+  bool waited_loads_sent() const {
+    for (const auto& l : _waited_loads)
+      if (!l->finished) return false;
+    return true;
   }
   uint64_t get_global_inst_id() const { return _global_inst_id; }
   cycle_type finish_cycle = 0;
-  bool held_for_core = false;   // counted once in Core's compute-hold statistic
-  uint32_t array_split = 1;     // N_eff: the arrays systolic_array_split spread it over
-  typed::InstState typed;       // DEPRECATED typed grouping: see TypedGrouping.h
 
   bool finished=false;
   int subgraph_id = 0;
@@ -146,38 +110,28 @@ class Instruction : public std::enable_shared_from_this<Instruction> {
   static uint64_t _next_global_inst_id;
 
   void *_owner = nullptr;
-  std::list<std::shared_ptr<Instruction>>* _owner_ready_queue_ref = nullptr;
-  bool* _owner_dirty_ref = nullptr;   // owning Core's _issue_dirty (re-arm gate)
   Opcode opcode;
   cycle_type compute_cycle = 0;
   cycle_type overlapping_cycle = 0;
-  size_t ready_counter = 0;   // parents not yet finished; the minimal Instruction(Opcode)
-                              // ctor (barriers) relies on this default + inc_ready_counter
-  // Per-event subscriber sets: _deps[ISSUE] released at issue (occupancy),
-  // _deps[DONE] at finish (latency). std::set dedups and, via DepLess, iterates in
-  // instruction-id order, so the release order does not depend on the allocator.
-  std::array<std::set<std::shared_ptr<Instruction>, DepLess>,
-             static_cast<size_t>(DepEvent::COUNT)> _deps;
   std::vector<size_t> tile_size;
   std::vector<int> tile_stride;
-  size_t _tile_numel = 0;
   size_t _nr_waiting_request=0;
   bool _got_first_response=false;
   size_t _elem_bits = 0;
   addr_type dram_addr = 0;
   uint32_t _numa_id = 0; // For DMA instruction
-  int _compute_type = 0;
   std::vector<int64_t> _tag_idx_list;
   std::vector<int64_t> _tag_stride_list;
   std::vector<int64_t> _tag_key;
-  std::vector<std::vector<int64_t>> _wait_keys;
+  std::shared_ptr<Semaphore> _semaphore;   // MOVIN, MEMORY_BAR (see set_semaphore)
+  int64_t _delivered = 0;                  // MOVIN: its elements that arrived
+  int64_t _wait_bytes = 0, _consume = 0;   // MEMORY_BAR (see set_wait)
+  std::vector<std::shared_ptr<Instruction>> _waited_loads;   // MEMORY_BAR (see add_waited_load)
   std::vector<int64_t> _accum_tag_idx_list;
-  std::vector<addr_type> _trace_address;
   std::string _addr_name;
   int64_t _addr_id = 0;
-  int _nr_inner_loop = 0;
-  bool _is_async_dma=false;
   std::vector<int64_t> _element_offsets;   // empty = dense (see set_element_offsets)
+  int64_t _addr_bit = 0;                    // see set_addr_bit
   std::shared_ptr<const TensorTiling> _tiling;   // null = row-major (see set_tensor_tiling)
   int _tile_group = -1;   // trace-only work-item id (see set_tile_group)
   int64_t _tile_id = -1;  // compute tile_id (see set_tile_id)

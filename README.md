@@ -3,12 +3,15 @@
 TOGSim tells you how many cycles a kernel takes on a modeled accelerator. Its input is a
 tile-operation-graph (TOG): a small shared object whose function calls are the kernel's memory
 transfers, computes and waits. A compiler emits a TOG, or you write one by hand in C++. TOGSim
-loads it, simulates those calls on a machine you describe in a YAML file (cores with systolic arrays
-and a vector unit, DRAM, an interconnect), and reports the total cycles, how busy each unit was and
+loads it, simulates those calls on a machine you describe in a YAML file (cores, DRAM, an
+interconnect), and reports the total cycles, how busy each unit was and
 how much DRAM bandwidth the kernel used.
 
 A TOG moves no data and contains no timing. What one compute costs comes from a table you supply.
-The calls are the nodes of the graph, and the scratchpad buffers they read and write are its edges.
+A work-item's calls issue in the order it makes them, one instruction per core per cycle, the
+work-items of a core taking turns. A compute holds the work-item until it is done, and a wait
+until its semaphore has counted the bytes it waits for; loads and stores go on in the background,
+and a core's DMA engine starts them in the order they issued.
 
 ```
   a compiler, or you by hand
@@ -61,10 +64,10 @@ build/bin/Simulator --config configs/tpuv6e.yml \
 ```
 
 ```text
-[2026-10-12 14:29:12.768] [info] Total execution cycles: 2437
+[2026-10-12 14:29:12.768] [info] Total execution cycles: 2436
 ```
 
-The kernel took 2437 cycles of the core clock on that machine.
+The kernel took 2436 cycles of the core clock on that machine.
 
 ## A whole TOG
 
@@ -72,7 +75,7 @@ The kernel took 2437 cycles of the core clock on that machine.
 
 ```cpp
 // The smallest TOG: one work-item loads a 64x64 f32 tile of tensor 0 into IN, computes OUT from it (tile 0 of the
-// cycle table), and stores OUT to tensor 1. Each call is one modeled instruction; the buffers order them. Its
+// cycle table), and stores OUT to tensor 1. Each call is one modeled instruction, issued in call order. Its
 // dispatch states its spad: IN and OUT, 2 x 16384 bytes over tpuv6e's 128 lanes.
 #include "togsim.hpp"
 using namespace togsim;
@@ -88,7 +91,9 @@ struct Hello : Tog<Hello> {
   void entry(Kernel& k) const { dispatch<&Hello::body>(k, {.spad = SPAD}); }
 
   void body(Item& w) const {
-    load(w, {.src = SRC, .dst = IN});
+    Semaphore ready = semaphore(w);
+    load(w, {.src = SRC, .dst = IN, .sem = ready});
+    wait(w, {.sem = ready});
     compute(w, {.node = STEP, .reads = {IN}, .writes = {OUT}});
     store(w, {.src = OUT, .dst = DST});
   }
@@ -97,8 +102,10 @@ struct Hello : Tog<Hello> {
 
 - **`entry`** runs once and dispatches each work-item, the unit of parallelism: a body bound to
   one core.
-- **The buffers order the instructions.** An instruction waits only for the earlier one that wrote
-  a buffer it reads. A buffer is an id and nothing else.
+- **Call order is the order.** A work-item's instructions issue in call order. A compute and a
+  wait block the work-item until they are done; a load and a store issue and the work-item goes
+  on, and a load's data is read only after a full wait on its semaphore. A buffer is an id and nothing
+  else.
 - **A dispatch states its spad.** `.spad` is the most bytes per lane its work-item holds in the
   scratchpad at once; it is all TOGSim knows of the spad.
 
@@ -111,12 +118,12 @@ Three files go with it:
 | `tog_unit_table.tsv`, `--unit_table` | `0<TAB>TPUV6E_MXU.rows<TAB>rows<TAB>1<TAB>128`<br>`0<TAB>Vpu<TAB>cycles<TAB>1<TAB>100` | What each hardware unit did during one run of row 0. |
 
 [docs/tutorial.md](docs/tutorial.md) reads this TOG and its trace line by line, then builds up to
-asynchronous loads, many work-items, the array split and sessions.
+loads waited together, many work-items, two kinds of compute and sessions.
 
 ## Writing a TOG
 
-A TOG is C++20 against one header, `include/togsim.hpp` (TOGSim 1.0.0), which lowers each call
-to the C ABI of `include/togsim_runtime.h` that TOGSim loads. A body is called three times, so it
+A TOG is C++20 against one header, `include/togsim.hpp` (TOGSim 2.0.0), which lowers each call
+to the C ABI of `include/togsim_runtime.h` that TOGSim loads. A body is called twice, so it
 must make the same calls every time, and must call a buffer's producer before its consumer.
 [docs/tog-api.md](docs/tog-api.md) lists every call and type; [docs/tog-abi.md](docs/tog-abi.md)
 holds what each call models, the files, the tables and every refusal.
@@ -128,11 +135,11 @@ matter; `examples/<name>/expected.txt` is that output.
 
 | Example | What it shows | Total cycles |
 |---|---|---|
-| `hello` | One load, one compute, one store. | 2437 |
-| `async_barrier` | Two asynchronous loads and the barrier that waits for them. | 2479 |
-| `tiles` | Eight work-items on one, two and four cores. | 8301, 4824, 3086 |
-| `gemm` | Two kinds of compute, the unit table and the array split. | 2719 |
-| `session` | Two kernels from a command stream, on one partition and on two. | 4916, 2483 |
+| `hello` | One load, its wait, one compute, one store. | 2436 |
+| `async_barrier` | Two loads and the one wait for both. | 2478 |
+| `tiles` | Eight work-items on one, two and four cores. | 8300, 4823, 3085 |
+| `gemm` | Two kinds of compute and the unit table. | 6206 |
+| `session` | Two kernels from a command stream, on one partition and on two. | 5170, 2738 |
 | `mistakes` | What TOGSim refuses, what it warns about, and what it does not notice. | |
 
 ## Running
@@ -161,7 +168,7 @@ The machine is the YAML file given to `--config`. `configs/` ships 7 of them, an
 | [docs/running.md](docs/running.md) | The command line, the command stream, how to read the output, troubleshooting and known limitations. |
 | [docs/machine.md](docs/machine.md), [docs/config-keys.md](docs/config-keys.md) | The knobs of a machine config, and how to change and sweep them. Every machine config key. |
 | [docs/output-lines.md](docs/output-lines.md) | A whole log line by line, and the lines a script may rely on. |
-| [docs/compatibility.md](docs/compatibility.md) | What a compiler or a script may depend on, and how another repository pins TOGSim. |
+| [docs/compatibility.md](docs/compatibility.md) | What a compiler or a script may depend on, how another repository pins TOGSim, and what changed between versions. |
 | [docs/kernels.md](docs/kernels.md), [docs/frontend.md](docs/frontend.md) | The kernel library: fourteen hand-written kernels, their shape arguments and their tiles. The optional frontend layer: ACS, an analytic cycle model, and the ONNX frontend. |
 | [docs/glossary.md](docs/glossary.md) | The terms. |
 

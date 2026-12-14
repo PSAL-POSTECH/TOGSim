@@ -19,8 +19,11 @@ struct LoadComputeStore : Tog<LoadComputeStore> {
   }
 
   void tile(Item& w, const At& a) const {
+    Semaphore ready = semaphore(w);
     const int64_t at = a.i * ROWS * COLS;
-    load(w, {.src = {.ptr = 0, .type = f32, .offset = at, .dims = {ROWS, COLS}, .strides = {COLS, 1}}, .dst = IN});
+    load(w, {.src = {.ptr = 0, .type = f32, .offset = at, .dims = {ROWS, COLS}, .strides = {COLS, 1}}, .dst = IN,
+             .sem = ready});
+    wait(w, {.sem = ready});
     compute(w, {.node = STEP, .reads = {IN}, .writes = {OUT}});
     store(w, {.src = OUT, .dst = {.ptr = 1, .type = f32, .offset = at, .dims = {ROWS, COLS}, .strides = {COLS, 1}}});
   }

@@ -21,18 +21,19 @@ struct TraceRec {
   int32_t  dir;           // togsim_dma_dir
   int32_t  arg_id;        // tensor
   int32_t  elem_bits;
-  int32_t  is_async;
-  uint64_t addr;          // resolved DRAM byte address = base[arg_id] + off*bytes
-  uint64_t sem;           // DMA/MEMORY_BAR: the semaphore an async load signals / a bar waits
-  int64_t  expected;      // MEMORY_BAR: elements the waited semaphore's loads must have moved
+  uint64_t addr;          // the DRAM byte the element at `offset` is in: base[arg_id] + floor(offset * elem_bits / 8)
+  int32_t  addr_bit;      // where in that byte it starts: (offset * elem_bits) % 8, 0 unless elem_bits < 8
+  uint64_t sem;           // DMA/MEMORY_BAR: the semaphore a load adds its bytes to / a bar waits
+  int64_t  bytes;         // MEMORY_BAR: what the semaphore must count before the bar lets its work-item go on
+  int64_t  consume;       // MEMORY_BAR: what it then takes from the semaphore
   std::vector<int64_t> dims;     // tile extents (DMA)
   std::vector<int64_t> strides;  // tile strides (DMA)
-  std::vector<int64_t> read_bufs;   // SRAM buffer ids read  (sec 10 dependency model)
+  std::vector<int64_t> read_bufs;   // SRAM buffer ids read (checked against the loads no full wait covers)
   std::vector<int64_t> write_bufs;  // SRAM buffer ids written
   std::vector<int64_t> element_offsets;  // DMA, a gather or scatter: each element's extra offset (empty: dense)
   // COMPUTE
   uint64_t tile_id;
-  int32_t  compute_type;  // 0, or DEPRECATED 1 matmul / 2 preload / 3 cross-lane (TypedGrouping.h)
+  int32_t  compute_type;  // must be 0: any other value is refused when the TOG is loaded
   int64_t  cycle;         // looked up from the cycle table
   int64_t  overlapping;   // looked up from the cycle table
 };

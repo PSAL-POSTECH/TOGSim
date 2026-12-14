@@ -13,12 +13,17 @@ struct Gemm : Tog<Gemm> {
 
   void entry(Kernel& k) const { dispatch<&Gemm::body>(k, {.spad = SPAD}); }
 
-  // A is T x (K*T) and B is (K*T) x T, so step k's tiles start at elements k*T and k*T*T. Reading and writing ACC
-  // chains the MACs one after another.
+  // A is T x (K*T) and B is (K*T) x T, so step k's tiles start at elements k*T and k*T*T. The MACs run one after
+  // another because a compute blocks its work-item; reading and writing ACC orders nothing, it says MAC updates ACC.
   void body(Item& w) const {
+    Semaphore ready = semaphore(w);
     for (int64_t k = 0; k < K; k++) {
-      load(w, {.src = {.ptr = 0, .type = f32, .offset = k * T, .dims = {T, T}, .strides = {K * T, 1}}, .dst = A});
-      load(w, {.src = {.ptr = 1, .type = f32, .offset = k * T * T, .dims = {T, T}, .strides = {T, 1}}, .dst = B});
+      load(w, {.src = {.ptr = 0, .type = f32, .offset = k * T, .dims = {T, T}, .strides = {K * T, 1}}, .dst = A,
+               .sem = ready});
+      wait(w, {.sem = ready});
+      load(w, {.src = {.ptr = 1, .type = f32, .offset = k * T * T, .dims = {T, T}, .strides = {T, 1}}, .dst = B,
+               .sem = ready});
+      wait(w, {.sem = ready});
       compute(w, {.node = MAC, .reads = {A, B, ACC}, .writes = {ACC}});
     }
     compute(w, {.node = EPILOGUE, .reads = {ACC}, .writes = {OUT}});

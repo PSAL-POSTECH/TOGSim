@@ -1,7 +1,7 @@
 # Examples
 
 Hand-written TOGs that the [tutorial](../docs/tutorial.md) walks through, one step
-each, written against `include/togsim.hpp` (TOGSim 1.0.0). Build TOGSim first, then from the
+each, written against `include/togsim.hpp` (TOGSim 2.0.0). Build TOGSim first, then from the
 repository root:
 
 ```bash
@@ -15,13 +15,13 @@ test run.
 
 | Directory | What it shows | `Total execution cycles` of its first run |
 |---|---|---|
-| `hello/` | The smallest TOG: one load, one compute, one store, and the three files a run needs. Its last run prints a whole log. | 2437 |
-| `async_barrier/` | Two asynchronous loads and the barrier that waits for them. `-DSYNC` builds the synchronous form, `-DTWO_STEPS` a variant where the two forms differ. | 2479 |
-| `tiles/` | A kernel that dispatches a grid of work-items from `tog_shape_args.txt`: on one, two and four cores, and with half the DRAM channels. | 8301 |
-| `gemm/` | A GEMM-like work-item: two kinds of compute, an accumulator, and how the unit table's rows and the array split change a compute's cycles. | 2719 |
-| `session/` | Two kernels launched from a command stream (`--models_list`), on one partition and on two. | 4916 |
-| `mistakes/` | What TOGSim and togsim.hpp refuse, with the message of each of 17 refusals; two mistakes TOGSim only warns about; a consumer called before its producer. | 2437 |
-| `minimal.yml` | A machine config that needs no other file and no unit table. | |
+| `hello/` | The smallest TOG: one load, its wait, one compute, one store, and the three files a run needs. Its last run prints a whole log. | 2436 |
+| `async_barrier/` | Two loads and the one wait for both. `-DWAIT_EACH` waits for each load before the next, `-DTWO_STEPS` a variant where the two forms differ. | 2478 |
+| `tiles/` | A kernel that dispatches a grid of work-items from `tog_shape_args.txt`: on one, two and four cores, and with half the DRAM channels. | 8300 |
+| `gemm/` | A GEMM-like work-item: two kinds of compute, an accumulator, and the unit table's rows, with and without a unit table. | 6206 |
+| `session/` | Two kernels launched from a command stream (`--models_list`), on one partition and on two. | 5170 |
+| `mistakes/` | What TOGSim and togsim.hpp refuse, with the message of each of 15 refusals; two mistakes TOGSim only warns about; a consumer called before its producer. | 2436 |
+| `minimal.yml` | A machine config that needs no other file. | |
 
 To add an example, add a directory with its sources and inputs, a function of the directory's name
 in `run.sh`, and that name to the `EXAMPLES` list at the top of `run.sh`; then pin its output with

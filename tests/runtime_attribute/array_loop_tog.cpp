@@ -22,6 +22,7 @@ struct ArrayLoop : Tog<ArrayLoop> {
   }
 
   void tile(Item& w, const At& a) const {
+    Semaphore ready = semaphore(w);
 #if defined(BY_EXTENT)
     const int64_t trips = extent(w, BLOCKS, 0);
 #elif defined(SCALAR_OF_ARRAY)
@@ -39,7 +40,9 @@ struct ArrayLoop : Tog<ArrayLoop> {
 #else
       const int64_t block = element(w, BLOCKS, j);
 #endif
-      load(w, {.src = {.ptr = 0, .type = f32, .offset = block * T * T, .dims = {T, T}, .strides = {T, 1}}, .dst = IN});
+      load(w, {.src = {.ptr = 0, .type = f32, .offset = block * T * T, .dims = {T, T}, .strides = {T, 1}}, .dst = IN,
+               .sem = ready});
+      wait(w, {.sem = ready});
       compute(w, {.node = STEP, .reads = {IN}, .writes = {OUT}});
       store(w, {.src = OUT,
                 .dst = {.ptr = 1, .type = f32, .offset = (a.i * 8 + j) * T * T, .dims = {T, T}, .strides = {T, 1}}});

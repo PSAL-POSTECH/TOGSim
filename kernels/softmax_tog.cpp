@@ -48,13 +48,15 @@ struct Softmax : Tog<Softmax> {
   }
 
   void max(Item& w, const RowArgs& a) const {
+    Semaphore ready = semaphore(w);
     const int64_t tm = extent({.dim = a.M, .at = a.m0, .tile = TILE_M});
     const int64_t m_short = short_axis({.axis = AXIS_M, .extent = tm, .tile = TILE_M});
     for (int64_t n0 = 0; n0 < a.N; n0 += TILE_N) {
       const int64_t tn = extent({.dim = a.N, .at = n0, .tile = TILE_N});
       const int64_t variant = m_short | short_axis({.axis = AXIS_N, .extent = tn, .tile = TILE_N});
       load(w, {.src = {.ptr = 0, .type = f32, .offset = a.m0 * a.N + n0, .dims = {tm, tn}, .strides = {a.N, 1}},
-               .dst = X});
+               .dst = X, .sem = ready});
+      wait(w, {.sem = ready});
       compute(w, {.node = MAX_REDUCE, .variant = variant, .reads = {X}});
     }
     compute(w, {.node = MAX_WRITE, .variant = m_short, .writes = {MAX}});
@@ -63,14 +65,18 @@ struct Softmax : Tog<Softmax> {
 
   // The row max is loaded broadcast along the tile's columns.
   void sum(Item& w, const RowArgs& a) const {
+    Semaphore ready = semaphore(w);
     const int64_t tm = extent({.dim = a.M, .at = a.m0, .tile = TILE_M});
     const int64_t m_short = short_axis({.axis = AXIS_M, .extent = tm, .tile = TILE_M});
     for (int64_t n0 = 0; n0 < a.N; n0 += TILE_N) {
       const int64_t tn = extent({.dim = a.N, .at = n0, .tile = TILE_N});
       const int64_t variant = m_short | short_axis({.axis = AXIS_N, .extent = tn, .tile = TILE_N});
       load(w, {.src = {.ptr = 0, .type = f32, .offset = a.m0 * a.N + n0, .dims = {tm, tn}, .strides = {a.N, 1}},
-               .dst = X});
-      load(w, {.src = {.ptr = 1, .type = f32, .offset = a.m0, .dims = {tm, tn}, .strides = {1, 0}}, .dst = MAX});
+               .dst = X, .sem = ready});
+      wait(w, {.sem = ready});
+      load(w, {.src = {.ptr = 1, .type = f32, .offset = a.m0, .dims = {tm, tn}, .strides = {1, 0}}, .dst = MAX,
+               .sem = ready});
+      wait(w, {.sem = ready});
       compute(w, {.node = SUM_REDUCE, .variant = variant, .reads = {X, MAX}});
     }
     compute(w, {.node = SUM_WRITE, .variant = m_short, .writes = {SUM}});
@@ -78,14 +84,21 @@ struct Softmax : Tog<Softmax> {
   }
 
   void quotient(Item& w, const TileArgs& a) const {
+    Semaphore ready = semaphore(w);
     const int64_t tm = extent({.dim = a.M, .at = a.m0, .tile = TILE_M});
     const int64_t tn = extent({.dim = a.N, .at = a.n0, .tile = TILE_N});
     const int64_t variant = short_axis({.axis = AXIS_M, .extent = tm, .tile = TILE_M}) |
                             short_axis({.axis = AXIS_N, .extent = tn, .tile = TILE_N});
     const int64_t at = a.m0 * a.N + a.n0;
-    load(w, {.src = {.ptr = 0, .type = f32, .offset = at, .dims = {tm, tn}, .strides = {a.N, 1}}, .dst = X});
-    load(w, {.src = {.ptr = 1, .type = f32, .offset = a.m0, .dims = {tm, tn}, .strides = {1, 0}}, .dst = MAX});
-    load(w, {.src = {.ptr = 2, .type = f32, .offset = a.m0, .dims = {tm, tn}, .strides = {1, 0}}, .dst = SUM});
+    load(w, {.src = {.ptr = 0, .type = f32, .offset = at, .dims = {tm, tn}, .strides = {a.N, 1}}, .dst = X,
+             .sem = ready});
+    wait(w, {.sem = ready});
+    load(w, {.src = {.ptr = 1, .type = f32, .offset = a.m0, .dims = {tm, tn}, .strides = {1, 0}}, .dst = MAX,
+             .sem = ready});
+    wait(w, {.sem = ready});
+    load(w, {.src = {.ptr = 2, .type = f32, .offset = a.m0, .dims = {tm, tn}, .strides = {1, 0}}, .dst = SUM,
+             .sem = ready});
+    wait(w, {.sem = ready});
     compute(w, {.node = SOFTMAX, .variant = variant, .reads = {SUM, X, MAX}, .writes = {OUT}});
     store(w, {.src = OUT, .dst = {.ptr = 3, .type = f32, .offset = at, .dims = {tm, tn}, .strides = {a.N, 1}}});
   }

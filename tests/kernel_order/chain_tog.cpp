@@ -39,7 +39,9 @@ struct Chain : Tog<Chain> {
   }
 
   void tile(Item& w, const At& a) const {
-    load(w, {.src = tile_of(ARG, a.i), .dst = LOADED});
+    Semaphore ready = semaphore(w);
+    load(w, {.src = tile_of(ARG, a.i), .dst = LOADED, .sem = ready});
+    wait(w, {.sem = ready});
     compute(w, {.node = STEP, .reads = {LOADED}, .writes = {OUT}});
     if (STORES) store(w, {.src = OUT, .dst = tile_of(ARG + 1, (a.i + 1) % N)});
   }

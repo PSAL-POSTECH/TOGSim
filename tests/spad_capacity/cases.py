@@ -25,7 +25,7 @@ def tog(t, spad, items=1, sizes=SIZES, into=""):
 
 def replay(t, spad, items=1, sizes=SIZES, **keys):
     """--tog_so: `items` work-items stating `spad` on tpuv6e with a 1 KB lane, or the machine `keys` instead."""
-    machine = t.machine(**(keys or spad_per_lane(1)), systolic_array_split="none")
+    machine = t.machine(**(keys or spad_per_lane(1)))
     return t.simulate(tog(t, spad, items, sizes), machine, cycles=[200], timeout=TIMEOUT_S)
 
 
@@ -38,7 +38,7 @@ def session(t, *spads):
             write_table(home / "tog_tile_cycles.tsv", [(200, 0)])
             commands.write(f"LAUNCH_KERNEL,{i},0,0,{home}/kernel,{home}/attributes,0\n")
         commands.write("DEVICE_SYNC,0,0,0,-,-,0\n")
-    machine = t.machine(**spad_per_lane(1), systolic_array_split="none")
+    machine = t.machine(**spad_per_lane(1))
     return t.execute("Simulator", ["--config", machine, "--models_list", stream, "--log_level", "trace"], TIMEOUT_S)
 
 

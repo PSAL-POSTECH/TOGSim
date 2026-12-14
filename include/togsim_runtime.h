@@ -12,8 +12,8 @@ extern "C" {
 // TOGSim's one version: of togsim.hpp's API and of this C ABI alike. A TOG's TU defines the weak togsim_abi_version
 // as TOGSIM_VERSION (TOGSim's TUs, TOGSIM_HOST, only declare it); MAJOR << 16 | MINOR << 8 | PATCH is at least
 // 0x10000, so it never equals the integer ABIs 1..17 of before, and LazyTog::open refuses those by name.
-#define TOGSIM_VERSION_MAJOR 1
-#define TOGSIM_VERSION_MINOR 1
+#define TOGSIM_VERSION_MAJOR 2
+#define TOGSIM_VERSION_MINOR 0
 #define TOGSIM_VERSION_PATCH 0
 #define TOGSIM_VERSION ((TOGSIM_VERSION_MAJOR << 16) | (TOGSIM_VERSION_MINOR << 8) | TOGSIM_VERSION_PATCH)
 #define TOGSIM_VERSION_TEXT_(a, b, c) #a "." #b "." #c
@@ -43,21 +43,25 @@ typedef enum {
   TOGSIM_DMA_STORE = 1,  // SRAM -> DRAM (MOVOUT)
 } togsim_dma_dir;
 
-// Emit a DMA. `offset` is an ELEMENT offset into tensor `arg_id`; null
-// `strides` => contiguous. `is_async` => it finishes at ISSUE and signals semaphore
-// `sem` with its element count; the barrier on `sem` gates consumers. `read_bufs`/
-// `write_bufs` name the buffer ids it depends on and fills: a store drains read_bufs[0], and
-// an indirect store's index buffer, read for addresses only, follows it. A store's `sem` is ignored (its waits are not lowered).
-// `element_offsets` (a gather or scatter): one ELEMENT offset per element of the tile, row-major
-// over `dims`, added to that element's address; `n_offsets` is the tile's element count. Null
-// and 0: a dense tile.
+// The bytes a transfer of `elements` elements of `elem_bits` bits moves, packed and rounded up once per transfer:
+// ceil(elements * elem_bits / 8), so 999 or 1000 int4 elements are 500 bytes. What a load adds to its semaphore
+// and what a wait counts, in togsim.hpp and in TOGSim alike.
+static inline int64_t togsim_bytes(int64_t elements, int32_t elem_bits) {
+  return (elements * elem_bits + 7) / 8;
+}
+
+// Emit a DMA. `offset` is an ELEMENT offset into tensor `arg_id`: an element `s` elements past it (by `strides`, plus
+// its element offset below) is at byte floor((offset + s) * elem_bits / 8) of the tensor, one rounding of its whole
+// position; null `strides` => contiguous. `buf` is the buffer id a load fills or a store drains. A DMA issues in its
+// work-item's call order and does not hold the work-item. A load adds togsim_bytes(its elements, elem_bits) to
+// semaphore `sem`, as its data arrives: each DRAM response adds the bytes of the elements it delivered. A store
+// ignores `sem`. `element_offsets` (a gather or scatter): one ELEMENT offset per element of the tile, row-major over
+// `dims`, added to that element's address; `n_offsets` is the tile's element count. Null and 0: a dense tile.
 
 void togsim_dma(EmitCtx* ctx, int32_t dir, int32_t arg_id,
                 uint64_t offset, int32_t ndim, const int64_t* dims,
                 const int64_t* strides, int32_t elem_bits,
-                int32_t is_async, uint64_t sem,
-                const int64_t* read_bufs, int32_t n_read,
-                const int64_t* write_bufs, int32_t n_write,
+                uint64_t sem, int64_t buf,
                 const int64_t* element_offsets, int64_t n_offsets);
 
 // The record of runtime attribute `id` for the work-item being run, as the functional run left
@@ -66,25 +70,28 @@ void togsim_dma(EmitCtx* ctx, int32_t dir, int32_t arg_id,
 const int64_t* togsim_runtime_attribute(EmitCtx* ctx, int32_t id, int32_t* rank, const int64_t** extents);
 
 // Emit a fixed-size tile compute. Cost comes from the tile_id->cycle table, not from `dims`.
-// `compute_type` 0 holds the core for its cycles. DEPRECATED, the typed grouping: 1 matmul and
-// 2 preload route it to a systolic array, 3 cross-lane to the cross-lane unit; kept for comparison.
+// It holds its work-item until it finishes: the work-item's next instruction issues after its cycles. The core
+// runs one compute at a time, so another work-item's compute waits for it; that work-item's DMAs and waits do not.
+// `compute_type` must be 0. TOGSim refuses a TOG that passes any other value (1, 2 and 3 were the removed typed
+// grouping).
 void togsim_compute(EmitCtx* ctx, uint64_t tile_id, int32_t compute_type,
                     int32_t ndim, const int64_t* dims,
                     const int64_t* read_bufs, int32_t n_read,
                     const int64_t* write_bufs, int32_t n_write);
 
-// The explicit async-DMA sync: waits every async load signaled on `sem`
-// since its last wait, whose element counts must sum to `expected`, and becomes the
-// last writer of their buffers. A sync dma blocks to arrival and needs no barrier.
-void togsim_memory_barrier(EmitCtx* ctx, uint64_t sem, int64_t expected);
+// A wait on semaphore `sem`: it holds its work-item until `sem` counts at least `bytes`, then takes `consume` from
+// it. 1 <= bytes and 0 <= consume <= bytes. A wait whose `bytes` are every byte loaded on `sem` and not yet consumed
+// is a full wait: a buffer a load fills is read only after a full wait on its semaphore.
+void togsim_memory_barrier(EmitCtx* ctx, uint64_t sem, int64_t bytes, int64_t consume);
 
 // A parallel work-item body, outlined by the compiler: `iv` holds the
 // packed parallel loop indices (e.g. the (m,n) output-tile indices). One uniform
 // signature => one general dispatcher serves every kernel. The runtime only reads iv.
 typedef void (*togsim_tile_fn)(EmitCtx* ctx, int64_t* iv, int32_t n_iv);
 
-// Dispatch one work-item: round-robin a core, bracket `fn` with
-// TILE_BEGIN/TILE_END, and invoke it -- so the work-item scope IS the call. Core
+// Register one work-item: round-robin it a core of the partition and record `fn`, `iv`, `key` and its spad.
+// Its body is not run here: TOGSim runs `fn` later, when it builds the work-item's instructions, bracketed
+// with TILE_BEGIN/TILE_END, so the work-item scope is that call. Core
 // choice is runtime-owned; the TOG never names num_cores or a core. `key` is
 // the work-item's program key in the functional run, under which its runtime attributes are recorded.
 // `spad_bytes_per_lane` is the most bytes per lane the work-item holds in the spad at once: what a core gives it

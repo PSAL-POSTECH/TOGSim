@@ -22,14 +22,13 @@ def test_a_systolic_tile_is_its_matmul_rows_plus_the_array_drain():
     assert acc_init == (32 * 256 // HW.throughput, 0)
 
 
-def test_the_unit_table_carries_the_rows_the_array_split_divides():
+def test_the_unit_table_carries_the_array_rows():
     units = acs_cycles.build_units(lookup("gemm"), GEMM_TILE, HW)
     assert units == [(0, "TPUV3_MXU.rows", "rows", 1, 0), (0, "Vpu", "cycles", 1, 128),
                      (1, "TPUV3_MXU.rows", "rows", 1, 8192), (1, "Vpu", "cycles", 1, 0)]
 
 
 def test_a_kernel_without_a_compute_still_names_the_array_unit():
-    """An empty unit table is refused under the default systolic_array_split."""
     assert (acs_cycles.build_units(lookup("concat"), EXAMPLE_TILE["concat"], HW)[0]
             == (0, "TPUV3_MXU.rows", "rows", 1, 0))
     assert acs_cycles.build_table(lookup("flatten"), EXAMPLE_TILE["flatten"], HW) == [(0, 0)]

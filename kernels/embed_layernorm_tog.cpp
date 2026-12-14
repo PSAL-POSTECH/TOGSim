@@ -40,6 +40,7 @@ struct EmbedLayernorm : Tog<EmbedLayernorm> {
   }
 
   void tile(Item& w, const TileArgs& a) const {
+    Semaphore ready = semaphore(w);
     const int64_t tseq = extent({.dim = a.SEQ, .at = a.s0, .tile = TILE_SEQ});
     const int64_t tdim = extent({.dim = a.DIM, .at = a.d0, .tile = TILE_DIM});
     const int64_t variant = short_axis({.axis = AXIS_SEQ, .extent = tseq, .tile = TILE_SEQ}) |
@@ -47,8 +48,10 @@ struct EmbedLayernorm : Tog<EmbedLayernorm> {
     const Desc ids{.ptr = 0, .type = i64, .offset = a.s0, .dims = {tseq, tdim}, .strides = {1, 0}};
     const Desc table{.ptr = 1, .type = f32, .offset = a.d0, .dims = {tseq, tdim}, .strides = {0, 1}};
     const Desc out{.ptr = 2, .type = f32, .offset = a.s0 * a.DIM + a.d0, .dims = {tseq, tdim}, .strides = {a.DIM, 1}};
-    load(w, {.src = ids, .dst = IDS});
-    load(w, {.src = table, .dst = ROW, .after = {IDS}});
+    load(w, {.src = ids, .dst = IDS, .sem = ready});
+    wait(w, {.sem = ready});
+    load(w, {.src = table, .dst = ROW, .sem = ready});
+    wait(w, {.sem = ready});
     compute(w, {.node = GATHER, .variant = variant, .reads = {IDS, ROW}});
     store(w, {.src = ROW, .dst = out});
   }

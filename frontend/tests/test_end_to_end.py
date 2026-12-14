@@ -62,12 +62,9 @@ def units_of(cycles, systolic_rows=None):
 
 
 @pytest.fixture(scope="module")
-def unsplit_config(tmp_path_factory):
-    """The 8x8 config with systolic_array_split off and so no systolic_array_unit, so a compute runs the cycles its
-    table row gives."""
+def v3_8x8_config(tmp_path_factory):
+    """The 8x8 config, its Ramulator2 file named by an absolute path; a compute runs the cycles its table row gives."""
     config = yaml.safe_load(CONFIG.read_text())
-    config["systolic_array_split"] = "none"
-    del config["systolic_array_unit"]
     config["ramulator_config_path"] = os.path.normpath(CONFIG.parent / config["ramulator_config_path"])
     path = tmp_path_factory.mktemp("config") / CONFIG.name
     path.write_text(yaml.safe_dump(config))
@@ -75,11 +72,11 @@ def unsplit_config(tmp_path_factory):
 
 
 @pytest.mark.parametrize("stem", sorted(KERNELS))
-def test_the_tiles_a_kernel_computes_are_the_nodes_of_its_table(stem, tmp_path, unsplit_config):
+def test_the_tiles_a_kernel_computes_are_the_nodes_of_its_table(stem, tmp_path, v3_8x8_config):
     nodes = KERNELS[stem].nodes
     cycles = [1001 + i for i in range(len(nodes))]
-    log = standalone(tmp_path / stem, stem, cycles=cycles, config=unsplit_config, log_level="trace")
-    seen = {int(c) for c in re.findall(r"INST_ISSUED *\]\[INST_ID=\d+\] COMP \(compute_type=0 compute_cycle=(\d+)", log)}
+    log = standalone(tmp_path / stem, stem, cycles=cycles, config=v3_8x8_config, log_level="trace")
+    seen = {int(c) for c in re.findall(r"INST_ISSUED *\]\[INST_ID=\d+\] COMP \(compute_cycle=(\d+)", log)}
     assert seen == set(cycles), f"{stem}: node_mapping.py lists {len(nodes)} nodes, the kernel computed tiles {seen}"
     assert "skipped inst_count" not in log
 
@@ -371,7 +368,7 @@ SHORT = {
 
 @pytest.mark.parametrize("name", sorted(SHORT))
 def test_a_node_its_tile_does_not_divide_computes_the_tile_ids_predicted_and_stays_in_its_tensors(name, tmp_path,
-                                                                                                unsplit_config):
+                                                                                                v3_8x8_config):
     """As the frontend lays the node out it replays without a warning; replayed again against a table whose line i
     says 1001 + i cycles, the tile ids its computes name are the ones node_mapping.tile_ids predicts, some of them
     of a short variant; and no DMA ends past the tensor it starts in."""
@@ -388,10 +385,10 @@ def test_a_node_its_tile_does_not_divide_computes_the_tile_ids_predicted_and_sta
     assert not desc.nodes or max(predicted) >= len(desc.nodes), f"{name}: no tile of this shape is short"
     table = tog_dir / "by_id.tsv"
     table.write_text("".join(f"{1001 + i}\t0\n" for i in range(max(predicted, default=0) + 1)))
-    done = subprocess.run([str(paths.simulator()), "--config", str(unsplit_config), "--tog_so", str(tog_dir / "tog.so"),
+    done = subprocess.run([str(paths.simulator()), "--config", str(v3_8x8_config), "--tog_so", str(tog_dir / "tog.so"),
                            "--cycle_table", str(table), "--log_level", "trace"], capture_output=True, text=True)
     assert done.returncode == 0, (done.stdout + done.stderr)[-600:]
-    issued = re.findall(r"INST_ISSUED *\]\[INST_ID=\d+\] COMP \(compute_type=0 compute_cycle=(\d+)", done.stdout)
+    issued = re.findall(r"INST_ISSUED *\]\[INST_ID=\d+\] COMP \(compute_cycle=(\d+)", done.stdout)
     seen = {int(cycles) - 1001 for cycles in issued}
     assert sorted(seen) == predicted
     tensors = [int(line) for line in (tog_dir / "tog_tensor_bytes.txt").read_text().split()]
@@ -402,9 +399,10 @@ def test_the_dma_check_sees_a_load_and_a_store_that_leave_their_tensor():
     """A 2 x 3 DMA at stride 4, 1 from byte 8 of a 32-byte tensor ends 4 bytes past it; one row less stays in.
     The lines are as TOGSim writes them: a MOVOUT's fields come in another order than a MOVIN's."""
     movin = ("[1][Core 0][INST_ISSUED    ][INST_ID=0] MOVIN (addr_name=tag0 dram=0x0000000000000008 rank=2 "
-             "size=[{},3] stride=[4,1] elem_bits=32 async=false indirect=false tag_id=[0x0,0x0])")
+             "size=[{},3] stride=[4,1] elem_bits=32 indirect=false "
+             "tag_id=[0x0000000000000000,0x0000000000000000])")
     movout = ("[9][Core 0][INST_ISSUED    ][INST_ID=1] MOVOUT (addr_name=tag1 dram=0x0000000000004008 rank=2 "
-              "elem_bits=32 async=false indirect=false tag=0x0 stride=[4,1] size=[{},3] tag_idx=[0] tile=0)")
+              "elem_bits=32 indirect=false tag=0x0000000000000000 stride=[4,1] size=[{},3] tag_idx=[0] tile=0)")
     assert past_its_tensor(movin.format(2), [32, 64]) == [(0, 4)]
     assert past_its_tensor(movin.format(1) + "\n" + movout.format(2), [32, 32]) == [(1, 4)]
     assert past_its_tensor(movin.format(1) + "\n" + movout.format(1), [32, 32]) == []

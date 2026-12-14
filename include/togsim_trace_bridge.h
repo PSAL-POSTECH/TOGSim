@@ -1,7 +1,7 @@
 #pragma once
 // togsim_trace_bridge.h -- turn a recorded trace into a TileGraph the existing
 // Simulator/Core can run: one Tile per work-item (a TILE_BEGIN/TILE_END span),
-// dependency edges by last-writer per SRAM buffer (sec 10).
+// its instructions in call order.
 #include <memory>
 #include <vector>
 
@@ -12,8 +12,8 @@
 
 // Build a TileGraph straight from the TOG `so_path`. The graph is built
 // ON DEMAND, one togsim_dispatch work-item at a time (see togsim_loader.h): peak
-// memory is O(tiles in flight), not O(dispatches). Sound because a tile is
-// dependency-closed; SRAM buffer VERSIONS do cross tiles though.
+// memory is O(tiles in flight), not O(dispatches). Sound because nothing orders
+// one work-item's instructions after another's.
 //
 // `attribute_path` holds the functional run's runtime attribute records (docs/tog-abi.md); a TOG that declares
 // attributes is refused (throws) without them. `name` labels the graph. nullptr if the TOG fails to load or run.

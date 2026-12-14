@@ -26,7 +26,10 @@ struct SessionKernel : Tog<SessionKernel> {
   void tile([[maybe_unused]] Item& w, [[maybe_unused]] const At& a) const {
 #if !defined(NO_CALLS)
     const int64_t at = a.i * ROWS * COLS;
-    load(w, {.src = {.ptr = 0, .type = f32, .offset = at, .dims = {ROWS, COLS}, .strides = {COLS, 1}}, .dst = IN});
+    Semaphore ready = semaphore(w);
+    load(w, {.src = {.ptr = 0, .type = f32, .offset = at, .dims = {ROWS, COLS}, .strides = {COLS, 1}}, .dst = IN,
+             .sem = ready});
+    wait(w, {.sem = ready});
 #if defined(NO_COMPUTE)
     store(w, {.src = IN, .dst = {.ptr = 1, .type = f32, .offset = at, .dims = {ROWS, COLS}, .strides = {COLS, 1}}});
 #else

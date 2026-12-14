@@ -9,7 +9,7 @@ V6E=configs/tpuv6e.yml
 EXAMPLES="hello async_barrier tiles gemm session mistakes"
 ulimit -c 0
 
-# tog <g++ arguments>: compile a TOG against include/togsim.hpp (TOGSim API v1.0.0). It links against nothing.
+# tog <g++ arguments>: compile a TOG against include/togsim.hpp (TOGSim API v2.0.0). It links against nothing.
 tog() {
   echo "+ g++ -std=c++20 -shared -fPIC -O1 -Iinclude $*"
   ${CXX:-g++} -std=c++20 -shared -fPIC -O1 -Iinclude "$@"
@@ -41,7 +41,7 @@ machine() {
   done
 }
 
-# Filters of a --log_level trace run. timeline: every instruction, and when an async load has sent its requests
+# Filters of a --log_level trace run. timeline: every instruction, and when a load has sent its requests
 # and has its data. instruction_0: every event of instruction 0. computes: the computes as issued. scheduling:
 # computes, and the work-items as handed to a core. unrefused: what a run of a broken TOG that is not refused shows.
 timeline() { grep -E 'TILE_SCHEDULED|INST_(ISSUED|FINISHED)|ASYNC_DMA_ISSUE|DRAM_RESP_DONE|Total execution cycles'; }
@@ -71,19 +71,19 @@ hello() {
   sim whole --config examples/minimal.yml --tog_so $dir/tog.so --cycle_table $dir/tog_tile_cycles.tsv
 }
 
-# Two async loads and their barrier, then the same loads made synchronous; then both forms again with a first
-# compute that needs only one of the two loads.
+# Two loads and one wait for both, then the same loads each waited before the next; then both forms again with a
+# first compute that needs only one of the two loads.
 async_barrier() {
   local dir=examples/async_barrier
   local tables="--cycle_table $dir/tog_tile_cycles.tsv --unit_table $dir/tog_unit_table.tsv"
   tog $dir/async_barrier_tog.cpp -o $dir/tog.so
   sim timeline --config $V6E --tog_so $dir/tog.so $tables --log_level trace
-  tog -DSYNC $dir/async_barrier_tog.cpp -o $dir/sync.so
-  sim timeline --config $V6E --tog_so $dir/sync.so $tables --log_level trace
+  tog -DWAIT_EACH $dir/async_barrier_tog.cpp -o $dir/wait_each.so
+  sim timeline --config $V6E --tog_so $dir/wait_each.so $tables --log_level trace
   tog -DTWO_STEPS $dir/async_barrier_tog.cpp -o $dir/two_steps.so
   sim computes --config $V6E --tog_so $dir/two_steps.so $tables --log_level trace
-  tog -DTWO_STEPS -DSYNC $dir/async_barrier_tog.cpp -o $dir/two_steps_sync.so
-  sim computes --config $V6E --tog_so $dir/two_steps_sync.so $tables --log_level trace
+  tog -DTWO_STEPS -DWAIT_EACH $dir/async_barrier_tog.cpp -o $dir/two_steps_wait_each.so
+  sim computes --config $V6E --tog_so $dir/two_steps_wait_each.so $tables --log_level trace
 }
 
 # Eight work-items (tog_shape_args.txt: 2 4) on one core, on two and on four; then on one core with half the DRAM
@@ -99,19 +99,14 @@ tiles() {
   done
 }
 
-# What the unit table does to a compute under the array split (its table one array's rows, as gem5 measured before
-# tpu_mxu_units): 512 rows over two arrays, 256 rows, one array, 256 rows on 128 lanes; then tpuv6e as shipped, no split.
+# What the unit table does: it fills the unit lines and leaves a compute's cycles as the cycle table gives them.
+# 512 rows, 128 rows, then no unit table.
 gemm() {
   local dir=examples/gemm
   local run="--tog_so $dir/tog.so --cycle_table $dir/tog_tile_cycles.tsv --log_level trace"
   tog $dir/gemm_tog.cpp -o $dir/tog.so
-  machine $dir/split.gen.yml $V6E "systolic_array_split: round_robin" "systolic_array_unit: TPUV6E_MXU"
-  sim result --config $dir/split.gen.yml $run --unit_table $dir/tog_unit_table.tsv
-  sim result --config $dir/split.gen.yml $run --unit_table $dir/tog_units_128_rows.tsv
-  machine $dir/one_array.gen.yml $dir/split.gen.yml "num_systolic_array_per_core: 1"
-  sim result --config $dir/one_array.gen.yml $run --unit_table $dir/tog_unit_table.tsv
-  machine $dir/64_lanes.gen.yml $dir/split.gen.yml "vpu_num_lanes: 64"
-  sim result --config $dir/64_lanes.gen.yml $run --unit_table $dir/tog_units_128_rows.tsv
+  sim result --config $V6E $run --unit_table $dir/tog_unit_table.tsv
+  sim result --config $V6E $run --unit_table $dir/tog_units_128_rows.tsv
   sim result --config $V6E $run
 }
 
@@ -121,9 +116,8 @@ session() {
   for kernel in k0 k1; do
     tog examples/hello/hello_tog.cpp -o $dir/$kernel/tog.so
   done
-  machine $dir/split.gen.yml $V6E "systolic_array_split: round_robin" "systolic_array_unit: TPUV6E_MXU"
-  sim kernels --config $dir/split.gen.yml --models_list $dir/commands.txt --log_level trace
-  machine $dir/two_partitions.gen.yml $dir/split.gen.yml "num_cores: 2" "num_partition: 2" "partition: {core_0: 0, core_1: 1}"
+  sim kernels --config $V6E --models_list $dir/commands.txt --log_level trace
+  machine $dir/two_partitions.gen.yml $V6E "num_cores: 2" "num_partition: 2" "partition: {core_0: 0, core_1: 1}"
   sim kernels --config $dir/two_partitions.gen.yml --models_list $dir/commands_two_partitions.txt --log_level trace
 }
 
@@ -143,14 +137,10 @@ mistakes() {
   sim first_error --config $V6E --tog_so $dir/valid.so --cycle_table $dir/tog_cycle.tsv --unit_table $dir/tog_unit_table.tsv
   printf 'cycle\toverlapping\n600\t0\n' > $dir/cycles_header.gen.tsv
   sim first_error --config $V6E --tog_so $dir/valid.so --cycle_table $dir/cycles_header.gen.tsv --unit_table $dir/tog_unit_table.tsv
-  machine $dir/split.gen.yml $V6E "systolic_array_split: round_robin" "systolic_array_unit: TPUV6E_MXU"
-  sim first_error --config $dir/split.gen.yml --tog_so $dir/valid.so --cycle_table $dir/tog_tile_cycles.tsv
   printf '0 TPUV6E_MXU.rows rows 1 128\n' > $dir/spaces.gen.tsv
   sim first_error --config $V6E --tog_so $dir/valid.so --cycle_table $dir/tog_tile_cycles.tsv --unit_table $dir/spaces.gen.tsv
   printf 'tile_id\tunit\tunit_of_work\tcapacity_per_cycle\tadmitted\n0\tTPUV6E_MXU.rows\trows\t1\t128\n' > $dir/header.gen.tsv
   sim first_error --config $V6E --tog_so $dir/valid.so --cycle_table $dir/tog_tile_cycles.tsv --unit_table $dir/header.gen.tsv
-  printf '0\tVpu\tcycles\t1\t100\n' > $dir/no_array_unit.gen.tsv
-  sim first_error --config $dir/split.gen.yml --tog_so $dir/valid.so --cycle_table $dir/tog_tile_cycles.tsv --unit_table $dir/no_array_unit.gen.tsv
   mkdir -p $dir/no_tensors && cp $dir/valid.so $dir/no_tensors/tog.so
   sim first_error --config $V6E --tog_so $dir/no_tensors/tog.so $tables
   echo "+ cd $dir"

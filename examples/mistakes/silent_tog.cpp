@@ -1,4 +1,4 @@
-// A valid TOG (a load, a compute, a store) that one -D<NAME> breaks in a way TOGSim does NOT refuse: the run exits
+// A valid TOG (a load, its wait, a compute, a store) that one -D<NAME> breaks in a way TOGSim does NOT refuse: the run exits
 // 0. TENSOR_PAST_LIST stores to a tensor tog_tensor_bytes.txt lacks, which a warning names. CONSUMER_FIRST stores OUT
 // before the compute that writes it: the store follows nothing, and nothing names it.
 #include "togsim.hpp"
@@ -19,7 +19,9 @@ struct Silent : Tog<Silent> {
   void entry(Kernel& k) const { dispatch<&Silent::body>(k, {.spad = SPAD}); }
 
   void body(Item& w) const {
-    load(w, {.src = SRC, .dst = IN});
+    Semaphore ready = semaphore(w);
+    load(w, {.src = SRC, .dst = IN, .sem = ready});
+    wait(w, {.sem = ready});
 #if defined(CONSUMER_FIRST)
     store(w, {.src = OUT, .dst = DST});
     compute(w, {.node = STEP, .reads = {IN}, .writes = {OUT}});

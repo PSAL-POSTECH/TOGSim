@@ -39,11 +39,23 @@ def vector_length(cfg: dict) -> int:
     return int(zvl[0][3:-1])
 
 
+def array_unit(cfg: dict) -> str | None:
+    """The unit table's array unit: <unit>.rows of the config's systolic_array_unit, the key the compiler and the power
+    model read the array's name from. None without the key: the tables then have no array rows. A ValueError says
+    the key is not a name. TOGSim reads the unit's name only to print it and to join the tables of one run by it."""
+    if "systolic_array_unit" not in cfg:
+        return None
+    unit = cfg["systolic_array_unit"]
+    if not (isinstance(unit, str) and unit):
+        raise ValueError(f"systolic_array_unit: {unit!r} is not a name, the unit table's name of the array unit")
+    return f"{unit}.rows"
+
+
 def read_hardware(config_path: str, sa: int | None = None,
                   elem_bits: int = 32) -> Hardware:
     """The machine of the config at `config_path`: `sa` or else vpu_num_lanes, the vector length (vector_length), the
-    array unit (systolic_array_unit; None with systolic_array_split none). A ValueError says what is missing, not an
-    integer, below one lane, array row or element per lane, or a spad TOGSim refuses (check_spad)."""
+    array unit (array_unit). A ValueError says what is missing, not an integer, below one lane, array row or element
+    per lane, an array unit that is not a name (array_unit), or a spad TOGSim refuses (check_spad)."""
     with open(config_path) as fh:
         cfg = yaml.safe_load(fh) or {}
     if not isinstance(cfg, dict):
@@ -72,19 +84,9 @@ def read_hardware(config_path: str, sa: int | None = None,
         check_spad(cfg)
     except ValueError as exc:
         raise ValueError(f"{config_path}: {exc}") from None
-    split = cfg.get("systolic_array_split", "round_robin")
-    if split not in ("none", "round_robin"):
-        raise ValueError(f"{config_path}: systolic_array_split: {split} (none | round_robin)")
-    unit = cfg.get("systolic_array_unit")
-    if "systolic_array_unit" in cfg and not (isinstance(unit, str) and unit):
-        raise ValueError(f"{config_path}: systolic_array_unit: {unit!r} is not a name, the unit table's name of the "
-                         f"array unit")
-    if unit is None and split == "round_robin":
-        raise ValueError(f"{config_path}: systolic_array_split: round_robin (the default) needs systolic_array_unit, "
-                         f"the unit table's name of the array unit")
-    if unit is not None and split == "none":
-        raise ValueError(f"{config_path}: systolic_array_unit: {unit} is ignored without systolic_array_split: "
-                         f"round_robin")
+    try:
+        unit = array_unit(cfg)
+    except ValueError as exc:
+        raise ValueError(f"{config_path}: {exc}") from None
 
-    # Stopgap, as TOGSim's Common.cc: the config names the array's component, its unit is that component's rows.
-    return Hardware(sa=resolved, vlane=vlane, vlen_bits=vlen, array_unit=unit and f"{unit}.rows", elem_bits=elem_bits)
+    return Hardware(sa=resolved, vlane=vlane, vlen_bits=vlen, array_unit=unit, elem_bits=elem_bits)

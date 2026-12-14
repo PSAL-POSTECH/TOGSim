@@ -19,8 +19,10 @@ struct StateStored : Tog<StateStored> {
   }
 
   void tile(Item& w, const At& a) const {
+    Semaphore ready = semaphore(w);
     load(w, {.src = {.ptr = 0, .type = f32, .offset = a.i * ROWS * COLS, .dims = {ROWS, COLS}, .strides = {COLS, 1}},
-             .dst = STATE});
+             .dst = STATE, .sem = ready});
+    wait(w, {.sem = ready});
     for (int64_t k = 0; k < TRIPS; k++) {
       compute(w, {.node = STEP, .reads = {STATE}, .writes = {STATE}});
       store(w, {.src = STATE,

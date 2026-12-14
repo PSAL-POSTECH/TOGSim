@@ -39,9 +39,8 @@ dram_stats_print_period_cycles: 0
 icnt_type: simple
 icnt_freq_mhz: 1000
 icnt_latency_cycles: 1
-systolic_array_split: none
 [2026-10-12 13:22:43.516] [info] [Config/Core] core_id: 0, partition_id: 0 (no partition section)
-[2026-10-12 13:22:43.516] [info] [Config/Core] Core 0: core_freq_mhz: 1000, systolic_arrays_per_core: 1
+[2026-10-12 13:22:43.516] [info] [Config/Core] Core 0: core_freq_mhz: 1000
 [2026-10-12 13:22:43.516] [info] [Config/DRAM] Total bandwidth 0.00 GB/s, 1000 MHz, 1 channels, 32 bytes per request
 [2026-10-12 13:22:43.516] [info] [Config/L2Cache] No L2 cache
 [2026-10-12 13:22:43.516] [info] [SimpleDRAM] DRAM latency: 10
@@ -49,42 +48,39 @@ systolic_array_split: none
 [2026-10-12 13:22:43.516] [info] [Config/Interconnect] interconnect_freq_mhz: 1000
 [2026-10-12 13:22:43.516] [info] [Config/Interconnect] Simple interconnect selected
 [2026-10-12 13:22:43.516] [info] ======Start Simulation=====
-[2026-10-12 13:22:43.516] [info] [Scheduler 0] Kernel 0 has completed - TOG path: kernel operation: kernel finished at cycle 1645
-[2026-10-12 13:22:43.516] [info] [Scheduler 0] Kernel 0 execution summary - Started at: 1 cycles, Total compute time: 1644 cycles
-[2026-10-12 13:22:43.517] [info] [TOGSim] Total cycles: 1659
+[2026-10-12 13:22:43.516] [info] [Scheduler 0] Kernel 0 has completed - TOG path: kernel operation: kernel finished at cycle 1644
+[2026-10-12 13:22:43.516] [info] [Scheduler 0] Kernel 0 execution summary - Started at: 1 cycles, Total compute time: 1643 cycles
+[2026-10-12 13:22:43.517] [info] [TOGSim] Total cycles: 1658
 [2026-10-12 13:22:43.517] [info] Simulation finished
 [2026-10-12 13:22:43.517] [info] ===== Instructions count =====
 [2026-10-12 13:22:43.517] [info] Core [0] : MOVIN    inst_count: 1
 [2026-10-12 13:22:43.517] [info] Core [0] : MOVOUT   inst_count: 1
-[2026-10-12 13:22:43.517] [info] Core [0] : COMP     inst_count: 1 (GEMM: 0, Vector: 1, XLU: 0)
-[2026-10-12 13:22:43.517] [info] Core [0] : MEMORY_BAR inst_count: 0
+[2026-10-12 13:22:43.517] [info] Core [0] : COMP     inst_count: 1
+[2026-10-12 13:22:43.517] [info] Core [0] : MEMORY_BAR inst_count: 1
 [2026-10-12 13:22:43.517] [info] ========= Core stat =========
-[2026-10-12 13:22:43.517] [info] Core [0] : Systolic array [0] utilization(%): 0.00, active_cycles: 0, idle_cycles: 1659
-[2026-10-12 13:22:43.517] [info] Core [0] : DMA active_cycles: 1024, DMA idle_cycles: 635, DRAM BW: 19.000 GB/s (1024 responses)
-[2026-10-12 13:22:43.517] [info] Core [0] : Vector unit utilization(%): 36.23, active cycle: 601, idle_cycle: 0
-[2026-10-12 13:22:43.517] [info] Core [0] : Cross-lane unit utilization(%): 0.00, active cycle: 0, idle_cycle: 1659
+[2026-10-12 13:22:43.517] [info] Core [0] : DMA active_cycles: 1024, DMA idle_cycles: 634, DRAM BW: 19.000 GB/s (1024 responses)
+[2026-10-12 13:22:43.517] [info] Core [0] : Vector unit utilization(%): 36.19, active cycle: 600, idle_cycle: 1058
 [2026-10-12 13:22:43.517] [info] Core [0] : NUMA local memory: 1024 requests, remote memory: 0 requests
-[2026-10-12 13:22:43.517] [info] Core [0] : Total_cycles: 1659
-[2026-10-12 13:22:43.517] [info] Core [0] : computes held at least once by the core's compute in flight: 0
-[2026-10-12 13:22:43.517] [info] Total execution cycles: 1659
+[2026-10-12 13:22:43.517] [info] Core [0] : Total_cycles: 1658
+[2026-10-12 13:22:43.517] [info] Total execution cycles: 1658
 ```
 
 | Lines | What they are |
 |---|---|
 | `[TOGSim] Command line: ...` | The command, for rerunning it. |
 | `[LoadConfig] ...`, `PyTorchSim config:` and the `key: value` lines | The machine config as TOGSim parsed it. |
-| `[Config/Core]`, `[Config/DRAM]`, `[Config/L2Cache]`, `[Config/Interconnect]` | One summary per component: each core's partition and arrays, the DRAM clock, channels and request size, the cache, the interconnect. With Ramulator2 the whole Ramulator2 file is echoed after `[Config/DRAM] Ramulator2 configuration :`. |
+| `[Config/Core]`, `[Config/DRAM]`, `[Config/L2Cache]`, `[Config/Interconnect]` | One summary per component: each core's partition and clock, the DRAM clock, channels and request size, the cache, the interconnect. With Ramulator2 the whole Ramulator2 file is echoed after `[Config/DRAM] Ramulator2 configuration :`. |
 | `======Start Simulation=====` | Printed by a `--tog_so` run before the first cycle. |
-| `[Scheduler p] Kernel k has completed ... finished at cycle N` and the `execution summary` line | Printed by the scheduler of partition `p`. `N` is the cycle the kernel ended: its last work-item had finished and its last write had left the interconnect into a memory partition. Here 1645; the run ends at 1659, once that write is answered. The next kernel of the partition starts after it. |
+| `[Scheduler p] Kernel k has completed ... finished at cycle N` and the `execution summary` line | Printed by the scheduler of partition `p`. `N` is the cycle the kernel ended: its last work-item had finished and its last write had left the interconnect into a memory partition. Here 1644; the run ends at 1658, once that write is answered. The next kernel of the partition starts after it. |
 | `[TOGSim] Total cycles: N` | The result, printed by a `--tog_so` run. |
 | `Simulation finished` | The end of the simulation; the final statistics follow. |
-| `===== Instructions count =====` and the `inst_count` lines | Per core: the loads (`MOVIN`), stores (`MOVOUT`), computes (`COMP`) and barriers (`MEMORY_BAR`) it ran. A compute of zero cycles is reported as `skipped inst_count`. `GEMM` and `XLU` count computes of the deprecated typed grouping. |
-| `========= Core stat =========` and the `Core [i] :` lines | Per core: unit utilization, DMA activity and DRAM bandwidth, DRAM requests by partition, the core's cycles, and how many computes had to wait for the core. |
+| `===== Instructions count =====` and the `inst_count` lines | Per core: the loads (`MOVIN`), stores (`MOVOUT`), computes (`COMP`) and barriers (`MEMORY_BAR`) it ran. A compute of zero cycles is reported as `skipped inst_count`. |
+| `========= Core stat =========` and the `Core [i] :` lines | Per core: unit utilization, DMA activity and DRAM bandwidth, DRAM requests by partition, and the core's cycles. |
 | `Total execution cycles: N` | The result. The last line of a `--tog_so` run; a `--models_list` run prints one more line after it, `Wall-clock time for simulation: S seconds`. |
 
-This machine has no unit table, so its unit lines are the built-in `Systolic array [k]`,
-`Vector unit` and `Cross-lane unit`. With a unit table each unit of the table has its own line
-instead, `Core [i] : <unit> utilization(%): P, active_cycles: A, idle_cycles: I`.
+This machine has no unit table, so its one unit line is the built-in `Vector unit`: `active` is
+the cycles a compute was running on the core (here the one compute's 600), `idle` the others;
+the two add up to `Total_cycles`. With a unit table each unit of the table has its own line instead, `Core [i] : <unit> utilization(%): P, active_cycles: A, idle_cycles: I`.
 
 ## The result file
 
@@ -97,7 +93,7 @@ the run ends. A program reads it instead of matching the lines. Its keys:
 | `total_cycles` | `Total execution cycles: N`. |
 | `wall_clock_s` | `Wall-clock time for simulation: S seconds`; `null` with `--tog_so`, which prints none. |
 | `core_cycles` | Each core's `Core [i] : Total_cycles: N`, keyed by `i`. |
-| `units` | Each unit line, `units["Core [i]"][<unit>]` and, with a unit table on more than one core, `units["Total"][<unit>]`: `utilization_pct`, `active_cycles`, `idle_cycles`. Without a unit table the units are `Systolic array [k]`, `Vector unit` and `Cross-lane unit`. |
+| `units` | Each unit line, `units["Core [i]"][<unit>]` and, with a unit table on more than one core, `units["Total"][<unit>]`: `utilization_pct`, `active_cycles`, `idle_cycles`. Without a unit table the one unit is `Vector unit`. |
 | `dma` | Each core's DMA line, keyed by `i`: `active_cycles`, `idle_cycles`, `dram_bw_gbps`, `responses`. |
 | `dram` | With Ramulator2, `channels` (each `[DRAM] channel c` line, keyed by `c`) and `combined`: `bandwidth_gbps`, `utilization_pct`, `reads`, `writes`. Empty channels and a `null` combined otherwise. |
 | `kernels` | Each `[Scheduler p] Kernel k has completed` line, in order: `scheduler`, `kernel_id`, `started`, `finished`. The line's TOG path and operation are left out: both are the placeholder `kernel`. |
@@ -116,7 +112,7 @@ their shape.
 - The headings that open the final statistics: `===== Instructions count =====` and, with
   Ramulator2 only, `=== DRAM statistics ===` and `[DRAM] Per-channel average bandwidth`.
 - The per-core statistics, each starting `Core [i] :` &mdash; `<name> inst_count: N`,
-  `Systolic array [k] utilization(%)`, `Vector unit utilization(%)`,
+  `Vector unit utilization(%)` (without a unit table),
   `DMA active_cycles: ..., DMA idle_cycles: ..., DRAM BW: ...`, `Total_cycles: N`, and with a unit
   table one `<unit> utilization(%): P, active_cycles: A, idle_cycles: I` line per unit, plus a
   `Total : <unit> ...` line per unit when there is more than one core.
@@ -137,10 +133,10 @@ per TOG, while the TOG is loaded, or per config key, and the run exits 0. They a
 
 | Line | Meaning |
 |---|---|
-| `[TOGSim] TOG <so>: the unit table has no rows for tile ids <ids>, which its computes name: those computes add nothing to the units` | Those computes count for no unit's utilization and are not split over the arrays. `<ids>` folds consecutive ids (`1, 3 to 5`). A run without a unit table says nothing. |
+| `[TOGSim] TOG <so>: the unit table has no rows for tile ids <ids>, which its computes name: those computes add nothing to the units` | Those computes count for no unit's utilization. `<ids>` folds consecutive ids (`1, 3 to 5`). A run without a unit table says nothing. |
 | `[TOGSim] TOG <so>: its DMAs name arg_id <ids>, and tog_tensor_bytes.txt lists <n> tensor(s): those DMAs are addressed from base 0` | Those DMAs go to address 0 plus their offset, on top of tensor 0. |
 | `[TOGSim] config <path>: key <key> is not read by TOGSim` | A key of the config that TOGSim does not read and no [other tool](config-keys.md) owns: a misspelling, most often. |
-| `[TOGSim] <so> uses the typed grouping (compute_type 1, 2 or 3), which is deprecated: ...` | See [compatibility.md](compatibility.md#deprecated-compute_type-1-2-and-3). |
+| `[TOGSim] config <path>: key <key> is no longer read by TOGSim (removed in 2.0.0)` | `sa_weight_buffer_depth` or `systolic_array_split`, which TOGSim does not read: the run goes on as without it. One line per such key. |
 
 `examples/run.sh mistakes` shows the first two.
 
@@ -162,12 +158,12 @@ bytes); `examples/run.sh hello` prints these three lines above the final statist
 [info] [DRAM] Per-channel average bandwidth
 [info] [DRAM] channel 0 | 1.35 GB/s avg., 2.63% of utilization | 16 reads, 16 writes
 ...
-[info] [DRAM] channels 0..31 combined | 43.09 GB/s aggregate, 2.63% of utilization (avg. per channel) | 512 reads, 512 writes
+[info] [DRAM] channels 0..31 combined | 43.11 GB/s aggregate, 2.63% of utilization (avg. per channel) | 512 reads, 512 writes
 ```
 
 **Why a log is long.** The log of that run is 2,102 lines. 1,857 of them are the
 `=== DRAM statistics ===` dump (58 lines for each of the 32 channels and the heading), and 84 are
-the periodic statistics of a run of 2437 cycles on a config that prints every 200. On a long run
+the periodic statistics of a run of 2436 cycles on a config that prints every 200. On a long run
 the periodic blocks dominate, and `core_stats_print_period_cycles: 0` and
 `dram_stats_print_period_cycles: 0` remove them; nothing removes the dump, so read a log through
 `grep` or `tail`.
@@ -185,11 +181,11 @@ have no `INST_ID`.
 | Tag | Printed when | Fields worth reading |
 |---|---|---|
 | `TILE_SCHEDULED` | A work-item is handed to a core. | `spad`, the bytes per lane its dispatch states; `max_dispatch`, the work-items that core keeps in flight (1 or 2). |
-| `INST_ISSUED` | An instruction starts. | For a DMA: `dram` (its address), `size`, `stride`, `elem_bits`, `async`, `indirect`. For `COMP`: `compute_cycle` (after any array split), `tile` (the work-item index, not the `tile_id`). |
+| `INST_ISSUED` | An instruction starts. | For a DMA: `dram` (its address), `size`, `stride`, `elem_bits`, `indirect`. For `COMP`: `compute_cycle` (the cycle table's), `tile` (the work-item index, not the `tile_id`). |
 | `INST_FINISHED` | An instruction is done. | |
-| `ASYNC_DMA_ISSUE` | An asynchronous load has sent all its requests. | |
+| `ASYNC_DMA_ISSUE` | A load has sent all its requests. | |
 | `DRAM_RESP_FIRST` | The first DRAM response of a DMA arrives. | |
-| `DRAM_RESP_DONE` | An asynchronous load completes: all its data has arrived, and `dma_load_ready_cycles` have passed since. | |
+| `DRAM_RESP_DONE` | A load completes: all its data has arrived, and `dma_load_ready_cycles` have passed since. | |
 | `DMA_LATENCY` | The DMA engine takes a DMA and holds it `cycles` before its first request (`dma_load_latency_cycles` or `dma_store_latency_cycles`, when it is not 0). | `cycles`. |
 | `DRAM_NUMA` | A DMA is issued. | `numa_id`, `is_write`. |
 | `L2CACHE_STAT` | A DMA is issued on a machine with the L2 data cache. | `cacheable`. |
@@ -202,20 +198,35 @@ are `MOVIN` (load), `MOVOUT` (store), `COMP` and `MEMORY_BAR`.
 | Field | On | Meaning |
 |---|---|---|
 | `tile=N` | every instruction | The work-item the instruction belongs to, counted from 0 in dispatch order within its kernel. It is not the `tile_id`. |
-| `addr_name=tagN` | DMAs, barriers | The DMA is the `N`th of its work-item, from 0. A barrier carries the name of the first load it waits for. |
+| `addr_name=tagN` | DMAs, barriers | The DMA is the `N`th of its work-item, from 0. A barrier carries the name of the first load on its semaphore since the wait before it, or, with none, of the last load on its semaphore. |
 | `dram`, `size`, `stride`, `elem_bits`, `rank` | DMAs | The byte address in DRAM, `dims` and `strides` as the TOG passed them, the element width, and the number of dimensions. |
-| `async`, `indirect` | DMAs | The `is_async` argument; whether the DMA is a gather or scatter (it was given element offsets). |
-| `compute_cycle` | `COMP` | The cycles the compute holds its core, after any array split. |
+| `indirect` | DMAs | Whether the DMA is a gather or scatter (it was given element offsets). |
+| `compute_cycle` | `COMP` | The cycles the compute holds its core: its tile's in the cycle table. |
 | `overlapping_cycle` | `COMP` | The second column of the cycle table. Deprecated: it is printed and changes nothing. |
-| `compute_type`, `sa` | `COMP` | `compute_type` as the TOG passed it. `sa` is `-1` for `compute_type` 0. |
-| `tag_id`, `tag_idx`, `tag_stride`, `tag`, `subgraph_id` | DMAs, barriers | Bookkeeping that pairs an asynchronous load with its barrier. Not part of the contract. |
+| `tag_id`, `tag_idx`, `tag_stride`, `tag`, `subgraph_id` | DMAs, barriers | Bookkeeping: a barrier has the `tag_id` of the load it is named after. Not part of the contract. |
+
+## A stuck run
+
+When work remains and nothing in flight will move it for 100000 cycles in a row, the run ends with
+exit status 1. The error line is followed by one line per work-item in each core, in dispatch order:
+
+| Line | Meaning |
+|---|---|
+| `[Simulator] simulation wedged at cycle <n>: work remains but nothing is in flight` | The run is stuck at cycle `<n>`. |
+| `[Simulator]   core <c> work-item <i>: head pc <pc> of <n>: <OPCODE> #<id>; blocker <blocker>` | Work-item `<i>` of the ones core `<c>` holds (from 0) has issued `<pc>` of its `<n>` instructions; the next, its head, is `<OPCODE>` with `INST_ID=<id>`. |
+| `[Simulator]   core <c> work-item <i>: all <n> instructions issued; blocker <blocker>` | The work-item has issued every instruction and waits for them to finish. |
+
+`<blocker>` is the compute or wait the work-item waits for, as `<OPCODE> #<id>`, followed by
+` (finished)` once it has finished, or `none`. No TOG TOGSim accepts is known to get stuck: a DMA
+of zero elements, which sends no request and so never finishes, is refused when the TOG is read.
+The check stays as a guard against a run that would otherwise loop forever.
 
 ## Exit status
 
 | Status | When |
 |---|---|
 | 0 | The simulation finished (also `--help`). |
-| 1 | A refused TOG (another ABI, a broken semaphore contract, a `tile_id` the cycle table does not hold, a compute tile whose unit table rows exceed what a unit takes in its cycles, a dispatch whose `.spad` is negative or more than a lane's spad), no cycle table or one that cannot be opened, a failed check, a rejected unit table, a command-line error, no `--config`, a config file that cannot be opened or is not YAML, neither `--tog_so` nor `--models_list`, a `LAUNCH_KERNEL` that fails, a simulation that is stuck (`[Simulator] simulation wedged at cycle N: ...`). |
+| 1 | A refused TOG (another ABI, a broken semaphore contract, a `tile_id` the cycle table does not hold, a compute tile whose unit table rows exceed what a unit takes in its cycles, a `compute_type` other than 0, a dispatch whose `.spad` is negative or more than a lane's spad, a DMA with a dim of 0 or less, a read of a buffer before a full wait on the semaphore of the load that fills it), no cycle table or one that cannot be opened, a failed check, a rejected unit table, a command-line error, no `--config`, a config file that cannot be opened or is not YAML, neither `--tog_so` nor `--models_list`, a `LAUNCH_KERNEL` that fails, a simulation that is stuck (`[Simulator] simulation wedged at cycle N: ...`). |
 | 134 | An exception nothing catches ends in `abort`: a config without a required key or with a value TOGSim does not implement, a BookSim2 config that cannot be opened. The reason is on stderr, as `what():  <reason>`. |
 | 136 | `--models_list` names a file that cannot be opened: the log says `[TOGSim] Failed to open trace file: <path>` and the process dies while printing the statistics of a run of zero cycles. |
 | 255 | `ramulator_config_path` names a file that does not exist; Ramulator2 prints `Config file ... does not exist!` on stderr. |

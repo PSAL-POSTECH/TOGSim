@@ -1,13 +1,13 @@
-# TOGSim API 1.0.0
+# TOGSim API 2.0.0
 
 Every TOG, hand-written or compiler-emitted, includes `include/togsim.hpp`, which lowers each call to
 C ABI of `include/togsim_runtime.h` ([The TOG ABI](tog-abi.md#the-tog-abi)). A TOG is C++20 with
 no API macros and no `extern "C"`; build it with
 `g++ -std=c++20 -shared -fPIC -I<TOGSim>/include my_tog.cpp -o tog.so`. The API and the
-C ABI have one version, 1.0.0 ([version numbers](compatibility.md#version-numbers)), defined once
+C ABI have one version, 2.0.0 ([version numbers](compatibility.md#version-numbers)), defined once
 as `TOGSIM_VERSION_MAJOR`, `_MINOR`, `_PATCH` in `togsim_runtime.h`; togsim.hpp derives
-`togsim::API_MAJOR`, `API_MINOR`, `API_PATCH` (1, 0, 0), `togsim::API_VERSION` (`"1.0.0"`) and
-`togsim::VERSION` (the encoded `TOGSIM_VERSION`, `0x10000`) from it.
+`togsim::API_MAJOR`, `API_MINOR`, `API_PATCH` (2, 0, 0), `togsim::API_VERSION` (`"2.0.0"`) and
+`togsim::VERSION` (the encoded `TOGSIM_VERSION`, `0x20000`) from it.
 
 ## A TOG
 
@@ -26,21 +26,21 @@ buffers{...}`, an optional `static constexpr std::array attributes{...}` and a
   the runtime attributes the functional run recorded for its key; nothing else reaches it.
 - One TOG per `.so`, in one `.cpp`: the header defines the ABI's symbols, so a second `.cpp` that
   includes it does not link.
-- TOGSim calls a work-item body twice, so it must be pure, and its calls are ordered only
-  by their buffers ([the rules](tog-abi.md#how-togsim-runs-a-tog)).
+- TOGSim calls a work-item body twice, so it must be pure, and its calls issue in the order it
+  makes them ([how a work-item runs](tog-abi.md#how-a-work-item-runs)).
 
 ## Types
 
 | Type | Fields | What it is |
 |---|---|---|
 | `Elem` | `.bits`, `.kind` | An element type: `u8 i8 i16 f16 bf16 i32 f32 i64 f64`. The ABI sees only `bits`; `kind` tells f16 from bf16 and i32 from f32. `f32(64, 64)` is the bytes of 64 x 64 of them. |
-| `Buf` | `.id` | A buffer: an id below 1024 that orders the calls naming it. It has no size. A list of buffers is written `{A, B}`. |
+| `Buf` | `.id` | A buffer: an id below 1024 that a call fills, drains, reads or writes. It orders nothing (call order does) and has no size. A list of buffers is written `{A, B}`. |
 | `Dims` | | One to four extents or strides: `{64, 64}`, or `Dims(64, 64)`, the form generated code builds. |
 | `Desc` | `.ptr`, `.type`, `.offset`, `.dims`, `.strides`, `.gather` | A DMA descriptor: `dims` elements of `type` from kernel argument `ptr` (its line of `tog_tensor_bytes.txt`), `strides` elements apart, from `offset` elements in. `gather` (default none) makes it a gather or scatter. |
 | `Attribute` | `.id`, `.rank` | A [runtime attribute](#runtime-attributes): an `int64_t` scalar (`rank` 0) or array the functional run recorded per work-item key. Its extents are in each record, not here. |
 | `Gather` | `.attribute`, `.at`, `.axis`, `.scale` | Where each element of a gather or scatter moves: by `scale` times an entry of `attribute`'s row `at` (a `Dims` of leading indices, default none); `axis` 0 or above: one entry per position on that dim of the tile, `-1` (the default): one per element. `Gather()` names no attribute: a dense tile. |
 | `Node` | `.id`, `.count` | A compute node: node `id` of the kernel's `count`. |
-| `Semaphore` | | A semaphore that async loads signal, owned by the `Item` that made it. `Semaphore()` is none. |
+| `Semaphore` | | A byte counter, owned by the `Item` that made it: its loads add their bytes as their data arrives, its waits take bytes from it. It starts at 0. Only `semaphore(w)` makes one. |
 | `Args` | your own | A work-item's arguments: a struct of `int64_t` fields only, copied into the ABI's `iv`. |
 | `Counted<Args>` | `.spad`, `.args` | A dispatch under the kernel's next key, 0, 1, ... `.spad` is the most bytes per lane its work-item holds in the [scratchpad](tog-abi.md#buffers-and-the-scratchpad) at once. `Counted<void>` has `.spad` only. |
 | `Keyed<Args>` | `.key`, `.spad`, `.args` | A dispatch that names its own key. The key names the work-item in messages and selects its [runtime attribute records](tog-abi.md#runtime-attributes); it does not choose a core. `Keyed<void>` has `.key` and `.spad`. A TOG with attributes dispatches only so. `.key` and `.spad` have no default: a dispatch without either does not compile. |
@@ -51,12 +51,11 @@ buffers{...}`, an optional `static constexpr std::array attributes{...}` and a
 
 | Call | Lowers to | What it does |
 |---|---|---|
-| `load(w, {.src, .dst, .sem, .after})` | `togsim_dma` | DRAM to spad: `src` into buffer `dst`. With `.sem` (default none: synchronous) it is async and signals that semaphore. `.after` (default `{}`) lists buffers it reads too (an indirect load's index) or must follow. |
-| `Semaphore s = load_async(w, {.src, .dst, .after})` | `togsim_dma` | One async load on a new semaphore of its own. |
-| `Semaphore s = semaphore(w)` | | A new semaphore, ABI sem id 1, 2, ... in the work-item's creation order. |
-| `wait(w, {.sem = s})` | `togsim_memory_barrier` | Waits for every load that signaled `s` since its last wait. |
-| `compute(w, {.node, .variant, .reads, .writes})` | `togsim_compute` | One compute at [row](#rows-node-and-variant) `node.id + node.count * variant` of the cycle and unit tables. `.variant` defaults to 0, `.reads` and `.writes` to `{}`. |
-| `store(w, {.src, .dst, .also})` | `togsim_dma` | Spad to DRAM: buffer `src` into `dst`. `.also` (default `{}`) lists buffers it reads too (an indirect store's index) or must follow. |
+| `load(w, {.src, .dst, .sem})` | `togsim_dma` | DRAM to spad: `src` into buffer `dst`, adding its [bytes](#loads-and-waits) to `.sem` (no default) as its data arrives. It issues and the work-item goes on: the next call issues while its data is on the way. `dst` is read only after a full wait on `.sem`. |
+| `Semaphore s = semaphore(w)` | | A new semaphore at 0, ABI sem id 1, 2, ... in the work-item's creation order. |
+| `wait(w, {.sem, .bytes, .consume})` | `togsim_memory_barrier` | Blocks the work-item until `.sem` counts `.bytes`, then takes `.consume` from it. `.bytes` defaults to every byte loaded on `.sem` and not yet consumed (the full wait), `.consume` to `.bytes`. |
+| `compute(w, {.node, .variant, .reads, .writes})` | `togsim_compute` | One compute at [row](#rows-node-and-variant) `node.id + node.count * variant` of the cycle and unit tables. `.variant` defaults to 0, `.reads` and `.writes` to `{}`. It blocks the work-item: the next call issues once it has finished. |
+| `store(w, {.src, .dst})` | `togsim_dma` | Spad to DRAM: buffer `src` into `dst`. It issues and the work-item goes on; a compute called before it has finished by then. |
 | `dispatch<&X::f>(k, {.spad = n, .args = Args{...}})`, `{.spad = n}` | `togsim_dispatch` | One work-item stating `n` bytes per lane of spad, under the next key: 0, 1, ... A negative `n` is refused. |
 | `dispatch<&X::f>(k, {.key = key, .spad = n, .args = Args{...}})`, `{.key = key, .spad = n}` | `togsim_dispatch` | One work-item under `key`. A kernel uses keyed or counted dispatch, not both. |
 | `per_lane(bytes, lanes)` | | `bytes` spread over `lanes` lanes, rounded up: a `.spad` from a byte count. |
@@ -74,11 +73,30 @@ Variant 0 is the node's ordinary row. Hand-written kernels use the others for sh
 `short_axis` bit per axis ([kernels](kernels.md#the-kernel-library)); a compiler uses them for
 gem5's calls: call `c` of node `t` is row `t + count * c`.
 
-## Async loads
+## Loads and waits
 
-A semaphore stays usable after a wait, and later loads may signal it again. Each wait needs a new
-signaling load, a work-item returns only with every signaling load waited, and it makes up to 64
-semaphores ([example](tutorial.md#2-asynchronous-loads-and-a-barrier)).
+A semaphore counts bytes. A load of `n` elements of `type` moves `togsim_bytes(n, type.bits)` =
+ceil(n x bits / 8) bytes, rounded once per load (a gather's `n` is its element count), and adds them
+to its semaphore as its data arrives: each DRAM response adds the bytes of its elements, and the
+load's responses add exactly its bytes. `wait(w, {.sem = s})` is the full wait: it waits for
+every byte loaded on `s` and not yet consumed and consumes them, so a load right before its own
+wait has its data before the next call, and loads that share one wait are in flight together.
+Later loads may add to `s` again ([example](tutorial.md#2-loads-and-a-wait)).
+
+- **A buffer a load fills is read only after a full wait** on that load's semaphore, called after
+  the load: a wait whose `.bytes` are every byte loaded on the semaphore and not yet consumed.
+- **A partial wait**, `.bytes` less than that, holds the work-item only until that many bytes have
+  arrived. It is allowed on a semaphore whose loads all fill one buffer, and that buffer is read
+  only after a later full wait.
+- **`.consume`** is 0 to `.bytes`. A wait that consumes less leaves the rest to the next wait on the
+  semaphore, which may then have no load before it.
+- **At its end a work-item's waited semaphores are at 0:** every byte loaded on a semaphore it waited
+  is consumed. A semaphore that is never waited is not refused, and TOGSim warns about it once.
+- A wait for more bytes than the semaphore can still count, or for none, is refused. A work-item
+  makes up to 64 semaphores.
+
+TOGSim checks these as it builds each work-item, before the work-item runs
+([the refusals](tog-abi.md#what-gets-a-run-refused)); togsim.hpp computes the defaults.
 
 ## Runtime attributes
 
@@ -96,8 +114,7 @@ loads them before it simulates ([files and checks](tog-abi.md#runtime-attributes
   runs no trip.
 - A gather or scatter puts the attribute in `Desc.gather`: element `e` of the tile moves by
   `scale * A[at..., i_axis(e)]` (`axis` >= 0), or by `scale * A[at..., e's indices]` (`axis` -1).
-  The row `at` names must have `dims[axis]` entries (resp. the tile's dims). The index buffer the
-  gather reads still goes in `Load.after` or `Store.also`, for its dependency.
+  The row `at` names must have `dims[axis]` entries (resp. the tile's dims).
 - Reads are pure: a body that reads a record calls the same calls every time.
 
 The array walk of `tests/runtime_attribute/array_loop_tog.cpp`, a trip count and a block table per
@@ -109,34 +126,33 @@ static constexpr std::array attributes{N, BLOCKS};
     const int64_t trips = scalar(w, N);
     for (int64_t j = 0; j < trips; ++j) {
       const int64_t block = element(w, BLOCKS, j);
-      load(w, {.src = {.ptr = 0, .type = f32, .offset = block * T * T, .dims = {T, T}, .strides = {T, 1}}, .dst = IN});
+      load(w, {.src = {.ptr = 0, .type = f32, .offset = block * T * T, .dims = {T, T}, .strides = {T, 1}}, .dst = IN,
+               .sem = ready});
+      wait(w, {.sem = ready});
 ```
 
 ## Generated code
 
 Generated code uses the same types and calls. EmitC has no base classes and no designated
 initializers for run-time values, so a compiler registers a free entry function and builds
-run-time structs with parenthesized initialization, in field order:
+run-time structs with parenthesized initialization, in field order.
+
+PyTorchSim's generator does not emit TOGs for this ABI yet, so this page quotes none of its
+output. Its work-item and entry are free
+functions, `static void tog_work_item(togsim::Item&, WorkItemArgs)` and
+`static void tog_entry(togsim::Kernel&)`, and its keys are program ids. Lines of the forms
+generated code takes, written for this page, not taken from a compiler's output:
 
 ```text
 static const togsim::Buf BUF1 = {.id = 1};
 static const togsim::Node NODE1 = {.id = 1, .count = 3};
-  togsim::Desc v34 = togsim::Desc(0, togsim::f32, v31, v32, v33);
-  togsim::Load v35 = togsim::Load(v34, BUF2);
-  togsim::load(v1, v35);
-  togsim::compute(v1, {.node = NODE1, .variant = 1, .reads = {BUF0, BUF1, BUF2}, .writes = {BUF0, BUF3}});
-      togsim::Keyed<WorkItemArgs> v36 = togsim::Keyed<WorkItemArgs>(v35, 2048, v20);
-      togsim::dispatch<tog_work_item>(v1, v36);
-static const bool tog = togsim::register_tog<tog_entry>({BUF0, BUF1, BUF2, BUF3});
-```
-
-From PyTorchSim's gemm TOG (`2048`: its `.spad`); its work-item and entry are `static void tog_work_item(togsim::Item&,
-WorkItemArgs)` and `static void tog_entry(togsim::Kernel&)`, and its keys are program ids. A TOG
-with runtime attributes adds lines of this form (written for this page, not taken from a compiler's
-output):
-
-```text
 static const togsim::Attribute ATTR0 = {.id = 0, .rank = 0};
+  togsim::Semaphore v30 = togsim::semaphore(v1);
+  togsim::Desc v34 = togsim::Desc(0, togsim::f32, v31, v32, v33);
+  togsim::load(v1, togsim::Load(v34, BUF1, v30));
+  togsim::wait(v1, togsim::Wait(v30, v35, 0));
+  togsim::wait(v1, togsim::Wait(v30));
+  togsim::compute(v1, {.node = NODE1, .variant = 1, .reads = {BUF0, BUF1}, .writes = {BUF0}});
   int64_t v12 = togsim::scalar(v1, ATTR0);
   togsim::Desc v40 = togsim::Desc(1, togsim::f32, v38, v32, v33, togsim::Gather(ATTR1, togsim::Dims(v20), 0, 64));
 static const bool tog = togsim::register_tog<tog_entry>({BUF0, BUF1}, {ATTR0, ATTR1});
@@ -151,8 +167,7 @@ At run time a broken rule prints `togsim.hpp: <message>` on stderr (`kernel <nam
 |---|---|
 | `two TOGs registered in one .so` | Two TOG structs, or a struct and a `register_tog`. |
 | `a dispatch with a negative .spad` | A `.spad` below 0. |
-| `a wait on a semaphore no load signaled since its last wait` | A wait with no new load on its semaphore: a first wait before any load, or a second with none between. |
-| `a semaphore this work-item did not make with semaphore() or load_async()` | `Semaphore()`, or a `Semaphore` another work-item made. |
+| `a semaphore this work-item did not make with semaphore()` | A `Semaphore` another work-item made. |
 | `a work-item without arguments was dispatched with some`, `a work-item was dispatched with other arguments` | The work-item and its `Args` disagree. |
 | `a TOG with runtime attributes dispatches without .key` | A counted `dispatch` in a TOG that declares attributes. |
 | `runtime attribute <id> is not declared` | A read of an id the list does not hold, or of another rank than the list gives it. |
@@ -177,13 +192,3 @@ A rule broken at compile time stops the build; these messages need a word:
 
 TOGSim refuses some runs itself: [what gets a run refused](tog-abi.md#what-gets-a-run-refused), and
 [a record that is missing or not the TOG's](tog-abi.md#what-togsim-checks).
-
-## From the integer ABIs to 1.0.0
-
-Before 1.0.0 the C ABI had an integer version of its own, 1 to 17. 1.0.0 is the first version
-that is both, and it adds `Attribute`, `Gather`, `scalar`, `element`, `extent`, `Tog::attributes`
-and the second list of `register_tog`, and removes `Desc.indirect`: an indirect DMA (a gather or
-scatter) takes its offsets from a runtime attribute through `Desc.gather`; TOGSim reads no index
-dump, and the `indirect_access` path is gone. A TOG that never named `.indirect` builds unchanged;
-any TOG must be rebuilt, as one built against an integer ABI is refused at load
-([the message](tog-abi.md#what-gets-a-run-refused)).

@@ -16,13 +16,12 @@ REPO = Path(__file__).resolve().parents[2]
 TPUV6E = "tpuv6e.yml"
 MIB = 1 << 20
 TIMEOUT_S = 600
-TYPED_WARNING = "uses the typed grouping"
 EVENT = re.compile(r"\[(\d+)\]\[Core (\d+)\]\[(\w+) *\]\[INST_ID=(\d+)\] ([A-Z_]+)(?: \((.*)\))?$", re.M)
 SCHEDULED = re.compile(r"TILE_SCHEDULED *\] spad=(\d+) max_dispatch=(\d+)")
 CORE_LINE = re.compile(r"\[(\d+)\]\[Core (\d+)\]\[(TILE_SCHEDULED) *\] (.*)$", re.M)
 SAID = re.compile(r"^(?:\[[^\]]*\] \[(?:error|critical)\] |\s*what\(\):\s*)(.*)$|^(togsim(?:\.hpp)?: .*)$", re.M)
 WARNED = re.compile(r"^\[[^\]]*\] \[warning\] (.*)$", re.M)
-VERSION, ENCODED_VERSION = "1.1.0", 0x10100
+VERSION, ENCODED_VERSION = "2.0.0", 0x20000
 PROGRAMS_MAGIC, RECORD_MAGIC = 0x50415354, 0x41525354
 _built, _locks, _guard = {}, {}, threading.Lock()
 
@@ -73,7 +72,6 @@ class Compute:
     core: int
     start: int
     finish: int
-    compute_type: int
     cycles: int
 
 
@@ -227,7 +225,7 @@ class Run:
             if e.opcode == "COMP" and e.tag in ("INST_ISSUED", "INST_FINISHED"):
                 (issued if e.tag == "INST_ISSUED" else finished)[(e.core, e.inst)] = e
         return [Compute(core, finished[core, inst].cycle - int(e.fields["compute_cycle"]), finished[core, inst].cycle,
-                        int(e.fields["compute_type"]), int(e.fields["compute_cycle"]))
+                        int(e.fields["compute_cycle"]))
                 for (core, inst), e in issued.items() if (core, inst) in finished]
 
     def scheduled(self):
@@ -244,9 +242,8 @@ class Run:
 class Ctx:
     """What a case function is handed: the directory of its cases.py, a work directory of its own, the build."""
 
-    def __init__(self, source_dir, work_dir, build_dir, tog_cache, typed=False):
+    def __init__(self, source_dir, work_dir, build_dir, tog_cache):
         self.source_dir, self.work_dir, self.build_dir, self.tog_cache = source_dir, work_dir, build_dir, tog_cache
-        self.typed = typed
         self._runs = 0
 
     def tog(self, source, defines=(), tensors=(MIB, MIB, MIB), shape=None, into=""):
@@ -265,18 +262,10 @@ class Ctx:
 
     def machine(self, base=TPUV6E, **keys):
         """<work dir>/machine.yml: configs/<base> with each of `keys` set (in place, else appended; None: left out),
-        the DRAM / BookSim2 paths made absolute, and no DMA hold or ready wait unless `keys` states one. The array split
-        is on unless `keys` says systolic_array_split="none" (which also leaves out systolic_array_unit, refused without
-        it): a test's unit table is one array's rows, as gem5 measured before tpu_mxu_units, whatever <base> ships."""
+        the DRAM / BookSim2 paths made absolute, and no DMA hold or ready wait unless `keys` states one."""
         src = REPO / "configs" / base
         lines, left = [], dict(dma_load_latency_cycles=0, dma_store_latency_cycles=0, dma_load_ready_cycles=0,
-                                 dma_store_ready_cycles=0, systolic_array_split="round_robin") | keys
-        if left.get("systolic_array_split") == "none":
-            left.setdefault("systolic_array_unit", None)
-        else:
-            accel = next(e for e in re.search(r"^isa:\s*\[(.*)\]", src.read_text(), re.M)[1].replace(" ", "").split(",")
-                         if e.startswith("pytorchsim_"))
-            left.setdefault("systolic_array_unit", accel[len("pytorchsim_"):].upper() + "_MXU")
+                                 dma_store_ready_cycles=0) | keys
         for line in src.read_text().splitlines():
             m = re.match(r"([A-Za-z_]\w*):\s*(.*)$", line)
             if m and m[1] in left and left[m[1]] is None:
@@ -313,8 +302,7 @@ class Ctx:
     def execute(self, binary, args, timeout=TIMEOUT_S, env=None):
         """Run build/bin/<binary> with `args` in the work directory: stdout and stderr to sim.log (sim2.log, ... for a
         case's later runs), the exit status as a shell reports it (134 for an abort) to sim.exit; `env` adds to the
-        environment. A typed TOG fails a case outside tests/typed/, and a Simulator run without the typed warning
-        fails a case inside it."""
+        environment."""
         exe = self.build_dir / "bin" / binary
         if not exe.is_file():
             raise Failure(f"{exe} is absent: build the default target (make), not Simulator alone")
@@ -330,15 +318,7 @@ class Ctx:
             except subprocess.TimeoutExpired:
                 rc = None
         log_path.with_suffix(".exit").write_text(f"{'timeout' if rc is None else rc}\n")
-        run = Run(cmd, rc, log_path, time.monotonic() - start, timeout)
-        warned = TYPED_WARNING in run.log
-        if warned and not self.typed:
-            run.fail("the TOG uses the deprecated typed grouping (compute_type 1, 2 or 3): its case belongs in "
-                     "tests/typed/")
-        if self.typed and binary == "Simulator" and not warned:
-            run.fail(f"the run ended ({run._exit()}) without the typed grouping warning: it loaded no typed TOG, so "
-                     "its case does not belong in tests/typed/")
-        return run
+        return Run(cmd, rc, log_path, time.monotonic() - start, timeout)
 
     def simulate(self, tog, machine, cycles, units=None, log_level="trace", timeout=TIMEOUT_S, attributes=None):
         """Replay `tog` on `machine`: `cycles` lists the cycles of tile 0, 1, ... (the cycle table, overlap 0),

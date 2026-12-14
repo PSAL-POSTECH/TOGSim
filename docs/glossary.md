@@ -11,13 +11,12 @@
 | data tile | The block of a tensor that one DMA moves, given by `offset`, `dims` and `strides`. |
 | tensor argument | An array of the kernel that lives in DRAM. A TOG names it by `Desc.ptr`; `tog_tensor_bytes.txt` gives its size. |
 | DMA | A transfer between DRAM and a core's scratchpad: a load (`MOVIN` in the log) or a store (`MOVOUT`). |
-| scratchpad (spad), buffer | The memory of a core that DMAs fill and drain, `vpu_spad_size_kb_per_lane` on each lane. A dispatch states what its work-item holds of it (`.spad`, bytes per lane); a buffer is a small integer id that orders the calls naming it, with no size. |
-| semaphore, wait, barrier | Async loads signal a semaphore; a `wait`, a barrier (`MEMORY_BAR`) in the log, waits for their data. |
+| scratchpad (spad), buffer | The memory of a core that DMAs fill and drain, `vpu_spad_size_kb_per_lane` on each lane. A dispatch states what its work-item holds of it (`.spad`, bytes per lane); a buffer is a small integer id that names what a call fills, drains, reads or writes; it orders nothing and has no size. |
+| semaphore, wait, barrier | A semaphore counts bytes: every load adds its bytes to one as its data arrives. A `wait`, a barrier (`MEMORY_BAR`) in the log, holds its work-item until its semaphore counts the bytes it waits for and then consumes them; a full wait waits for every byte loaded on it, and a loaded buffer is read only after one. |
 | cycle table | `tile_id` to cycles: what each compute tile costs. You supply it. |
 | unit table | What each hardware unit (the systolic array, the vector unit, ...) took in during one run of each compute tile. You supply it. |
 | unit, unit of work, admitted | A hardware unit named in the unit table; what it counts (rows, cycles); how many of those it took in. |
-| lanes | `vpu_num_lanes`: the rows one systolic array takes before a compute tile is split over several arrays. |
-| systolic array split | Spreading a compute tile's array work over the arrays of a core, which shortens the compute. On by default. |
+| lanes | `vpu_num_lanes`: the lanes of a core, which the frontend takes as the array dimension `SA`. |
 | machine config | The YAML file given to `--config`. tpuv6e is `configs/tpuv6e.yml`. |
 | partition | A set of cores with its own queue of kernels. A kernel runs on the cores of one partition. |
 | session, command stream | A run of several kernels, launched by the lines of the file given to `--models_list`. |

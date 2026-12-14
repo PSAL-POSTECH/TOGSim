@@ -16,13 +16,11 @@ dram_stats_print_period_cycles: 0
 icnt_type: simple
 icnt_freq_mhz: 1000
 icnt_latency_cycles: 1
-
-systolic_array_split: none
 ```
 
 `configs/` ships 7 machines, named after the TPU they model, with `_booksim`
-for the BookSim2 interconnect and `_8x8`, `_32x32` for the small arrays. `tpuv6e.yml` has two
-arrays of 128 lanes, one core and the simple interconnect. [docs/config-keys.md](config-keys.md) lists every key with its
+for the BookSim2 interconnect and `_8x8`, `_32x32` for the small arrays. `tpuv6e.yml` has
+128 lanes, one core and the simple interconnect. [docs/config-keys.md](config-keys.md) lists every key with its
 default, and all 7 configs.
 
 ## The knobs
@@ -31,8 +29,6 @@ default, and all 7 configs.
 |---|---|---|
 | How many cores, and how are kernels spread over them? | `num_cores`; `num_partition`, `partition: {core_<i>: <id>}` | A kernel's work-items go round-robin over the cores of its partition. All cores are in partition 0 unless `partition` says otherwise. |
 | How fast is the core clock? | `core_freq_mhz` | Totals are in cycles of this clock. DRAM and the interconnect tick at their own `dram_freq_mhz` and `icnt_freq_mhz`. |
-| How many systolic arrays, how wide? | `num_systolic_array_per_core` (default 1), `vpu_num_lanes` | Used by the array split: how many arrays a compute tile's rows can be spread over, and how many rows one array takes before the compute is split. |
-| Is the array split on? | `systolic_array_split`: `round_robin` (default) or `none`; `systolic_array_unit` (required with the split: `TPUV3_MXU`, `TPUV4_MXU`, `TPUV6E_MXU` on the shipped configs; the unit is that name and `.rows`) | With `round_robin` a unit table is required and computes get shorter ([tutorial step 4](tutorial.md#4-two-kinds-of-compute-unit-rows-and-the-array-split)): for tables measured on one array. `tpuv6e.yml` ships `none`, its gem5 timing both arrays (`vcix` `tpu_mxu_units: 2`). |
 | How large is the scratchpad? | `vpu_spad_size_kb_per_lane` (none: unlimited) | Refuses a dispatch whose `.spad` is more, and decides whether one or two work-items are in flight. |
 | Which DRAM model? | `dram_type`: `ramulator2` with `ramulator_config_path`, or `simple` with `dram_latency`; `dram_channels` | Ramulator2 models the device its file describes. `simple` answers every request after a fixed latency, optionally under a bandwidth cap. |
 | Is there an L2 cache in front of DRAM? | `l2d_type`: `nocache` (default) or `datacache` with `l2d_config` | A TOG marks no address cacheable. The totals of the hello, tiles, gemm and async_barrier examples on tpuv6e are the same with either value. |
@@ -41,11 +37,11 @@ default, and all 7 configs.
 
 A key TOGSim does not read is named in a `[warning]` line.
 
-**The array size is not a key.** TOGSim reads no array dimension but `vpu_num_lanes`, the rows one
-array takes, and the frontend takes it as `SA`. What a compute costs comes from the
-cycle table, and the array reaches the simulator only through `num_systolic_array_per_core`,
-`vpu_num_lanes` and the unit table. To model another array, change those keys and supply the two
-tables for it.
+**The array is not a key.** TOGSim models no systolic array: what a compute costs comes from the
+cycle table, and what its units did from the unit table. `vpu_num_lanes` is read by the frontend,
+which takes it as `SA`; TOGSim only checks `core_spad_size_kb` against it. To model another array,
+supply the two tables for it. `num_systolic_array_per_core` and `systolic_array_unit` are read by
+the compiler and the power model, not by TOGSim ([config-keys.md](config-keys.md#read-by-the-compiler-not-by-togsim)).
 
 ## Changing the machine
 
@@ -62,11 +58,11 @@ build/bin/Simulator --config build/two_cores.yml --tog_so examples/tiles/tog.so 
 ```
 
 ```text
-[2026-10-12 14:29:13.593] [info] Total execution cycles: 4824
+[2026-10-12 14:29:13.593] [info] Total execution cycles: 4823
 ```
 
-The `sed` changes a key the base config has. A key it lacks, such as `systolic_array_split` on
-every shipped config but tpuv6e, is appended instead: `echo 'systolic_array_split: none' >> build/my.yml`.
+The `sed` changes a key the base config has. A key it lacks is appended instead:
+`echo 'dram_num_partitions: 2' >> build/my.yml`.
 
 **Sweeping a knob** is the same command in a loop. The tiles kernel on one, two and four cores:
 
@@ -81,22 +77,18 @@ done
 ```
 
 ```text
-num_cores 1 8301
-num_cores 2 4824
-num_cores 4 3086
+num_cores 1 8300
+num_cores 2 4823
+num_cores 4 3085
 ```
 
-Before and after, for the knobs the examples turn (all on tpuv6e, gemm on its copy with the array split, one key
-changed):
+Before and after, for the knobs the examples turn (all on tpuv6e, one key changed):
 
 | Example | Key changed | Before | After | What the trace shows |
 |---|---|---|---|---|
-| tiles (8 work-items) | `num_cores: 1` to `2` | 8301 | 4824 | Four work-items per core. |
-| tiles | `num_cores: 1` to `4` | 8301 | 3086 | Two work-items per core. |
-| tiles | `dram_channels: 32` to `16` | 8301 | 8705 | The first two computes start as before, at 1012 and 1612; the third at 2779 instead of 2665. |
-| gemm (512 rows) | `num_systolic_array_per_core: 2` to `1` | 2719 | 3231 | `compute_cycle=600` instead of 344. |
-| gemm (128 rows) | `vpu_num_lanes: 128` to `64` | 3231 | 3103 | `compute_cycle=536` instead of 600. |
-| gemm | `systolic_array_split: round_robin` to `none` | 2719 | 3231 | `compute_cycle=600`, and the built-in unit lines. |
+| tiles (8 work-items) | `num_cores: 1` to `2` | 8300 | 4823 | Four work-items per core. |
+| tiles | `num_cores: 1` to `4` | 8300 | 3085 | Two work-items per core. |
+| tiles | `dram_channels: 32` to `16` | 8300 | 8704 | The first two computes start as before, at 1012 and 1612; the third at 2779 instead of 2665. |
 
 `examples/run.sh` makes these copies with its `machine` function and prints one
 `# <copy>: <base> with <key>` line for each.

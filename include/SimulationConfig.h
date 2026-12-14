@@ -25,22 +25,10 @@ struct SimulationConfig {
   uint32_t num_cores;
   uint32_t core_freq_mhz;
   uint32_t core_print_interval = 0;
-  uint32_t num_systolic_array_per_core = 1;
   // A lane's spad in bytes (spad_bytes_per_lane in Common.cc), against which a dispatch's .spad is measured: a
   // work-item enters a core while the spad it states fits beside those in flight; 0 = no limit.
   uint64_t spad_bytes_per_lane = 0;
   std::optional<std::vector<uint64_t>> tog_tensor_tile;
-  // DEPRECATED typed grouping. SA weight-buffer depth: weight tiles a systolic array holds; a
-  // preload stalls until a slot frees (its matmuls finished). 2 = weight double-buffer
-  // (convention default, tunable). 0 is refused.
-  uint32_t sa_weight_buffer_depth = 2;
-  // systolic_array_split: round_robin (default) -- a compute's array-unit rows spread over
-  // min(N, ceil(rows / vpu_num_lanes)) arrays (needs --unit_table); none ignores N.
-  bool systolic_array_split = true;
-  // systolic_array_unit: the unit table's array unit, the config's component and ".rows" (TPUV6E_MXU.rows), required with the
-  // split: the split reads that unit's rows, and a table without it is refused. TOGSim names no unit itself.
-  std::string systolic_array_unit;
-  uint32_t vpu_num_lanes = 0;
   // Core cycles the DMA engine holds a load before its first request; 0 = none.
   uint32_t dma_load_latency = 0;
   // Core cycles the DMA engine holds a store before its first request; 0 = none.

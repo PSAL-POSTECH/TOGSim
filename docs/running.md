@@ -12,7 +12,7 @@ build/bin/Simulator --config <yml> --models_list <file> [--result <json>] [--log
 | `--config <yml>` | The machine config. Required. |
 | `--tog_so <so>` | Simulate one TOG, as kernel 0 on partition 0. The path needs a `/` in it. |
 | `--cycle_table <tsv>` | The cycle table of that TOG. Required. |
-| `--unit_table <tsv>` | The unit table of that TOG. Required unless the config sets `systolic_array_split: none`. |
+| `--unit_table <tsv>` | The unit table of that TOG. Optional: without it the one unit line is the built-in `Vector unit`. |
 | `--attribute_path <dir>` | The [runtime attribute records](tog-abi.md#runtime-attributes) of that TOG. Required when the TOG declares attributes; refused with `--models_list`, where each `LAUNCH_KERNEL` names its own. |
 | `--models_list <file>` | Simulate a command stream (a file or a FIFO) instead of one TOG. |
 | `--result <json>` | Write the run's results to `<json>` when it ends: the values of the end-of-run lines, as data a program reads instead of the lines ([the file](output-lines.md#the-result-file)). A path that cannot be written is refused, exit 1. |
@@ -36,7 +36,7 @@ and lines that start with `#` are skipped.
 | `timestamp` | The core cycle at which the kernel arrives; 0 means now. | any number |
 
 `LAUNCH_KERNEL` loads `tog.so`, `tog_tile_cycles.tsv` and `tog_unit_table.tsv` from the kernel's directory;
-the first two are required, and the third unless the config sets `systolic_array_split: none`.
+the first two are required, and the third is read when it is there.
 `DEVICE_SYNC` simulates until all launched work is done. At the end of the file the simulation runs
 to completion as well. The kernels' unit tables are joined into one: a later table may add units,
 and a unit two tables name must agree. An empty table adds nothing, so a kernel without computes may
@@ -69,16 +69,15 @@ line. The final statistics of the hello TOG on tpuv6e (the third run of `example
 [info] ===== Instructions count =====
 [info] Core [0] : MOVIN    inst_count: 1
 [info] Core [0] : MOVOUT   inst_count: 1
-[info] Core [0] : COMP     inst_count: 1 (GEMM: 0, Vector: 1, XLU: 0)
-[info] Core [0] : MEMORY_BAR inst_count: 0
+[info] Core [0] : COMP     inst_count: 1
+[info] Core [0] : MEMORY_BAR inst_count: 1
 [info] ========= Core stat =========
-[info] Core [0] : TPUV6E_MXU.rows utilization(%): 5.25, active_cycles: 128, idle_cycles: 2309
-[info] Core [0] : Vpu utilization(%): 4.10, active_cycles: 100, idle_cycles: 2337
-[info] Core [0] : DMA active_cycles: 32, DMA idle_cycles: 2405, DRAM BW: 23.000 GB/s (1024 responses)
+[info] Core [0] : TPUV6E_MXU.rows utilization(%): 5.25, active_cycles: 128, idle_cycles: 2308
+[info] Core [0] : Vpu utilization(%): 4.11, active_cycles: 100, idle_cycles: 2336
+[info] Core [0] : DMA active_cycles: 32, DMA idle_cycles: 2404, DRAM BW: 23.000 GB/s (1024 responses)
 [info] Core [0] : NUMA local memory: 1024 requests, remote memory: 0 requests
-[info] Core [0] : Total_cycles: 2437
-[info] Core [0] : computes held at least once by the core's compute in flight: 0
-[info] Total execution cycles: 2437
+[info] Core [0] : Total_cycles: 2436
+[info] Total execution cycles: 2436
 ```
 
 - **`Total execution cycles`** is the result: the cycles of the core clock (`core_freq_mhz`) until
@@ -86,10 +85,9 @@ line. The final statistics of the hello TOG on tpuv6e (the third run of `example
   `--tog_so` log; a session prints one more line after it, `Wall-clock time for simulation`. A
   `--tog_so` run also prints the same number earlier, as `[TOGSim] Total cycles`.
 - **`Instructions count`** is what each core ran: loads, stores, computes, barriers. A compute of
-  zero cycles is not counted; it is reported as `skipped inst_count`. All computes with
-  `compute_type` 0 are under `Vector`.
+  zero cycles is not counted; it is reported as `skipped inst_count`.
 - **`<unit> utilization(%)`**: one line per unit of the unit table. 128 rows at 1 per cycle are 128
-  active cycles of 2437, or 5.25%. With more than one core each core prints its block, and a
+  active cycles of 2436, or 5.25%. With more than one core each core prints its block, and a
   `Total : <unit> utilization(%)` line per unit follows.
 - **`DMA active_cycles`** are the cycles the core's DMA engine spent sending requests: 2 DMAs of
   512 requests at 32 per cycle. The cycles it holds a DMA (`dma_load_latency_cycles`, `dma_store_latency_cycles`) count as
@@ -98,18 +96,15 @@ line. The final statistics of the hello TOG on tpuv6e (the third run of `example
   GB/s, cut to a whole number.
 - **`NUMA local / remote`** counts requests that went to a DRAM channel of the core's own
   partition or to another's (`dram_num_partitions`).
-- **`computes held at least once ...`** is how many computes were ready while the core was still
-  busy with another compute.
 
 **Warnings.** A `[warning]` line before the simulation starts names something that still runs and
 is probably a mistake: a compute whose `tile_id` has no unit-table rows, a DMA whose `arg_id`
-`tog_tensor_bytes.txt` does not list, a TOG that passes a
-deprecated `compute_type`. Each is printed once per TOG. Grep a log for `\[warning\]` before you trust its
+`tog_tensor_bytes.txt` does not list. Each is printed once per TOG. Grep a log for `\[warning\]` before you trust its
 total.
 
-**Without a unit table** (`systolic_array_split: none`) the unit lines are three built-in ones,
-`Systolic array [k]`, `Vector unit` and `Cross-lane unit`, and only `Vector unit` is non-zero; the
-last run of `examples/run.sh gemm` shows them.
+**Without a unit table** the one unit line is the built-in
+`Vector unit`, the cycles the core's computes ran; the last run of `examples/run.sh gemm` shows
+it.
 
 **The trace.** `--log_level trace` adds one line per event of every instruction. To follow one
 instruction, grep for its id:
@@ -121,21 +116,22 @@ build/bin/Simulator --config configs/tpuv6e.yml \
 ```
 
 ```text
-[2026-10-12 14:29:13.216] [trace] [2][Core 0][INST_ISSUED    ][INST_ID=0] MOVIN (addr_name=tag0 dram=0x0000000000000000 rank=2 size=[64,64] stride=[64,1] elem_bits=32 async=false indirect=false tag_id=[0x0000000000000000,0x0000000000000000])
+[2026-10-12 14:29:13.216] [trace] [2][Core 0][INST_ISSUED    ][INST_ID=0] MOVIN (addr_name=tag0 dram=0x0000000000000000 rank=2 size=[64,64] stride=[64,1] elem_bits=32 indirect=false tag_id=[0x0000000000000000,0x0000000000000000])
 [2026-10-12 14:29:13.216] [trace] [2][Core 0][DMA_LATENCY    ][INST_ID=0] MOVIN (cycles=27 addr_name=tag0 tile=0)
 [2026-10-12 14:29:13.218] [trace] [29][Core 0][L2CACHE_STAT   ][INST_ID=0] dram=0x0000000000000000 cacheable=false
 [2026-10-12 14:29:13.216] [trace] [29][Core 0][DRAM_NUMA      ][INST_ID=0] core_id=0 subgraph_id=0 numa_id=0 addr_name=tag0 is_write=false
-[2026-10-12 14:29:13.219] [trace] [114][Core 0][DRAM_RESP_FIRST][INST_ID=0] MOVIN (addr_name=tag0 tile=0)
-[2026-10-12 14:29:13.221] [trace] [1011][Core 0][INST_FINISHED  ][INST_ID=0] MOVIN (addr_name=tag0 tile=0)
+[2026-10-12 14:29:13.218] [trace] [45][Core 0][ASYNC_DMA_ISSUE][INST_ID=0] MOVIN (subgraph_id=0 addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
+[2026-10-12 14:29:13.219] [trace] [114][Core 0][DRAM_RESP_FIRST][INST_ID=0] MOVIN (subgraph_id=0 addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
+[2026-10-12 14:29:13.221] [trace] [1011][Core 0][DRAM_RESP_DONE ][INST_ID=0] MOVIN (subgraph_id=0 addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
 ```
 
 | Tag | Meaning |
 |---|---|
 | `TILE_SCHEDULED` | A work-item was handed to a core: `spad`, the bytes per lane its dispatch states, and `max_dispatch`, how many work-items that core keeps in flight (1 or 2). |
-| `INST_ISSUED`, `INST_FINISHED` | An instruction started, finished. On a `COMP` line `compute_cycle` is its cycles after any array split, and `tile=N` the work-item index. |
+| `INST_ISSUED`, `INST_FINISHED` | An instruction started, finished. On a `COMP` line `compute_cycle` is its cycles (the cycle table's), and `tile=N` the work-item index. |
 | `DMA_LATENCY` | The DMA engine took a DMA and holds it `cycles` before its first request (`dma_load_latency_cycles`, `dma_store_latency_cycles`). |
-| `ASYNC_DMA_ISSUE` | An asynchronous load has sent all its requests. |
-| `DRAM_RESP_FIRST`, `DRAM_RESP_DONE` | The first response of a DMA arrived; an asynchronous load completed: all its data arrived, and `dma_load_ready_cycles` after that. |
+| `ASYNC_DMA_ISSUE` | A load has sent all its requests. |
+| `DRAM_RESP_FIRST`, `DRAM_RESP_DONE` | The first response of a DMA arrived; a load completed: all its data arrived, and `dma_load_ready_cycles` after that. |
 | `DRAM_NUMA`, `L2CACHE_STAT` | Where a DMA goes: its DRAM partition, and (with the L2 data cache) whether its address is cacheable. |
 
 `INST_ID` numbers instructions in the order TOGSim created them. The opcodes are `MOVIN`,
@@ -152,10 +148,9 @@ A run that ends with a message: look the message up in the
 |---|---|
 | The log shows only `[TOGSim] the TOG failed to load or simulate`, or the run ends with `Aborted` and no reason | The reason went to stderr. Add `2>&1`. |
 | The total is too small | A consumer called before its producer, or null `strides` ([tutorial step 6](tutorial.md#6-mistakes-what-togsim-refuses-and-what-it-does-not)). |
-| A unit's utilization is lower than expected, or a compute is not split | The unit table has no rows for that `tile_id`. Look for the `[warning]` line that says so. |
-| A compute takes fewer cycles than the cycle table says | The array split shortened it. `compute_cycle` in the trace is the value after the split. |
+| A unit's utilization is lower than expected | The unit table has no rows for that `tile_id`. Look for the `[warning]` line that says so. |
 | The second kernel of a session behaves like the first | Its body function is not `static`. |
-| A changed config key has no effect | Misspelled keys are ignored. Compare with the echo at the top of the log. |
+| A changed config key has no effect | A key TOGSim does not read is ignored after a `[warning]` line: `is not read by TOGSim` for a misspelled one, `is no longer read by TOGSim (removed in 2.0.0)` for `systolic_array_split` or `sa_weight_buffer_depth`. Compare with the echo at the top of the log. |
 | A DMA goes to a wrong address | `offset` is in elements, not bytes; an `arg_id` past `tog_tensor_bytes.txt` is placed at address 0, with a `[warning]` line. Read `dram=` on its trace line. |
 | The log is thousands of lines | Read it through `tail -n 1` or `grep`. Most of a short log is Ramulator2's dump per DRAM channel, which no key turns off ([why](output-lines.md#periodic-and-final-statistics)). |
 | The binary does not start after the build tree was moved | It finds `build/lib/libramulator.so` by an absolute path. Build where you run. |
