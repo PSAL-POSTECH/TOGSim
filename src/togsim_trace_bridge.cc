@@ -42,28 +42,30 @@ std::shared_ptr<Instruction> make_dma(const togsim::TraceRec& t, int64_t uniq) {
   std::vector<int64_t> tag_idx{0};
   std::vector<int64_t> tag_stride{1};
   auto inst = std::make_shared<Instruction>(
-      op, /*compute_cycle=*/0, /*num_parents=*/0, /*dram_addr=*/t.addr,
+      op, /*compute_cycle=*/0, /*dram_addr=*/t.addr,
       tile_size, tile_stride, (size_t)t.elem_bits, tag_idx, tag_stride,
       /*accum_tag_idx_list=*/std::vector<int64_t>{});
-  inst->set_is_async(t.is_async != 0);
   inst->set_element_offsets(t.element_offsets);
   inst->set_addr_name("tag" + std::to_string(uniq), uniq);
   inst->prepare_tag_key();
   return inst;
 }
 
-// A MEMORY_BAR waiting the tag keys of every async dma in `dmas` -- the Core's tag
-// table releases it at the LAST of their DATA-ready (resp-complete) events, unlike a
-// raw DONE edge that an async dma releases at issue-complete. Named after the first.
+// A MEMORY_BAR waiting the tag keys of every load in `dmas` -- the Core's tag
+// table releases it at the LAST of their DATA-ready (resp-complete) events. It issues once those loads
+// have sent their requests (Core::issue_head). Named after the first.
 std::shared_ptr<Instruction> make_mem_bar(const std::vector<std::shared_ptr<Instruction>>& dmas) {
   auto bar = std::make_shared<Instruction>(
-      Opcode::MEMORY_BAR, 0, 0, 0,
+      Opcode::MEMORY_BAR, 0, 0,
       std::vector<size_t>{}, std::vector<int>{}, 0,
       std::vector<int64_t>{0}, std::vector<int64_t>{1},
       std::vector<int64_t>{});
   bar->set_addr_name(dmas.front()->get_addr_name(), dmas.front()->get_addr_id());
   bar->prepare_tag_key();
-  for (const auto& d : dmas) bar->add_wait_key(d->get_tag_id());
+  for (const auto& d : dmas) {
+    bar->add_wait_key(d->get_tag_id());
+    bar->add_waited_load(d);
+  }
   return bar;
 }
 
@@ -71,7 +73,7 @@ std::shared_ptr<Instruction> make_mem_bar(const std::vector<std::shared_ptr<Inst
 // only. A core runs one compute at a time (Core::_compute_busy_until), which no overlap shortens.
 std::shared_ptr<Instruction> make_compute(const togsim::TraceRec& t) {
   auto inst = std::make_shared<Instruction>(
-      Opcode::COMP, /*compute_cycle=*/(cycle_type)t.cycle, /*num_parents=*/0,
+      Opcode::COMP, /*compute_cycle=*/(cycle_type)t.cycle,
       /*dram_addr=*/0, std::vector<size_t>{}, std::vector<int>{}, /*elem_bits=*/0,
       std::vector<int64_t>{}, std::vector<int64_t>{}, std::vector<int64_t>{});
   inst->set_overlapping_cycle((cycle_type)t.overlapping);
@@ -81,8 +83,8 @@ std::shared_ptr<Instruction> make_compute(const togsim::TraceRec& t) {
 }
 
 // All builder state for one kernel, driven one dispatch tile at a time. Owned by
-// the TileGraph's tile source, so it survives between materializations. link() is
-// the dependency DAG, feed() the dispatch.
+// the TileGraph's tile source, so it survives between materializations. append() checks
+// a call's reads against the semaphores, feed() the dispatch.
 struct BuildState {
   int64_t unit_tile_base = 0;    // see tog_to_tilegraph
   const UnitTable* units = nullptr;
@@ -93,8 +95,7 @@ struct BuildState {
 
   std::shared_ptr<TileSubGraph> sg;
   std::shared_ptr<Tile> tile;
-  std::map<int64_t, std::shared_ptr<Instruction>> writers;   // each SRAM buffer's last writer
-  // Per work-item semaphore state: the async loads signaled since the last wait, and
+  // Per work-item semaphore state: the loads signaled since the last wait, and
   // the element count each semaphore's last wait covered (a re-wait must expect it again).
   struct Signaled { std::vector<std::shared_ptr<Instruction>> dmas; std::vector<int64_t> bufs; int64_t moved = 0; };
   std::map<uint64_t, Signaled> signaled;
@@ -188,30 +189,28 @@ struct BuildState {
     }
     sg.reset();
     tile.reset();
-    writers.clear();
     waited.clear();
     next_tag = 0;
   }
 
-  // ---- dependency DAG (sec 10.3) ------------------------------------------
-  // READ b: depend on the last writer of b, released at its DONE (latency).
-  // WRITE b: become the last writer of b. WAR: resource models.
-  void link(std::shared_ptr<Instruction> inst,
-            const std::vector<int64_t>& reads,
-            const std::vector<int64_t>& writes) {
-    for (int64_t b : reads) {
-      auto it = writers.find(b);
-      if (it != writers.end()) it->second->add_dep(inst, DepEvent::DONE);
-    }
-    for (int64_t b : writes) writers[b] = inst;
+  // ---- validation of the reads -------------------------------------------
+  // Nothing here orders instructions: a work-item issues in call order, and a compute and a wait block it until
+  // they finish (Core::issue_head). A read of a buffer a load fills is refused while that load waits for its wait,
+  // so a buffer's data is read after it arrived.
+  void append(std::shared_ptr<Instruction> inst, const std::vector<int64_t>& reads) {
+    for (int64_t b : reads)
+      for (const auto& [id, sem] : signaled)
+        if (std::find(sem.bufs.begin(), sem.bufs.end(), b) != sem.bufs.end())
+          throw std::runtime_error(fmt::format(
+              "[TOGSim] read before its wait: work-item {} (key {}) reads buffer {}, which a load on sem {} fills, "
+              "before a wait on sem {}", item, tog.item_key(item), b, id, id));
     tile->append_instuction(inst);
   }
 
 
   // ---- the record consumer (one record at a time) -------------------------
-  // An async load signals its semaphore; a barrier waits every load signaled since the last wait
-  // (count must equal `expected`) and replaces their writers. A re-wait adds no edge: the data
-  // already passed that barrier, and whatever wrote the buffers since stays their writer.
+  // A load signals its semaphore; a barrier waits every load signaled since the last wait
+  // (count must equal `expected`). A re-wait adds no instruction: the data already passed that barrier.
   void feed(const togsim::TraceRec& t) {
     using togsim::TraceRec;
     if (t.kind == TraceRec::TILE_BEGIN) {
@@ -237,19 +236,14 @@ struct BuildState {
       inst->set_tile_group(cur_tile_group);
       if (t.arg_id >= 0 && (size_t)t.arg_id < tilings.size()) inst->set_tensor_tiling(tilings[t.arg_id]);
       if (t.dir == 1) {                                  // STORE
-        // store reads the result buffer(s) -> link() follows their writers.
-        link(inst, t.read_bufs, t.write_bufs);
+        append(inst, t.read_bufs);                       // it reads the buffer it drains
       } else {                                           // LOAD
-        // a load follows the writers of its `after` buffers (togsim.hpp Load.after); link() appends it.
-        link(inst, t.read_bufs, {});
-        if (t.is_async) {
-          auto& sem = signaled[t.sem];
-          sem.dmas.push_back(inst);
-          sem.bufs.insert(sem.bufs.end(), t.write_bufs.begin(), t.write_bufs.end());
-          sem.moved += (int64_t)rec_numel(t);
-        }
-        // No hard WAR edge: a latency WAR edge would force single-buffering and kill the spad overlap.
-        for (int64_t b : t.write_bufs) writers[b] = inst;
+        // Its buffer is read only after a wait on its semaphore.
+        append(inst, {});
+        auto& sem = signaled[t.sem];
+        sem.dmas.push_back(inst);
+        sem.bufs.insert(sem.bufs.end(), t.write_bufs.begin(), t.write_bufs.end());
+        sem.moved += (int64_t)rec_numel(t);
       }
     } else if (t.kind == TraceRec::MEMORY_BAR) {
       auto os = signaled.find(t.sem);
@@ -265,16 +259,14 @@ struct BuildState {
         sem_error("wait expects another element count", t.sem, sem.moved, t.expected);
       auto bar = make_mem_bar(sem.dmas);
       bar->set_tile_group(cur_tile_group);
-      for (auto& d : sem.dmas) d->add_dep(bar, DepEvent::DONE);
       tile->append_instuction(bar);
-      for (int64_t b : sem.bufs) writers[b] = bar;
       waited[t.sem] = sem.moved;
       signaled.erase(os);
     } else if (t.kind == TraceRec::COMPUTE) {
       auto inst = make_compute(t);
       inst->set_tile_id(unit_tile_base + (int64_t)t.tile_id);
       inst->set_tile_group(cur_tile_group);
-      link(inst, t.read_bufs, t.write_bufs);
+      append(inst, t.read_bufs);
     }
   }
 

@@ -51,13 +51,15 @@ struct GlobalAvgpool : Tog<GlobalAvgpool> {
   }
 
   void sum(Item& w, const SumArgs& a) const {
+    Semaphore ready = semaphore(w);
     const int64_t tc = extent({.dim = a.C, .at = a.c0, .tile = TILE_C});
     const int64_t c_short = short_axis({.axis = AXIS_C, .extent = tc, .tile = TILE_C});
     for (int64_t hw0 = 0; hw0 < a.HW; hw0 += TILE_HW) {
       const int64_t thw = extent({.dim = a.HW, .at = hw0, .tile = TILE_HW});
       const int64_t variant = c_short | short_axis({.axis = AXIS_HW, .extent = thw, .tile = TILE_HW});
       const Desc x{.ptr = 0, .type = f32, .offset = a.c0 * a.HW + hw0, .dims = {tc, thw}, .strides = {a.HW, 1}};
-      load(w, {.src = x, .dst = X});
+      load(w, {.src = x, .dst = X, .sem = ready});
+      wait(w, {.sem = ready});
       compute(w, {.node = REDUCE, .variant = variant, .reads = {X}});
     }
     compute(w, {.node = WRITE, .variant = c_short, .writes = {SUM}});
@@ -65,9 +67,11 @@ struct GlobalAvgpool : Tog<GlobalAvgpool> {
   }
 
   void scale(Item& w, const ScaleArgs& a) const {
+    Semaphore ready = semaphore(w);
     const int64_t tc = extent({.dim = a.C, .at = a.c0, .tile = TILE_C_SCALE});
     const int64_t variant = short_axis({.axis = AXIS_C_SCALE, .extent = tc, .tile = TILE_C_SCALE});
-    load(w, {.src = {.ptr = 1, .type = f32, .offset = a.c0, .dims = {tc}, .strides = {1}}, .dst = SUM});
+    load(w, {.src = {.ptr = 1, .type = f32, .offset = a.c0, .dims = {tc}, .strides = {1}}, .dst = SUM, .sem = ready});
+    wait(w, {.sem = ready});
     compute(w, {.node = SCALE, .variant = variant, .reads = {SUM}, .writes = {OUT}});
     store(w, {.src = OUT, .dst = {.ptr = 2, .type = f32, .offset = a.c0, .dims = {tc}, .strides = {1}}});
   }

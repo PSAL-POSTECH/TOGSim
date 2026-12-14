@@ -211,6 +211,7 @@ void Simulator::check_frozen() {
       spdlog::error("[Simulator] simulation wedged at cycle {}: work remains but "
                     "nothing is in flight",
                     _core_cycles);
+      for (auto& core : _cores) core->print_work_items();
       exit(EXIT_FAILURE);
     }
   } else {

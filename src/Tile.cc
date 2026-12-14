@@ -21,7 +21,6 @@ void Tile::append_instuction(std::shared_ptr<Instruction>& inst) {
   /* Move instructions */
   _nr_insts++;
   inst->set_owner(this);
-  inst->set_owner_ready_queue(&_ready_queue);
   _instructions.push_back(inst);
 }
 
@@ -33,12 +32,4 @@ void Tile::append_child(std::shared_ptr<Tile> child) {
 void Tile::finish_tile() {
   for (auto& child_tile_ptr: _child_tiles)
     child_tile_ptr->dec_ready_counter();
-}
-
-void Tile::print() {
-  spdlog::info("Tile: [");
-  for (const auto& inst: _instructions) {
-    inst->print();
-  }
-  spdlog::info("]");
 }

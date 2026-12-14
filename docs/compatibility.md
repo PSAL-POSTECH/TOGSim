@@ -43,7 +43,59 @@ and the binary `$TOGSIM_DIR/build/bin/Simulator`. TOGSim itself reads no environ
 The binary finds `build/lib/libramulator.so` by an absolute path recorded at link time. Run it from
 the build tree it was built in; a build tree moved to another path does not start.
 
-## Removed: `compute_type` 1, 2 and 3
+## The coming 2.0.0
+
+2.0.0 states how a work-item runs plainly: its instructions issue in call order; a compute and a
+wait block the work-item until they are done; loads and stores are asynchronous, each issues and
+the work-item goes on; a load's data is read only after a wait on its semaphore; and the two
+work-items of a core interleave their issue slots and share its one compute unit
+([how a work-item runs](tog-abi.md#how-a-work-item-runs)). 1.0.0 issued a compute and went on,
+and ordered instructions by their buffers instead. In 2.0.0 buffers order nothing: TOGSim uses
+them only to refuse a read of a loaded buffer before its wait. The version number is not moved
+yet. The sections below say what each change asks of a TOG.
+
+### A compute blocks its work-item
+
+The next instruction of a work-item issues once its compute has finished. Another work-item on
+the core is not blocked: its loads, stores and waits issue meanwhile, and its compute waits only
+for the core's one compute unit. A TOG written for the asynchronous compute runs as written, but a
+load called after a compute no longer runs beside it: to overlap a step's loads with the compute
+before them, call them before that compute. Every total of a kernel that relied on such overlap
+moves; the hand-written kernels' goldens were regenerated, their calls unchanged.
+
+### Removed: `Load.after` and `Store.also`
+
+togsim.hpp's `Load.after` and `Store.also` are gone: delete them, call order gives the order they
+gave. In the C ABI `togsim_dma` takes one buffer id, `buf` (the buffer a load fills or a store
+drains), in place of `read_bufs, n_read, write_bufs, n_write`. A TOG that called `togsim_dma` with
+the old arguments must be rebuilt.
+
+### Removed: the synchronous load
+
+The coming 2.0.0 has one kind of load: it signals a semaphore, does not hold its work-item, and its
+data is ready only through a `wait` on that semaphore, which holds the work-item's next call until
+the data has arrived. togsim.hpp's `Load.sem` has no default (a load without `.sem` does not
+compile), and `load_async` and `Semaphore()` are gone. A synchronous load `load(w, {.src, .dst})`
+becomes, cycle for cycle the same on one work-item:
+
+```text
+Semaphore ready = semaphore(w);
+load(w, {.src = SRC, .dst = IN, .sem = ready});
+wait(w, {.sem = ready});
+```
+
+`load_async(w, {.src, .dst})` becomes a `semaphore(w)` and a load with that `.sem`. In the C ABI
+`togsim_dma` loses `is_async`: `togsim_dma(ctx, dir, arg_id, offset, ndim, dims, strides, elem_bits,
+sem, buf, element_offsets, n_offsets)`; a load always signals `sem`, which a `togsim_memory_barrier`
+must wait before the work-item returns, and a store ignores it. TOGSim refuses a read (a compute or a
+store) of a loaded buffer before the wait on its load's semaphore. The log adds each
+wait's `MEMORY_BAR` lines and counts them in `MEMORY_BAR inst_count`, so the INST_IDs after a former
+synchronous load shift by one; a load's own lines are those an asynchronous load printed
+(`ASYNC_DMA_ISSUE`, `DRAM_RESP_DONE`), and `INST_ISSUED` lines of DMAs lose the `async` field. With
+two work-items on a core, a wait takes an issue slot the other work-item may have used in that
+cycle, so an instruction of it can issue a cycle later.
+
+### Removed: `compute_type` 1, 2 and 3
 
 togsim.hpp always passes `compute_type` 0; the unit table says which units a compute used. The
 values 1, 2 and 3 (raw C ABI only, the typed grouping) named the unit in the call instead. They are

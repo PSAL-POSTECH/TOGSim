@@ -1,5 +1,5 @@
-"""A barrier waits every async load signaled on its semaphore, and a re-wait adds no edge; a TOG that breaks the
-semaphore contract is refused."""
+"""A barrier waits every load signaled on its semaphore, and a re-wait adds no instruction, so what reads a buffer
+written in place after its wait follows that write; a TOG that breaks the semaphore contract is refused."""
 from togtest import Case, write_table
 
 TOG = "barrier_waits_both_loads_tog.cpp"
@@ -7,6 +7,9 @@ REFUSED = {
     "refused.wait_with_wrong_count": dict(define="WRONG_COUNT", saying="wait expects another element count"),
     "refused.wait_on_unsignaled_semaphore": dict(define="UNSIGNALED_SEM", saying="wait on a semaphore never signaled"),
     "refused.semaphore_never_waited": dict(define="NO_WAIT", saying="unwaited semaphore"),
+    "refused.read_before_wait": dict(define="READ_FIRST", saying="read before its wait: work-item 0 (key 0) reads "
+                                                                 "buffer 1, which a load on sem 7 fills, before a wait "
+                                                                 "on sem 7"),
 }
 
 

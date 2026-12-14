@@ -402,9 +402,10 @@ def test_the_dma_check_sees_a_load_and_a_store_that_leave_their_tensor():
     """A 2 x 3 DMA at stride 4, 1 from byte 8 of a 32-byte tensor ends 4 bytes past it; one row less stays in.
     The lines are as TOGSim writes them: a MOVOUT's fields come in another order than a MOVIN's."""
     movin = ("[1][Core 0][INST_ISSUED    ][INST_ID=0] MOVIN (addr_name=tag0 dram=0x0000000000000008 rank=2 "
-             "size=[{},3] stride=[4,1] elem_bits=32 async=false indirect=false tag_id=[0x0,0x0])")
+             "size=[{},3] stride=[4,1] elem_bits=32 indirect=false "
+             "tag_id=[0x0000000000000000,0x0000000000000000])")
     movout = ("[9][Core 0][INST_ISSUED    ][INST_ID=1] MOVOUT (addr_name=tag1 dram=0x0000000000004008 rank=2 "
-              "elem_bits=32 async=false indirect=false tag=0x0 stride=[4,1] size=[{},3] tag_idx=[0] tile=0)")
+              "elem_bits=32 indirect=false tag=0x0000000000000000 stride=[4,1] size=[{},3] tag_idx=[0] tile=0)")
     assert past_its_tensor(movin.format(2), [32, 64]) == [(0, 4)]
     assert past_its_tensor(movin.format(1) + "\n" + movout.format(2), [32, 32]) == [(1, 4)]
     assert past_its_tensor(movin.format(1) + "\n" + movout.format(1), [32, 32]) == []

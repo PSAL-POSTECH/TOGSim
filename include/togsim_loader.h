@@ -21,13 +21,12 @@ struct TraceRec {
   int32_t  dir;           // togsim_dma_dir
   int32_t  arg_id;        // tensor
   int32_t  elem_bits;
-  int32_t  is_async;
   uint64_t addr;          // resolved DRAM byte address = base[arg_id] + off*bytes
-  uint64_t sem;           // DMA/MEMORY_BAR: the semaphore an async load signals / a bar waits
+  uint64_t sem;           // DMA/MEMORY_BAR: the semaphore a load signals / a bar waits
   int64_t  expected;      // MEMORY_BAR: elements the waited semaphore's loads must have moved
   std::vector<int64_t> dims;     // tile extents (DMA)
   std::vector<int64_t> strides;  // tile strides (DMA)
-  std::vector<int64_t> read_bufs;   // SRAM buffer ids read  (sec 10 dependency model)
+  std::vector<int64_t> read_bufs;   // SRAM buffer ids read (checked against the unwaited loads)
   std::vector<int64_t> write_bufs;  // SRAM buffer ids written
   std::vector<int64_t> element_offsets;  // DMA, a gather or scatter: each element's extra offset (empty: dense)
   // COMPUTE

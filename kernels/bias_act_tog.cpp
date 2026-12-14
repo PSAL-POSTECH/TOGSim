@@ -40,13 +40,18 @@ struct BiasAct : Tog<BiasAct> {
 
   // The bias row is loaded broadcast down the tile's rows (row stride 0).
   void tile(Item& w, const TileArgs& a) const {
+    Semaphore ready = semaphore(w);
     const int64_t tm = extent({.dim = a.M, .at = a.m0, .tile = TILE_M});
     const int64_t tn = extent({.dim = a.N, .at = a.n0, .tile = TILE_N});
     const int64_t variant = short_axis({.axis = AXIS_M, .extent = tm, .tile = TILE_M}) |
                             short_axis({.axis = AXIS_N, .extent = tn, .tile = TILE_N});
     const int64_t at = a.m0 * a.N + a.n0;
-    load(w, {.src = {.ptr = 0, .type = f32, .offset = at, .dims = {tm, tn}, .strides = {a.N, 1}}, .dst = X});
-    load(w, {.src = {.ptr = 1, .type = f32, .offset = a.n0, .dims = {tm, tn}, .strides = {0, 1}}, .dst = BIAS});
+    load(w, {.src = {.ptr = 0, .type = f32, .offset = at, .dims = {tm, tn}, .strides = {a.N, 1}}, .dst = X,
+             .sem = ready});
+    wait(w, {.sem = ready});
+    load(w, {.src = {.ptr = 1, .type = f32, .offset = a.n0, .dims = {tm, tn}, .strides = {0, 1}}, .dst = BIAS,
+             .sem = ready});
+    wait(w, {.sem = ready});
     compute(w, {.node = BIAS_ACT, .variant = variant, .reads = {BIAS, X}, .writes = {OUT}});
     store(w, {.src = OUT, .dst = {.ptr = 2, .type = f32, .offset = at, .dims = {tm, tn}, .strides = {a.N, 1}}});
   }

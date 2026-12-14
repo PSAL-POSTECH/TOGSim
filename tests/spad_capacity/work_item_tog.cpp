@@ -18,14 +18,14 @@ static void tile(EmitCtx* ctx, int64_t* iv, int32_t n_iv) {
   typedef std::initializer_list<int64_t> Bufs;
   const int64_t i = iv[0];
   uint64_t at = (uint64_t)i << 24;
-  auto dma = [&](int32_t dir, int64_t b, Bufs reads, Bufs writes) {
+  auto dma = [&](int32_t dir, int64_t b) {
     const int64_t bytes[1] = {moved[b]}, contiguous[1] = {1};
-    togsim_dma(ctx, dir, dir, at, 1, bytes, contiguous, 8, 0, 0, reads.begin(), (int32_t)reads.size(), writes.begin(),
-               (int32_t)writes.size(), nullptr, 0);
+    togsim_dma(ctx, dir, dir, at, 1, bytes, contiguous, 8, dir == TOGSIM_DMA_LOAD, b, nullptr, 0);
+    if (dir == TOGSIM_DMA_LOAD) togsim_memory_barrier(ctx, 1, bytes[0]);
     at += (uint64_t)bytes[0];
   };
-  auto L = [&](int64_t b) { dma(TOGSIM_DMA_LOAD, b, {}, {b}); };
-  auto S = [&](int64_t b) { dma(TOGSIM_DMA_STORE, b, {b}, {}); };
+  auto L = [&](int64_t b) { dma(TOGSIM_DMA_LOAD, b); };
+  auto S = [&](int64_t b) { dma(TOGSIM_DMA_STORE, b); };
   auto C = [&](Bufs reads, Bufs writes) {
     togsim_compute(ctx, 0, 0, 0, nullptr, reads.begin(), (int32_t)reads.size(), writes.begin(),
                    (int32_t)writes.size());

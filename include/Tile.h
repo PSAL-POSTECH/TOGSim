@@ -3,7 +3,6 @@
 
 #include <memory>
 #include <deque>
-#include <list>
 #include "Instruction.h"
 
 class TileSubGraph;
@@ -33,13 +32,17 @@ class Tile : public std::enable_shared_from_this<Tile> {
   void append_child(std::shared_ptr<Tile> child);
   std::vector<std::shared_ptr<Tile>>& get_child_tile () { return _child_tiles; }
   void finish_tile();
-  bool is_ready() { return _ready_counter==0; }
+  // The work-item's program: its instructions in call order (append_instuction).
   std::deque<std::shared_ptr<Instruction>>& get_instructions() { return _instructions; } 
-  void enqueue_ready(const std::shared_ptr<Instruction>& inst) { _ready_queue.push_back(inst); }
-  std::list<std::shared_ptr<Instruction>>& get_ready_instructions() { return _ready_queue; }
-  void print();
-  size_t nr_insts() { return _nr_insts; }
-  size_t nr_finshed_insts() { return _nr_finished_insts; }
+  const std::deque<std::shared_ptr<Instruction>>& get_instructions() const { return _instructions; }
+  // In-order issue: only the head, _instructions[pc], may issue. An issue advances pc;
+  // a compute or a wait that has not finished becomes the blocker, and nothing
+  // issues until it finishes.
+  size_t pc = 0;
+  std::shared_ptr<Instruction> blocker;
+  // The head, or null once every instruction has issued.
+  Instruction* head() const { return pc < _instructions.size() ? _instructions[pc].get() : nullptr; }
+  bool blocked() const { return blocker && !blocker->finished; }
   void inc_finished_inst() {
     _nr_finished_insts++;
   };
@@ -55,7 +58,6 @@ class Tile : public std::enable_shared_from_this<Tile> {
   size_t _nr_insts = 0;
   size_t _nr_finished_insts = 0;
   std::deque<std::shared_ptr<Instruction>> _instructions;
-  std::list<std::shared_ptr<Instruction>> _ready_queue;
   std::vector<std::shared_ptr<Tile>> _child_tiles;
   void *_custom_data=NULL;
 };

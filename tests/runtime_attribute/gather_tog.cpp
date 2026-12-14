@@ -15,6 +15,7 @@ struct Gathers : Tog<Gathers> {
   void entry(Kernel& k) const { dispatch<&Gathers::tile>(k, {.key = 0, .spad = SPAD}); }
 
   void tile(Item& w) const {
+    Semaphore ready = semaphore(w);
     for (int64_t t = 0; t < 2; ++t) {
 #if defined(AT_PAST_EXTENT)
       const Gather rows{.attribute = ROWS, .at = Dims(t + 2), .axis = 0, .scale = 16};
@@ -26,13 +27,15 @@ struct Gathers : Tog<Gathers> {
       const Gather rows{.attribute = ROWS, .at = Dims(t), .axis = 0, .scale = 16};
 #endif
       load(w, {.src = {.ptr = 0, .type = f32, .offset = 0, .dims = {8, 16}, .strides = {16, 1}, .gather = rows},
-               .dst = ROWBUF});
+               .dst = ROWBUF, .sem = ready});
+      wait(w, {.sem = ready});
       compute(w, {.node = STEP, .reads = {ROWBUF}, .writes = {OUT}});
       store(w, {.src = OUT, .dst = {.ptr = 2, .type = f32, .offset = t * 128, .dims = {8, 16}, .strides = {16, 1}}});
     }
     load(w, {.src = {.ptr = 1, .type = f32, .offset = 0, .dims = {4, 8}, .strides = {8, 1},
                      .gather = {.attribute = ELEMS, .axis = -1}},
-             .dst = ELEMBUF});
+             .dst = ELEMBUF, .sem = ready});
+    wait(w, {.sem = ready});
     compute(w, {.node = STEP, .reads = {ELEMBUF}, .writes = {OUT}});
     store(w, {.src = OUT, .dst = {.ptr = 2, .type = f32, .offset = 256, .dims = {8, 16}, .strides = {16, 1}}});
   }

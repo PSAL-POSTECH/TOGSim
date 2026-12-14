@@ -54,14 +54,19 @@ struct Layernorm : Tog<Layernorm> {
   }
 
   void stats(Item& w, const StatsArgs& a) const {
+    Semaphore ready = semaphore(w);
     const int64_t tm = extent({.dim = a.M, .at = a.m0, .tile = TILE_M_STATS});
     const int64_t m_short = short_axis({.axis = AXIS_M_STATS, .extent = tm, .tile = TILE_M_STATS});
     for (int64_t n0 = 0; n0 < a.N; n0 += TILE_N) {
       const int64_t tn = extent({.dim = a.N, .at = n0, .tile = TILE_N});
       const int64_t variant = m_short | short_axis({.axis = AXIS_N, .extent = tn, .tile = TILE_N});
       const int64_t at = a.m0 * a.N + n0;
-      load(w, {.src = {.ptr = 0, .type = f32, .offset = at, .dims = {tm, tn}, .strides = {a.N, 1}}, .dst = X});
-      load(w, {.src = {.ptr = 1, .type = f32, .offset = at, .dims = {tm, tn}, .strides = {a.N, 1}}, .dst = SKIP});
+      load(w, {.src = {.ptr = 0, .type = f32, .offset = at, .dims = {tm, tn}, .strides = {a.N, 1}}, .dst = X,
+               .sem = ready});
+      wait(w, {.sem = ready});
+      load(w, {.src = {.ptr = 1, .type = f32, .offset = at, .dims = {tm, tn}, .strides = {a.N, 1}}, .dst = SKIP,
+               .sem = ready});
+      wait(w, {.sem = ready});
       compute(w, {.node = REDUCE, .variant = variant, .reads = {X, SKIP}});
     }
     compute(w, {.node = WRITE_MEAN, .variant = m_short, .writes = {MEAN}});
@@ -72,6 +77,7 @@ struct Layernorm : Tog<Layernorm> {
 
   // The row statistics are loaded broadcast along the tile's columns, the weights and bias down its rows.
   void norm(Item& w, const NormArgs& a) const {
+    Semaphore ready = semaphore(w);
     const int64_t tm = extent({.dim = a.M, .at = a.m0, .tile = TILE_M});
     const int64_t tn = extent({.dim = a.N, .at = a.n0, .tile = TILE_N});
     const int64_t variant = short_axis({.axis = AXIS_M, .extent = tm, .tile = TILE_M}) |
@@ -80,12 +86,18 @@ struct Layernorm : Tog<Layernorm> {
     const auto tile = [&](int32_t ptr, int64_t offset, Dims strides) {
       return Desc{.ptr = ptr, .type = f32, .offset = offset, .dims = {tm, tn}, .strides = strides};
     };
-    load(w, {.src = tile(0, at, {a.N, 1}), .dst = X});
-    load(w, {.src = tile(1, at, {a.N, 1}), .dst = SKIP});
-    load(w, {.src = tile(2, a.m0, {1, 0}), .dst = MEAN});
-    load(w, {.src = tile(3, a.m0, {1, 0}), .dst = VAR});
-    load(w, {.src = tile(4, a.n0, {0, 1}), .dst = WEIGHT});
-    load(w, {.src = tile(5, a.n0, {0, 1}), .dst = BIAS});
+    load(w, {.src = tile(0, at, {a.N, 1}), .dst = X, .sem = ready});
+    wait(w, {.sem = ready});
+    load(w, {.src = tile(1, at, {a.N, 1}), .dst = SKIP, .sem = ready});
+    wait(w, {.sem = ready});
+    load(w, {.src = tile(2, a.m0, {1, 0}), .dst = MEAN, .sem = ready});
+    wait(w, {.sem = ready});
+    load(w, {.src = tile(3, a.m0, {1, 0}), .dst = VAR, .sem = ready});
+    wait(w, {.sem = ready});
+    load(w, {.src = tile(4, a.n0, {0, 1}), .dst = WEIGHT, .sem = ready});
+    wait(w, {.sem = ready});
+    load(w, {.src = tile(5, a.n0, {0, 1}), .dst = BIAS, .sem = ready});
+    wait(w, {.sem = ready});
     compute(w, {.node = NORM, .variant = variant, .reads = {X, WEIGHT, VAR, MEAN, SKIP, BIAS}, .writes = {OUT}});
     store(w, {.src = OUT, .dst = tile(6, at, {a.N, 1})});
   }

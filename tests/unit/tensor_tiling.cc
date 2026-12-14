@@ -10,7 +10,7 @@
 #include "Instruction.h"
 
 static std::set<addr_type> requests(std::shared_ptr<const TensorTiling> tiling) {
-  Instruction inst(Opcode::MOVIN, 0, 0, 0x10000000, {8, 128}, {512, 1}, 32, {0}, {1}, {});
+  Instruction inst(Opcode::MOVIN, 0, 0x10000000, {8, 128}, {512, 1}, 32, {0}, {1}, {});
   inst.set_tensor_tiling(std::move(tiling));
   return *inst.get_dram_address(32);
 }

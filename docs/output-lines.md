@@ -57,7 +57,7 @@ systolic_array_split: none
 [2026-10-12 13:22:43.517] [info] Core [0] : MOVIN    inst_count: 1
 [2026-10-12 13:22:43.517] [info] Core [0] : MOVOUT   inst_count: 1
 [2026-10-12 13:22:43.517] [info] Core [0] : COMP     inst_count: 1 (GEMM: 0, Vector: 1, XLU: 0)
-[2026-10-12 13:22:43.517] [info] Core [0] : MEMORY_BAR inst_count: 0
+[2026-10-12 13:22:43.517] [info] Core [0] : MEMORY_BAR inst_count: 1
 [2026-10-12 13:22:43.517] [info] ========= Core stat =========
 [2026-10-12 13:22:43.517] [info] Core [0] : Systolic array [0] utilization(%): 0.00, active_cycles: 0, idle_cycles: 1659
 [2026-10-12 13:22:43.517] [info] Core [0] : DMA active_cycles: 1024, DMA idle_cycles: 635, DRAM BW: 19.000 GB/s (1024 responses)
@@ -184,11 +184,11 @@ have no `INST_ID`.
 | Tag | Printed when | Fields worth reading |
 |---|---|---|
 | `TILE_SCHEDULED` | A work-item is handed to a core. | `spad`, the bytes per lane its dispatch states; `max_dispatch`, the work-items that core keeps in flight (1 or 2). |
-| `INST_ISSUED` | An instruction starts. | For a DMA: `dram` (its address), `size`, `stride`, `elem_bits`, `async`, `indirect`. For `COMP`: `compute_cycle` (after any array split), `tile` (the work-item index, not the `tile_id`). |
+| `INST_ISSUED` | An instruction starts. | For a DMA: `dram` (its address), `size`, `stride`, `elem_bits`, `indirect`. For `COMP`: `compute_cycle` (after any array split), `tile` (the work-item index, not the `tile_id`). |
 | `INST_FINISHED` | An instruction is done. | |
-| `ASYNC_DMA_ISSUE` | An asynchronous load has sent all its requests. | |
+| `ASYNC_DMA_ISSUE` | A load has sent all its requests. | |
 | `DRAM_RESP_FIRST` | The first DRAM response of a DMA arrives. | |
-| `DRAM_RESP_DONE` | An asynchronous load completes: all its data has arrived, and `dma_load_ready_cycles` have passed since. | |
+| `DRAM_RESP_DONE` | A load completes: all its data has arrived, and `dma_load_ready_cycles` have passed since. | |
 | `DMA_LATENCY` | The DMA engine takes a DMA and holds it `cycles` before its first request (`dma_load_latency_cycles` or `dma_store_latency_cycles`, when it is not 0). | `cycles`. |
 | `DRAM_NUMA` | A DMA is issued. | `numa_id`, `is_write`. |
 | `L2CACHE_STAT` | A DMA is issued on a machine with the L2 data cache. | `cacheable`. |
@@ -203,11 +203,11 @@ are `MOVIN` (load), `MOVOUT` (store), `COMP` and `MEMORY_BAR`.
 | `tile=N` | every instruction | The work-item the instruction belongs to, counted from 0 in dispatch order within its kernel. It is not the `tile_id`. |
 | `addr_name=tagN` | DMAs, barriers | The DMA is the `N`th of its work-item, from 0. A barrier carries the name of the first load it waits for. |
 | `dram`, `size`, `stride`, `elem_bits`, `rank` | DMAs | The byte address in DRAM, `dims` and `strides` as the TOG passed them, the element width, and the number of dimensions. |
-| `async`, `indirect` | DMAs | The `is_async` argument; whether the DMA is a gather or scatter (it was given element offsets). |
+| `indirect` | DMAs | Whether the DMA is a gather or scatter (it was given element offsets). |
 | `compute_cycle` | `COMP` | The cycles the compute holds its core, after any array split. |
 | `overlapping_cycle` | `COMP` | The second column of the cycle table. Deprecated: it is printed and changes nothing. |
 | `compute_type`, `sa` | `COMP` | `compute_type` as the TOG passed it, always 0. `sa` is always `-1`. |
-| `tag_id`, `tag_idx`, `tag_stride`, `tag`, `subgraph_id` | DMAs, barriers | Bookkeeping that pairs an asynchronous load with its barrier. Not part of the contract. |
+| `tag_id`, `tag_idx`, `tag_stride`, `tag`, `subgraph_id` | DMAs, barriers | Bookkeeping that pairs a load with its barrier. Not part of the contract. |
 
 ## Exit status
 

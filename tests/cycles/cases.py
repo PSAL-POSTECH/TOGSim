@@ -14,7 +14,7 @@ GOLDEN = {
         total=901, tog="semaphore/barrier_waits_both_loads_tog.cpp", cycles=[200],
         machine=dict(systolic_array_split="none")),
     "piecewise_loads_and_stores": dict(
-        total=1067, tog="cycles/piecewise_fill_tog.cpp", cycles=[200], machine=dict(systolic_array_split="none")),
+        total=2053, tog="cycles/piecewise_fill_tog.cpp", cycles=[200], machine=dict(systolic_array_split="none")),
     "indirect_store_with_offsets_0": dict(
         total=647, tog="cycles/indirect_store_tog.cpp", cycles=[200],
         machine=dict(systolic_array_split="none"), records={(0, 0): [0] * 64, (1, 0): [0] * 64}),
@@ -82,9 +82,9 @@ def two_cores_run_side_by_side(t):
 
 
 ONE_COMPUTE_PER_CORE = {
-    "gemm512_one_work_item": dict(total=9217, run=gemm512, systolic_array_split="none"),
-    "gemm512_two_work_items": dict(total=15793, run=gemm512, grid=(2, 1), systolic_array_split="none"),
-    "independent_computes_of_one_load": dict(total=300859, run=two_computes_one_load, cycles=150000),
+    "gemm512_one_work_item": dict(total=12597, run=gemm512, systolic_array_split="none"),
+    "gemm512_two_work_items": dict(total=16450, run=gemm512, grid=(2, 1), systolic_array_split="none"),
+    "independent_computes_of_one_load": dict(total=300864, run=two_computes_one_load, cycles=150000),
 }
 
 CASES = [Case(name, golden(**how)) for name, how in GOLDEN.items()] + [

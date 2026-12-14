@@ -1,5 +1,4 @@
-// A 256 B index buffer loaded, a 16 KB output computed and scattered by one indirect store that reads both; the
-// scatter moves row r by COLS * ROW[r], ROW the runtime attribute 0 of its key (cases.py records 0s). Each dispatch
+// A 256 B index buffer loaded, a 16 KB output computed and scattered by one indirect store; the scatter moves row r by COLS * ROW[r], ROW the runtime attribute 0 of its key (cases.py records 0s). Each dispatch
 // states both buffers, 16640 B over 128 lanes.
 #include "togsim.hpp"
 using namespace togsim;
@@ -24,8 +23,11 @@ struct IndirectStore : Tog<IndirectStore> {
   }
 
   void tile(Item& w, const At& a) const {
-    load(w, {.src = {.ptr = 0, .type = i32, .offset = a.i * ROWS, .dims = {ROWS}, .strides = {1}}, .dst = IDX});
+    Semaphore ready = semaphore(w);
+    load(w, {.src = {.ptr = 0, .type = i32, .offset = a.i * ROWS, .dims = {ROWS}, .strides = {1}}, .dst = IDX,
+             .sem = ready});
+    wait(w, {.sem = ready});
     compute(w, {.node = STEP, .reads = {IDX}, .writes = {OUT}});
-    store(w, {.src = OUT, .dst = SCATTER, .also = {IDX}});
+    store(w, {.src = OUT, .dst = SCATTER});
   }
 };

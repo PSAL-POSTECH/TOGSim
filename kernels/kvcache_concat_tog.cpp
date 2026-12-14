@@ -51,6 +51,7 @@ struct KvcacheConcat : Tog<KvcacheConcat> {
   }
 
   void tile(Item& w, const TileArgs& a) const {
+    Semaphore ready = semaphore(w);
     const int64_t ttok = extent({.dim = a.TOKENS, .at = a.t0, .tile = TILE_TOK});
     const int64_t variant = short_axis({.axis = AXIS_TOKENS, .extent = ttok, .tile = TILE_TOK});
     const int64_t cached = (a.PAST + a.t0) * CACHE_DIM;
@@ -60,7 +61,8 @@ struct KvcacheConcat : Tog<KvcacheConcat> {
         .ptr = 1, .type = f32, .offset = a.t0 * HIDDEN_SIZE, .dims = {ttok, HIDDEN_SIZE}, .strides = {HIDDEN_SIZE, 1}};
     const Desc key{.ptr = 2, .type = f32, .offset = cached, .dims = {ttok, CACHE_DIM}, .strides = {CACHE_DIM, 1}};
     const Desc value{.ptr = 3, .type = f32, .offset = cached, .dims = {ttok, CACHE_DIM}, .strides = {CACHE_DIM, 1}};
-    load(w, {.src = qkv, .dst = QKV});
+    load(w, {.src = qkv, .dst = QKV, .sem = ready});
+    wait(w, {.sem = ready});
     compute(w, {.node = SPLIT, .variant = variant, .reads = {QKV}, .writes = {QUERY, KEY, VALUE}});
     store(w, {.src = QUERY, .dst = query});
     store(w, {.src = KEY, .dst = key});

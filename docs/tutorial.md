@@ -30,22 +30,25 @@ kernel       one TOG; its entry runs once
 
 All cores share one DRAM and one interconnect.
 
-**What orders the instructions.** Nothing but the buffers. For each buffer an instruction reads,
-it waits for the last instruction that wrote that buffer among those called before it in the same
-work-item; then it waits for the resource it needs. The hello example of step 1 and the gemm
-example of step 4, as graphs (an arrow is a buffer id):
+**What orders the instructions.** Call order. A work-item's instructions issue one at a time, in
+the order its body calls them:
+
+- a compute blocks the work-item until it finishes;
+- a wait blocks the work-item until the data of its loads has arrived;
+- loads and stores are asynchronous: each issues and the work-item goes on, and a load's data is
+  read only after a wait on its semaphore (TOGSim refuses a read before that wait);
+- the two work-items in flight on a core interleave their issue slots and share its one compute
+  unit: while one is blocked, the other's instructions issue.
+
+The hello example of step 1 and the gemm example of step 4, as programs (`|` marks where the
+work-item is blocked):
 
 ```
-hello:   load ──1──> compute ──2──> store
+hello:   load A, wait | compute | store
 
-gemm:    load A ──1──┐
-         load B ──2──┴──> compute (tile_id 0) ──3──┐
-         load A ──1──┐                             │
-         load B ──2──┴──> compute (tile_id 0) <────┘
-                                │
-                                3
-                                v
-                          compute (tile_id 1) ──4──> store
+gemm:    load A, wait | load B, wait | compute (tile_id 0) |
+         load A, wait | load B, wait | compute (tile_id 0) |
+         compute (tile_id 1) | store
 ```
 
 Six terms carry the rest of these pages; the [glossary](glossary.md#glossary) has the others.
@@ -55,7 +58,7 @@ Six terms carry the rest of these pages; the [glossary](glossary.md#glossary) ha
 | TOG | A shared object (`tog.so`) whose calls are one kernel's DMAs, computes and barriers. |
 | work-item | One `dispatch`: the unit of parallelism. The log calls it a tile: `TILE_SCHEDULED`, `tile=N`. |
 | DMA, data tile | A DMA is a transfer between DRAM and a core's scratchpad: a load (`MOVIN` in the log) or a store (`MOVOUT`). The block of a tensor it moves is a data tile. |
-| buffer | A small integer id that DMAs fill and drain and computes read and write: what orders instructions. It has no size; the dispatch states the work-item's spad. |
+| buffer | A small integer id that DMAs fill and drain and computes read and write. It orders nothing (call order does) and has no size; the dispatch states the work-item's spad. |
 | compute tile, `tile_id` | A kind of compute: a row of the cycle table. Many `compute` calls can name the same one. |
 | cycle table, unit table | Per `tile_id`: how many cycles the compute takes, and what each hardware unit did during it. You supply both. |
 
@@ -78,7 +81,9 @@ struct Hello : Tog<Hello> {
   void entry(Kernel& k) const { dispatch<&Hello::body>(k, {.spad = SPAD}); }
 
   void body(Item& w) const {
-    load(w, {.src = SRC, .dst = IN});
+    Semaphore ready = semaphore(w);
+    load(w, {.src = SRC, .dst = IN, .sem = ready});
+    wait(w, {.sem = ready});
     compute(w, {.node = STEP, .reads = {IN}, .writes = {OUT}});
     store(w, {.src = OUT, .dst = DST});
   }
@@ -94,8 +99,9 @@ Read it from the top down:
   table; with the default variant 0, row 0.
 - **`SRC`, `DST`** are DMA descriptors: tensor argument `ptr` (its line of `tog_tensor_bytes.txt`),
   64 x 64 `f32` elements from element 0, rows 64 apart: one contiguous block.
-- **`entry`** runs once and dispatches the one work-item, **`body`**, with its `.spad`: three instructions, a load
-  into buffer 1, a compute from 1 into 2, a store of 2.
+- **`entry`** runs once and dispatches the one work-item, **`body`**, with its `.spad`: four instructions, a load
+  into buffer 1 that signals the semaphore `ready`, a wait for it, a compute from 1 into 2, a store of 2. A load
+  does not hold the work-item; its wait does, until the data has arrived.
 
 [The TOGSim API](tog-api.md#togsim-api-v100) lists every call and field.
 
@@ -122,12 +128,15 @@ The script echoes each command after `+`. Its first run is the Quick start's run
 + g++ -std=c++20 -shared -fPIC -O1 -Iinclude examples/hello/hello_tog.cpp -o examples/hello/tog.so
 + build/bin/Simulator --config configs/tpuv6e.yml --tog_so examples/hello/tog.so --cycle_table examples/hello/tog_tile_cycles.tsv --unit_table examples/hello/tog_unit_table.tsv --log_level trace
 [trace] [1][Core 0][TILE_SCHEDULED ] spad=256 max_dispatch=2
-[trace] [2][Core 0][INST_ISSUED    ][INST_ID=0] MOVIN (addr_name=tag0 dram=0x0000000000000000 rank=2 size=[64,64] stride=[64,1] elem_bits=32 async=false ...
-[trace] [1011][Core 0][INST_FINISHED  ][INST_ID=0] MOVIN (addr_name=tag0 tile=0)
-[trace] [1012][Core 0][INST_ISSUED    ][INST_ID=1] COMP (compute_type=0 compute_cycle=600 overlapping_cycle=0 sa=-1 tile=0)
-[trace] [1612][Core 0][INST_FINISHED  ][INST_ID=1] COMP (compute_type=0 compute_cycle=600 overlapping_cycle=0 sa=-1 tile=0)
-[trace] [1613][Core 0][INST_ISSUED    ][INST_ID=2] MOVOUT (addr_name=tag1 dram=0x0000000000004000 rank=2 elem_bits=32 async=false ...
-[trace] [1653][Core 0][INST_FINISHED  ][INST_ID=2] MOVOUT (addr_name=tag1 tile=0)
+[trace] [2][Core 0][INST_ISSUED    ][INST_ID=0] MOVIN (addr_name=tag0 dram=0x0000000000000000 rank=2 size=[64,64] stride=[64,1] elem_bits=32 ...
+[trace] [45][Core 0][ASYNC_DMA_ISSUE][INST_ID=0] MOVIN (ASYNC subgraph_id=0 addr_name=tag0 ...
+[trace] [46][Core 0][INST_ISSUED    ][INST_ID=1] MEMORY_BAR (addr_name=tag0 ...
+[trace] [1011][Core 0][DRAM_RESP_DONE ][INST_ID=0] MOVIN (ASYNC subgraph_id=0 addr_name=tag0 ...
+[trace] [1012][Core 0][INST_FINISHED  ][INST_ID=1] MEMORY_BAR (addr_name=tag0 ...
+[trace] [1012][Core 0][INST_ISSUED    ][INST_ID=2] COMP (compute_type=0 compute_cycle=600 overlapping_cycle=0 sa=-1 tile=0)
+[trace] [1612][Core 0][INST_FINISHED  ][INST_ID=2] COMP (compute_type=0 compute_cycle=600 overlapping_cycle=0 sa=-1 tile=0)
+[trace] [1613][Core 0][INST_ISSUED    ][INST_ID=3] MOVOUT (addr_name=tag1 dram=0x0000000000004000 rank=2 elem_bits=32 ...
+[trace] [1653][Core 0][INST_FINISHED  ][INST_ID=3] MOVOUT (addr_name=tag1 tile=0)
 [info] Total execution cycles: 2437
 ```
 
@@ -137,8 +146,10 @@ Each trace line is `[cycle][Core c][TAG][INST_ID=n] OPCODE (fields)`:
 |---|---|---|
 | 1 | `TILE_SCHEDULED spad=256` | The work-item was handed to core 0, with the 256 bytes per lane its dispatch states. `max_dispatch=2`: twice that fits a lane's 1024 KB, so this core keeps two work-items in flight. |
 | 2 | `INST_ISSUED` `MOVIN` | The load starts. The DMA engine holds it 27 cycles (`dma_load_latency_cycles: 27` on tpuv6e), then sends 16384 bytes as 512 DRAM requests of 32 bytes. |
-| 1011 | `INST_FINISHED` `MOVIN` | The load completes 842 cycles after its last response arrived (`dma_load_ready_cycles: 842` on tpuv6e). The DMA engine is free during that wait. |
-| 1012 | `INST_ISSUED` `COMP` `compute_cycle=600` | The compute starts, with the 600 cycles of the cycle table. |
+| 45 | `ASYNC_DMA_ISSUE` `MOVIN` | The load has sent its requests and is done; the DMA engine is free. |
+| 46 | `INST_ISSUED` `MEMORY_BAR` | The wait issues and holds the work-item. |
+| 1011 | `DRAM_RESP_DONE` `MOVIN` | The load's data is in, 842 cycles after its last response arrived (`dma_load_ready_cycles: 842` on tpuv6e). |
+| 1012 | `INST_FINISHED` `MEMORY_BAR`, `INST_ISSUED` `COMP` `compute_cycle=600` | The wait finishes and the compute starts in the same cycle, with the 600 cycles of the cycle table. |
 | 1612 | `INST_FINISHED` `COMP` | 1012 + 600. |
 | 1613 | `INST_ISSUED` `MOVOUT` `dram=0x...4000` | The store starts. Tensor 1 sits at 0x4000, after the 16384 bytes of tensor 0. |
 | 1653 | `INST_FINISHED` `MOVOUT` | The last write request was sent: the DMA engine held the store 24 cycles (`dma_store_latency_cycles: 24` on tpuv6e), then sent 512 requests at 32 per cycle. |
@@ -170,20 +181,22 @@ build/bin/Simulator --config configs/tpuv6e.yml \
 
 Change the 600 in `tog_tile_cycles.tsv` to 1000 and the total becomes 2837.
 
-## 2. Asynchronous loads and a barrier
+## 2. Loads and a wait
 
-A load can be synchronous or asynchronous.
+A load signals a semaphore and finishes once its last request is sent; it does not hold the
+work-item. A `wait` on the semaphore holds the work-item until the data of every load that
+signaled it has arrived (on tpuv6e, 842 cycles after the last response); the load's readers come
+after it. Hello waits for its one load right after it; a TOG can also put several
+loads in flight and wait for them together.
 
-- A **synchronous** load finishes when its data has arrived (on tpuv6e, 842 cycles after that);
-  its readers wait for it.
-- An **asynchronous** load (`.sem`) finishes once its last request is sent, without waiting for the
-  data; the TOG `wait`s on its semaphore before using the data.
-
-`examples/async_barrier/async_barrier_tog.cpp` loads two operands the second way:
+`examples/async_barrier/async_barrier_tog.cpp` loads two operands under one wait:
 
 ```cpp
     Semaphore ab = semaphore(w);
     load(w, {.src = LHS, .dst = A, .sem = ab});
+#if defined(WAIT_EACH)
+    wait(w, {.sem = ab});
+#endif
     load(w, {.src = RHS, .dst = B, .sem = ab});
     wait(w, {.sem = ab});
 ```
@@ -198,8 +211,8 @@ examples/run.sh async_barrier
 The first run of four (the dots are cuts made here):
 
 ```text
-[trace] [2][Core 0][INST_ISSUED    ][INST_ID=0] MOVIN (addr_name=tag0 dram=0x0000000000000000 rank=2 size=[64,64] stride=[64,1] elem_bits=32 async=true ...
-[trace] [3][Core 0][INST_ISSUED    ][INST_ID=1] MOVIN (addr_name=tag1 dram=0x0000000000004000 rank=2 size=[64,64] stride=[64,1] elem_bits=32 async=true ...
+[trace] [2][Core 0][INST_ISSUED    ][INST_ID=0] MOVIN (addr_name=tag0 dram=0x0000000000000000 rank=2 size=[64,64] stride=[64,1] elem_bits=32 ...
+[trace] [3][Core 0][INST_ISSUED    ][INST_ID=1] MOVIN (addr_name=tag1 dram=0x0000000000004000 rank=2 size=[64,64] stride=[64,1] elem_bits=32 ...
 [trace] [45][Core 0][ASYNC_DMA_ISSUE][INST_ID=0] MOVIN (ASYNC subgraph_id=0 addr_name=tag0 ...
 [trace] [88][Core 0][ASYNC_DMA_ISSUE][INST_ID=1] MOVIN (ASYNC subgraph_id=0 addr_name=tag1 ...
 [trace] [89][Core 0][INST_ISSUED    ][INST_ID=2] MEMORY_BAR (addr_name=tag0 ...
@@ -219,17 +232,18 @@ engine, so the two loads wait theirs at the same time: `DRAM_RESP_DONE` at 1011 
 cycles apart, not 842. The barrier finishes at 1054, one cycle after the second load completes,
 and the compute starts in the same cycle.
 
-**Which form to write.** The other three runs rebuild the TOG with `-DSYNC` (both loads
-synchronous, no barrier) and with `-DTWO_STEPS` (a first compute that reads only operand A):
+**One wait or one per load.** The other three runs rebuild the TOG with `-DWAIT_EACH` (a wait
+right after each load, so B is not requested before A has arrived) and with `-DTWO_STEPS` (a first
+compute that reads only operand A):
 
-| TOG | Asynchronous loads and a barrier | Synchronous loads |
+| TOG | One wait for both loads | A wait after each load |
 |---|---|---|
-| one compute reads both operands | 2479 | 2479 |
-| `-DTWO_STEPS`: a first compute reads only A | 3080, first compute at 1054 | 3038, first compute at 1012 |
+| one compute reads both operands | 2479 | 3446 |
+| `-DTWO_STEPS`: a first compute reads only A | 3080, first compute at 1054 | 4047, first compute at 2021 |
 
-A barrier holds every reader of its loads' buffers until all of them have completed; a synchronous
-load releases its readers as soon as it completes (cycle 1011 for A). The asynchronous form is never
-faster here: use it only to model a kernel that really issues several loads and then waits for all.
+A wait holds every reader of its loads' buffers until all of them have arrived, and the next call
+of its work-item too: with a wait after each load, the second load waits for the first one's data,
+and the two 842-cycle ready latencies no longer overlap.
 
 ## 3. Many work-items, on one core, two and four
 
@@ -279,10 +293,10 @@ The run with `num_cores: 2`, where `tile=N` is the work-item's index in dispatch
 [trace] [1][Core 0][TILE_SCHEDULED ] spad=256 max_dispatch=2
 [trace] [2][Core 1][TILE_SCHEDULED ] spad=256 max_dispatch=2
 [trace] [2][Core 1][TILE_SCHEDULED ] spad=256 max_dispatch=2
-[trace] [1009][Core 0][INST_ISSUED    ][INST_ID=1] COMP (compute_type=0 compute_cycle=600 overlapping_cycle=0 sa=-1 tile=0)
-[trace] [1018][Core 1][INST_ISSUED    ][INST_ID=4] COMP (compute_type=0 compute_cycle=600 overlapping_cycle=0 sa=-1 tile=1)
-[trace] [1609][Core 0][INST_ISSUED    ][INST_ID=7] COMP (compute_type=0 compute_cycle=600 overlapping_cycle=0 sa=-1 tile=2)
-[trace] [1618][Core 1][INST_ISSUED    ][INST_ID=10] COMP (compute_type=0 compute_cycle=600 overlapping_cycle=0 sa=-1 tile=3)
+[trace] [1009][Core 0][INST_ISSUED    ][INST_ID=2] COMP (compute_type=0 compute_cycle=600 overlapping_cycle=0 sa=-1 tile=0)
+[trace] [1018][Core 1][INST_ISSUED    ][INST_ID=6] COMP (compute_type=0 compute_cycle=600 overlapping_cycle=0 sa=-1 tile=1)
+[trace] [1609][Core 0][INST_ISSUED    ][INST_ID=10] COMP (compute_type=0 compute_cycle=600 overlapping_cycle=0 sa=-1 tile=2)
+[trace] [1618][Core 1][INST_ISSUED    ][INST_ID=14] COMP (compute_type=0 compute_cycle=600 overlapping_cycle=0 sa=-1 tile=3)
 ...
 [info] Total execution cycles: 4824
 ```
@@ -293,8 +307,8 @@ Two things to take from these runs:
   against 8301 for one. All cores load through the same DRAM and interconnect: on four
   cores the first computes start at 1041 to 1061, against 1012 on one core.
 - **Do not rely on the order of work-items.** On one core the computes run in the order
-  `tile=` 0, 1, 2, 4, 5, 6, 7, 3. A TOG can order instructions inside a work-item, with buffers,
-  and nothing across work-items.
+  `tile=` 0, 1, 2, 4, 5, 6, 7, 3. A work-item's instructions run in its call order; nothing
+  orders instructions across work-items.
 
 The script's last run halves the DRAM channels;
 [Machine configuration](machine.md#changing-the-machine) reads them.
@@ -305,8 +319,12 @@ The script's last run halves the DRAM channels;
 
 ```cpp
     for (int64_t k = 0; k < K; k++) {
-      load(w, {.src = {.ptr = 0, .type = f32, .offset = k * T, .dims = {T, T}, .strides = {K * T, 1}}, .dst = A});
-      load(w, {.src = {.ptr = 1, .type = f32, .offset = k * T * T, .dims = {T, T}, .strides = {T, 1}}, .dst = B});
+      load(w, {.src = {.ptr = 0, .type = f32, .offset = k * T, .dims = {T, T}, .strides = {K * T, 1}}, .dst = A,
+               .sem = ready});
+      wait(w, {.sem = ready});
+      load(w, {.src = {.ptr = 1, .type = f32, .offset = k * T * T, .dims = {T, T}, .strides = {T, 1}}, .dst = B,
+               .sem = ready});
+      wait(w, {.sem = ready});
       compute(w, {.node = MAC, .reads = {A, B, ACC}, .writes = {ACC}});
     }
     compute(w, {.node = EPILOGUE, .reads = {ACC}, .writes = {OUT}});
@@ -315,8 +333,8 @@ The script's last run halves the DRAM channels;
 
 **Two kinds of compute and an accumulator.** Each step loads a data tile of A and one of B and
 runs compute tile 0, a multiply-accumulate (`MAC`, node 0 of 2). That compute lists `ACC`, buffer 3,
-in both `.reads` and `.writes`: it updates the buffer in place, and because the next step reads
-what this step wrote, the two steps run one after the other. A last compute, `EPILOGUE`, compute
+in both `.reads` and `.writes`: it updates the buffer in place. The compute blocks the
+work-item, so the next step's loads issue once it has finished. A last compute, `EPILOGUE`, compute
 tile 1, turns the accumulator into the output buffer 4, which is stored. The loads here take data tiles
 out of larger tensors: A is 64 x 128 elements, so a data tile of A has `strides = {128, 1}` and
 step `k` starts at element offset `k * 64`.
@@ -350,21 +368,21 @@ The script runs that, then changes one thing at a time:
 
 | Run | Compute tile 0 | Compute tile 1 | `Total execution cycles` |
 |---|---|---|---|
-| 512 rows, 2 arrays, 128 lanes (the split copy) | 600 - 512 + 256 = 344 | 150 | 2719 |
-| `tog_units_128_rows.tsv`: 128 rows | 600 | 150 | 3231 |
-| 512 rows, `num_systolic_array_per_core: 1` | 600 | 150 | 3231 |
-| 128 rows, `vpu_num_lanes: 64` | 600 - 128 + 64 = 536 | 150 | 3103 |
-| tpuv6e as shipped (`systolic_array_split: none`), no unit table | 600 | 150 | 3231 |
+| 512 rows, 2 arrays, 128 lanes (the split copy) | 600 - 512 + 256 = 344 | 150 | 5675 |
+| `tog_units_128_rows.tsv`: 128 rows | 600 | 150 | 6208 |
+| 512 rows, `num_systolic_array_per_core: 1` | 600 | 150 | 6208 |
+| 128 rows, `vpu_num_lanes: 64` | 600 - 128 + 64 = 536 | 150 | 6059 |
+| tpuv6e as shipped (`systolic_array_split: none`), no unit table | 600 | 150 | 6208 |
 
 The first run:
 
 ```text
-[trace] [1054][Core 0][INST_ISSUED    ][INST_ID=2] COMP (compute_type=0 compute_cycle=344 overlapping_cycle=0 sa=-1 tile=0)
-[trace] [1399][Core 0][INST_ISSUED    ][INST_ID=5] COMP (compute_type=0 compute_cycle=344 overlapping_cycle=0 sa=-1 tile=0)
-[trace] [1744][Core 0][INST_ISSUED    ][INST_ID=6] COMP (compute_type=0 compute_cycle=150 overlapping_cycle=0 sa=-1 tile=0)
-[info] Core [0] : TPUV6E_MXU.rows utilization(%): 18.83, active_cycles: 512, idle_cycles: 2207
-[info] Core [0] : Vpu utilization(%): 9.19, active_cycles: 250, idle_cycles: 2469
-[info] Total execution cycles: 2719
+[trace] [2006][Core 0][INST_ISSUED    ][INST_ID=4] COMP (compute_type=0 compute_cycle=344 overlapping_cycle=0 sa=-1 tile=0)
+[trace] [4355][Core 0][INST_ISSUED    ][INST_ID=9] COMP (compute_type=0 compute_cycle=344 overlapping_cycle=0 sa=-1 tile=0)
+[trace] [4700][Core 0][INST_ISSUED    ][INST_ID=10] COMP (compute_type=0 compute_cycle=150 overlapping_cycle=0 sa=-1 tile=0)
+[info] Core [0] : TPUV6E_MXU.rows utilization(%): 9.02, active_cycles: 512, idle_cycles: 5163
+[info] Core [0] : Vpu utilization(%): 4.41, active_cycles: 250, idle_cycles: 5425
+[info] Total execution cycles: 5675
 ```
 
 All three lines say `tile=0`, the third too although it runs `tile_id` 1: `tile=N` in the log is
@@ -408,16 +426,16 @@ examples/run.sh session
 # examples/session/split.gen.yml: configs/tpuv6e.yml with systolic_array_split: round_robin, systolic_array_unit: TPUV6E_MXU
 + build/bin/Simulator --config examples/session/split.gen.yml --models_list examples/session/commands.txt --log_level trace
 [info] [Scheduler 0] Enqueued kernel_id: 0, tog_path: examples/session/k0/tog.so, operation: kernel, request_time_cycles: 0
-[trace] [1012][Core 0][INST_ISSUED    ][INST_ID=1] COMP (compute_type=0 compute_cycle=600 overlapping_cycle=0 sa=-1 tile=0)
+[trace] [1012][Core 0][INST_ISSUED    ][INST_ID=2] COMP (compute_type=0 compute_cycle=600 overlapping_cycle=0 sa=-1 tile=0)
 [info] [Scheduler 0] Enqueued kernel_id: 1, tog_path: examples/session/k1/tog.so, operation: kernel, request_time_cycles: 0
-[trace] [3447][Core 0][INST_ISSUED    ][INST_ID=4] COMP (compute_type=0 compute_cycle=644 overlapping_cycle=0 sa=-1 tile=0)
+[trace] [3447][Core 0][INST_ISSUED    ][INST_ID=6] COMP (compute_type=0 compute_cycle=644 overlapping_cycle=0 sa=-1 tile=0)
 [info] Total execution cycles: 4916
 # examples/session/two_partitions.gen.yml: examples/session/split.gen.yml with num_cores: 2, num_partition: 2, partition: {core_0: 0, core_1: 1}
 + build/bin/Simulator --config examples/session/two_partitions.gen.yml --models_list examples/session/commands_two_partitions.txt --log_level trace
 [info] [Scheduler 0] Enqueued kernel_id: 0, tog_path: examples/session/k0/tog.so, operation: kernel, request_time_cycles: 0
 [info] [Scheduler 1] Enqueued kernel_id: 1, tog_path: examples/session/k1/tog.so, operation: kernel, request_time_cycles: 0
-[trace] [1014][Core 1][INST_ISSUED    ][INST_ID=4] COMP (compute_type=0 compute_cycle=644 overlapping_cycle=0 sa=-1 tile=0)
-[trace] [1016][Core 0][INST_ISSUED    ][INST_ID=1] COMP (compute_type=0 compute_cycle=600 overlapping_cycle=0 sa=-1 tile=0)
+[trace] [1014][Core 1][INST_ISSUED    ][INST_ID=6] COMP (compute_type=0 compute_cycle=644 overlapping_cycle=0 sa=-1 tile=0)
+[trace] [1016][Core 0][INST_ISSUED    ][INST_ID=2] COMP (compute_type=0 compute_cycle=600 overlapping_cycle=0 sa=-1 tile=0)
 [info] Total execution cycles: 2483
 ```
 
@@ -468,17 +486,19 @@ takes 2437 cycles.
 ```
 
 **Valid, with another meaning.** `CONSUMER_FIRST` calls the store before the compute that writes
-its buffer: the store follows nothing, is issued at cycle 3, and nothing names it.
+its buffer: the store issues in its call order, at cycle 1012, before that compute, and nothing
+names it.
 
 ```text
 + build/bin/Simulator --config configs/tpuv6e.yml --tog_so examples/mistakes/CONSUMER_FIRST.so --cycle_table examples/mistakes/tog_tile_cycles.tsv --unit_table examples/mistakes/tog_unit_table.tsv --log_level trace
-[trace] [2][Core 0][INST_ISSUED    ][INST_ID=0] MOVIN (addr_name=tag0 dram=0x0000000000000000 rank=2 size=[64,64] stride=[64,1] elem_bits=32 async=false indirect=false tag_id=[0x0000000000000000,0x0000000000000000])
-[trace] [3][Core 0][INST_ISSUED    ][INST_ID=1] MOVOUT (addr_name=tag1 dram=0x0000000000004000 rank=2 elem_bits=32 async=false indirect=false tag=0x0000000000000000 stride=[64,1] size=[64,64] tag_idx=[0] tile=0)
-[trace] [1016][Core 0][INST_ISSUED    ][INST_ID=2] COMP (compute_type=0 compute_cycle=600 overlapping_cycle=0 sa=-1 tile=0)
-[info] Core [0] : DMA active_cycles: 32, DMA idle_cycles: 1585, DRAM BW: 35.000 GB/s (1024 responses)
-[info] Total execution cycles: 1617
+[trace] [2][Core 0][INST_ISSUED    ][INST_ID=0] MOVIN (addr_name=tag0 dram=0x0000000000000000 rank=2 size=[64,64] stride=[64,1] elem_bits=32 indirect=false tag_id=[0x0000000000000000,0x0000000000000000])
+[trace] [46][Core 0][INST_ISSUED    ][INST_ID=1] MEMORY_BAR (addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
+[trace] [1012][Core 0][INST_ISSUED    ][INST_ID=2] MOVOUT (addr_name=tag1 dram=0x0000000000004000 rank=2 elem_bits=32 indirect=false tag=0x0000000000000000 stride=[64,1] size=[64,64] tag_idx=[0] tile=0)
+[trace] [1013][Core 0][INST_ISSUED    ][INST_ID=3] COMP (compute_type=0 compute_cycle=600 overlapping_cycle=0 sa=-1 tile=0)
+[info] Core [0] : DMA active_cycles: 32, DMA idle_cycles: 1804, DRAM BW: 31.000 GB/s (1024 responses)
+[info] Total execution cycles: 1836
 ```
 
 So when you bring up a new TOG, read its log once at `--log_level trace`: check that it has no
 `[warning]` line, that every compute is there with the cycles you expect, that each DMA has the
-address and strides you meant, and that the instructions are issued in the order the data flows.
+address and strides you meant, and that the instructions are called in the order the data flows.

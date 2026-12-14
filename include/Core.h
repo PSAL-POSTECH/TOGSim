@@ -21,9 +21,9 @@ enum class InstFinishTraceTag {
   DmaRespComplete,
 };
 
-// A timed effect due at a cycle: wake a MEMORY_BAR, free the core's compute, or end a DMA's ready latency.
+// A timed effect due at a cycle: wake a MEMORY_BAR, or end a DMA's ready latency.
 struct DueAction {
-  enum Kind { WakeBar, ComputeFree, LoadReady, StoreDrained } kind;
+  enum Kind { WakeBar, LoadReady, StoreDrained } kind;
   std::shared_ptr<Instruction> bar;
 };
 
@@ -36,6 +36,8 @@ class Core {
   // that will produce a future finish event -- i.e. running() minus "tiles waiting".
   // Used by the frozen-state guard.
   bool has_inflight();
+  // Frozen-state guard report: each work-item's head pc and opcode, and its blocker.
+  void print_work_items() const;
   virtual bool can_issue(const std::shared_ptr<Tile>& op);
   int max_dispatch(const std::shared_ptr<Tile>& op) const;
   virtual void issue(std::shared_ptr<Tile> tile);
@@ -70,8 +72,8 @@ class Core {
  protected:
   void dma_cycle();
   void compute_cycle();
+  bool issue_head(Tile& tile);   // in-order issue of one work-item's head (see Core.cc)
   void vu_cycle();
-  bool can_issue_compute(std::shared_ptr<Instruction>& inst);
   void update_stats();
   // Called once per finished instruction; counts a compute's tile into the unit table, and its
   // per-array credit (the array unit over the compute's N_eff) into _stat_tot_unit_credit.
@@ -116,7 +118,6 @@ class Core {
   std::vector<uint64_t> _stat_tot_skipped_inst;
   uint64_t _stat_tot_mem_response = 0;
   uint64_t _stat_compute_stalls = 0;   // computes held at least once by the compute in flight
-  uint64_t _stat_skip_dma = 0;
   uint64_t _stat_numa_local_access = 0;
   uint64_t _stat_numa_remote_access = 0;
   const UnitTable* _unit_table = nullptr;
@@ -141,14 +142,9 @@ class Core {
   std::vector<std::shared_ptr<Tile>> _tiles;
   std::queue<std::shared_ptr<Tile>> _finished_tiles;
 
-  // Issue-scan re-arm (perf): cycle() skips the ready-queue scan unless this is set.
-  // EVERY event that can make a stalled instruction issuable must set it -- a new
-  // issue-gating throttle that forgets to will make cycle() skip the scan forever.
-  bool _issue_dirty = true;
-
-  // One compute at a time per core: a compute with cycles is held until the previous one finished
-  // (gem5 issues in order; a pop waits for its row). ComputeFree at finish re-arms the scan.
-  // cc==0 computes are exempt; DMA is not serialized, by design.
+  // One compute at a time per core: a compute with cycles is held at its work-item's head until
+  // the previous one finished (gem5 issues in order; a pop waits for its row). cc==0 computes are
+  // exempt; DMA is not serialized, by design.
   cycle_type _compute_busy_until = 0;
 
   std::queue<std::shared_ptr<Instruction>> _vu_compute_pipeline;
@@ -159,8 +155,6 @@ class Core {
   std::vector<std::shared_ptr<Instruction>> _dma_finished_queue;
   /* Interconnect queue */
   std::queue<mem_fetch*> _request_queue;
-  std::queue<mem_fetch*> _response_queue;
-  uint32_t _waiting_write_reqs;
 
   // A lane's spad: the bytes the work-items in flight state, and the limit (0: none).
   size_t _spad_used = 0;

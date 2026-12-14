@@ -70,7 +70,7 @@ line. The final statistics of the hello TOG on tpuv6e (the third run of `example
 [info] Core [0] : MOVIN    inst_count: 1
 [info] Core [0] : MOVOUT   inst_count: 1
 [info] Core [0] : COMP     inst_count: 1 (GEMM: 0, Vector: 1, XLU: 0)
-[info] Core [0] : MEMORY_BAR inst_count: 0
+[info] Core [0] : MEMORY_BAR inst_count: 1
 [info] ========= Core stat =========
 [info] Core [0] : TPUV6E_MXU.rows utilization(%): 5.25, active_cycles: 128, idle_cycles: 2309
 [info] Core [0] : Vpu utilization(%): 4.10, active_cycles: 100, idle_cycles: 2337
@@ -120,12 +120,13 @@ build/bin/Simulator --config configs/tpuv6e.yml \
 ```
 
 ```text
-[2026-10-12 14:29:13.216] [trace] [2][Core 0][INST_ISSUED    ][INST_ID=0] MOVIN (addr_name=tag0 dram=0x0000000000000000 rank=2 size=[64,64] stride=[64,1] elem_bits=32 async=false indirect=false tag_id=[0x0000000000000000,0x0000000000000000])
+[2026-10-12 14:29:13.216] [trace] [2][Core 0][INST_ISSUED    ][INST_ID=0] MOVIN (addr_name=tag0 dram=0x0000000000000000 rank=2 size=[64,64] stride=[64,1] elem_bits=32 indirect=false tag_id=[0x0000000000000000,0x0000000000000000])
 [2026-10-12 14:29:13.216] [trace] [2][Core 0][DMA_LATENCY    ][INST_ID=0] MOVIN (cycles=27 addr_name=tag0 tile=0)
 [2026-10-12 14:29:13.218] [trace] [29][Core 0][L2CACHE_STAT   ][INST_ID=0] dram=0x0000000000000000 cacheable=false
 [2026-10-12 14:29:13.216] [trace] [29][Core 0][DRAM_NUMA      ][INST_ID=0] core_id=0 subgraph_id=0 numa_id=0 addr_name=tag0 is_write=false
-[2026-10-12 14:29:13.219] [trace] [114][Core 0][DRAM_RESP_FIRST][INST_ID=0] MOVIN (addr_name=tag0 tile=0)
-[2026-10-12 14:29:13.221] [trace] [1011][Core 0][INST_FINISHED  ][INST_ID=0] MOVIN (addr_name=tag0 tile=0)
+[2026-10-12 14:29:13.218] [trace] [45][Core 0][ASYNC_DMA_ISSUE][INST_ID=0] MOVIN (ASYNC subgraph_id=0 addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
+[2026-10-12 14:29:13.219] [trace] [114][Core 0][DRAM_RESP_FIRST][INST_ID=0] MOVIN (ASYNC subgraph_id=0 addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
+[2026-10-12 14:29:13.221] [trace] [1011][Core 0][DRAM_RESP_DONE ][INST_ID=0] MOVIN (ASYNC subgraph_id=0 addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
 ```
 
 | Tag | Meaning |
@@ -133,8 +134,8 @@ build/bin/Simulator --config configs/tpuv6e.yml \
 | `TILE_SCHEDULED` | A work-item was handed to a core: `spad`, the bytes per lane its dispatch states, and `max_dispatch`, how many work-items that core keeps in flight (1 or 2). |
 | `INST_ISSUED`, `INST_FINISHED` | An instruction started, finished. On a `COMP` line `compute_cycle` is its cycles after any array split, and `tile=N` the work-item index. |
 | `DMA_LATENCY` | The DMA engine took a DMA and holds it `cycles` before its first request (`dma_load_latency_cycles`, `dma_store_latency_cycles`). |
-| `ASYNC_DMA_ISSUE` | An asynchronous load has sent all its requests. |
-| `DRAM_RESP_FIRST`, `DRAM_RESP_DONE` | The first response of a DMA arrived; an asynchronous load completed: all its data arrived, and `dma_load_ready_cycles` after that. |
+| `ASYNC_DMA_ISSUE` | A load has sent all its requests. |
+| `DRAM_RESP_FIRST`, `DRAM_RESP_DONE` | The first response of a DMA arrived; a load completed: all its data arrived, and `dma_load_ready_cycles` after that. |
 | `DRAM_NUMA`, `L2CACHE_STAT` | Where a DMA goes: its DRAM partition, and (with the L2 data cache) whether its address is cacheable. |
 
 `INST_ID` numbers instructions in the order TOGSim created them. The opcodes are `MOVIN`,

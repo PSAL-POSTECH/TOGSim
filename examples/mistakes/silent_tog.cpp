@@ -19,7 +19,9 @@ struct Silent : Tog<Silent> {
   void entry(Kernel& k) const { dispatch<&Silent::body>(k, {.spad = SPAD}); }
 
   void body(Item& w) const {
-    load(w, {.src = SRC, .dst = IN});
+    Semaphore ready = semaphore(w);
+    load(w, {.src = SRC, .dst = IN, .sem = ready});
+    wait(w, {.sem = ready});
 #if defined(CONSUMER_FIRST)
     store(w, {.src = OUT, .dst = DST});
     compute(w, {.node = STEP, .reads = {IN}, .writes = {OUT}});

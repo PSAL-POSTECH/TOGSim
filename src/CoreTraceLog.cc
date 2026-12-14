@@ -13,14 +13,13 @@ std::string format_dma_inst_issued_detail(Instruction& inst) {
   const int rank = static_cast<int>(std::max<size_t>(1, ts.size()));
   if (inst.get_opcode() == Opcode::MOVIN) {
     return fmt::format(
-        "addr_name={} dram=0x{:016x} rank={} size=[{}] stride=[{}] elem_bits={} async={} indirect={} tag_id=[{}]",
+        "addr_name={} dram=0x{:016x} rank={} size=[{}] stride=[{}] elem_bits={} indirect={} tag_id=[{}]",
         inst.get_addr_name(),
         static_cast<uint64_t>(inst.get_base_dram_address()),
         rank,
         fmt::join(ts, ","),
         fmt::join(inst.get_tile_stride(), ","),
         inst.get_elem_bits(),
-        inst.is_async_dma(),
         inst.has_element_offsets(),
         format_tag_key_list_hex(inst.get_tag_id()));
   }
@@ -30,13 +29,12 @@ std::string format_dma_inst_issued_detail(Instruction& inst) {
     tag_hex = static_cast<uint64_t>(tidx[0]);
   }
   return fmt::format(
-      "addr_name={} dram=0x{:016x} rank={} elem_bits={} async={} indirect={} tag=0x{:016x} stride=[{}] size=[{}] "
+      "addr_name={} dram=0x{:016x} rank={} elem_bits={} indirect={} tag=0x{:016x} stride=[{}] size=[{}] "
       "tag_idx=[{}] tile={}",
       inst.get_addr_name(),
       static_cast<uint64_t>(inst.get_base_dram_address()),
       rank,
       inst.get_elem_bits(),
-      inst.is_async_dma(),
       inst.has_element_offsets(),
       tag_hex,
       fmt::join(inst.get_tile_stride(), ","),
@@ -65,7 +63,7 @@ std::string format_instruction_detail_line(Instruction& inst) {
                        -1,   // sa: no compute is pinned to a systolic array
                        inst.get_tile_group());
   }
-  if ((op == Opcode::MOVIN || op == Opcode::MOVOUT) && inst.is_async_dma()) {
+  if (op == Opcode::MOVIN) {
     return fmt::format("{} (ASYNC subgraph_id={} addr_name={} tag_id=[{}] tag_idx=[{}] tag_stride=[{}] tile={})",
                        opname,
                        inst.subgraph_id,
@@ -75,7 +73,7 @@ std::string format_instruction_detail_line(Instruction& inst) {
                        fmt::join(inst.get_tag_stride_list(), ","),
                        inst.get_tile_group());
   }
-  if (op == Opcode::MOVIN || op == Opcode::MOVOUT) {
+  if (op == Opcode::MOVOUT) {
     return fmt::format("{} (addr_name={} tile={})", opname, inst.get_addr_name(), inst.get_tile_group());
   }
   if (op == Opcode::MEMORY_BAR) {

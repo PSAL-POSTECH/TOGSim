@@ -41,7 +41,7 @@ machine() {
   done
 }
 
-# Filters of a --log_level trace run. timeline: every instruction, and when an async load has sent its requests
+# Filters of a --log_level trace run. timeline: every instruction, and when a load has sent its requests
 # and has its data. instruction_0: every event of instruction 0. computes: the computes as issued. scheduling:
 # computes, and the work-items as handed to a core. unrefused: what a run of a broken TOG that is not refused shows.
 timeline() { grep -E 'TILE_SCHEDULED|INST_(ISSUED|FINISHED)|ASYNC_DMA_ISSUE|DRAM_RESP_DONE|Total execution cycles'; }
@@ -71,19 +71,19 @@ hello() {
   sim whole --config examples/minimal.yml --tog_so $dir/tog.so --cycle_table $dir/tog_tile_cycles.tsv
 }
 
-# Two async loads and their barrier, then the same loads made synchronous; then both forms again with a first
-# compute that needs only one of the two loads.
+# Two loads and one wait for both, then the same loads each waited before the next; then both forms again with a
+# first compute that needs only one of the two loads.
 async_barrier() {
   local dir=examples/async_barrier
   local tables="--cycle_table $dir/tog_tile_cycles.tsv --unit_table $dir/tog_unit_table.tsv"
   tog $dir/async_barrier_tog.cpp -o $dir/tog.so
   sim timeline --config $V6E --tog_so $dir/tog.so $tables --log_level trace
-  tog -DSYNC $dir/async_barrier_tog.cpp -o $dir/sync.so
-  sim timeline --config $V6E --tog_so $dir/sync.so $tables --log_level trace
+  tog -DWAIT_EACH $dir/async_barrier_tog.cpp -o $dir/wait_each.so
+  sim timeline --config $V6E --tog_so $dir/wait_each.so $tables --log_level trace
   tog -DTWO_STEPS $dir/async_barrier_tog.cpp -o $dir/two_steps.so
   sim computes --config $V6E --tog_so $dir/two_steps.so $tables --log_level trace
-  tog -DTWO_STEPS -DSYNC $dir/async_barrier_tog.cpp -o $dir/two_steps_sync.so
-  sim computes --config $V6E --tog_so $dir/two_steps_sync.so $tables --log_level trace
+  tog -DTWO_STEPS -DWAIT_EACH $dir/async_barrier_tog.cpp -o $dir/two_steps_wait_each.so
+  sim computes --config $V6E --tog_so $dir/two_steps_wait_each.so $tables --log_level trace
 }
 
 # Eight work-items (tog_shape_args.txt: 2 4) on one core, on two and on four; then on one core with half the DRAM

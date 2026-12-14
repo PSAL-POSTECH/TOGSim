@@ -19,18 +19,28 @@ the calls, `togsim_runtime_attribute` among them.
 2. TOGSim then calls each work-item's body to record its instructions. It calls each body **twice**
    over the run: once up front, to check it, and once more when it builds the work-item's
    instructions.
-3. The recorded instructions run on the modeled core as [the model](tutorial.md#the-model) says: each as soon
-   as the instructions it depends on are done and the resource it needs is free.
+3. The recorded instructions run on the modeled core as [the model](tutorial.md#the-model) says and
+   [How a work-item runs](#how-a-work-item-runs) states.
 
 Two rules follow, and nothing checks them:
 
 - **A body must be pure.** It may read only its `Item`, its arguments and its runtime attributes,
   and must make the same calls every time. A counter, a static variable or I/O in a body happens twice.
-- **Call order is not execution order.** An instruction depends only on instructions that were
-  called *before* it in the same work-item and wrote a buffer it reads; a load reads only the buffers in its
-  `after` (an index it reads, a buffer it must not overtake), and depends on nothing without them.
-  Write the producer before the consumer: otherwise the consumer waits for nothing, as if its data
-  were on the chip already. Two instructions that share no buffer are not ordered at all.
+- **Call order is the program.** A work-item's instructions issue in the order its body calls
+  them, so call a buffer's producer before its consumer.
+
+## How a work-item runs
+
+- The instructions of a work-item issue in call order, one at a time.
+- A compute blocks its work-item: the next instruction issues once the compute has finished. A
+  compute of 0 cycles finishes when it issues and takes no issue slot.
+- A wait blocks its work-item until the data of its loads has arrived.
+- Loads and stores are asynchronous: each issues and the work-item goes on. A load's data is read
+  only after a wait on its semaphore; TOGSim refuses a read of a loaded buffer before that wait.
+- The two work-items a core keeps in flight interleave: one instruction issues per core per cycle,
+  from the first work-item (in dispatch order) whose next instruction can issue. They share the
+  core's one compute unit, so a compute waits for the other work-item's compute to finish; a
+  blocked work-item does not hold up the other one's loads, stores and waits.
 
 ## DMAs
 
@@ -45,13 +55,12 @@ row `r`, column `c` of a matrix with `W` columns has `offset = r * W + c`, `dims
 elements touch. A request is 32 bytes on every shipped config (the log's `[Config/DRAM]` line
 states it), so a 64 x 64 x 4-byte data tile is 512 requests. A core's DMA engine sends one
 DMA at a time, loads ahead of stores, at `icnt_injection_ports_per_core` requests per cycle. A
-synchronous load is finished `dma_load_ready_cycles` after its last response arrives. An
-asynchronous load counts as finished when its last request is sent, and its barrier waits for its
-last response and the same `dma_load_ready_cycles`. A store is finished when its last request is
+load counts as finished when its last request is sent, and its wait waits for its last response and
+`dma_load_ready_cycles` after it. A store is finished when its last request is
 sent; the end of the run (or a `DEVICE_SYNC`) still waits for DRAM to answer and for
 `dma_store_ready_cycles` after its requests.
 The engine holds each DMA `dma_load_latency_cycles` (a load) or `dma_store_latency_cycles` (a
-store) before its first request, so the DMAs pay it one after another, asynchronous ones too.
+store) before its first request, so the DMAs pay it one after another.
 `dma_load_ready_cycles` does not hold the engine: it goes on to the next DMA, so loads in flight
 together wait theirs at the same time.
 
@@ -62,13 +71,17 @@ the gemm example chains its accumulate steps.
 
 ## Waits
 
-A `wait` (`MEMORY_BAR` in the log) waits for the data of the async loads that signaled its
-semaphore since its last wait, and becomes the writer of their buffers: whatever reads one of them
-afterwards waits for it.
+Every load signals a semaphore, and nothing holds its work-item while its data is on the way. A
+`wait` (`MEMORY_BAR` in the log) waits for the data of the loads that signaled its semaphore since
+its last wait. It issues once those loads have sent their requests, and the work-item's next
+instruction issues once their data has arrived. TOGSim refuses a read of a loaded buffer before
+its wait. To have a load's data before the next call, wait for it right after the load; loads
+that share one wait are in flight together, and a load called before a compute runs beside it.
 
 ## Buffers and the scratchpad
 
-Buffer ids are the edges of the dependency graph, and nothing else: a buffer has no size.
+Buffer ids name what a call fills, drains, reads or writes; TOGSim uses them only to refuse a read
+of a loaded buffer before its wait. A buffer has no size, and it orders nothing: call order does.
 
 - **Buffer ids are local to a work-item.** The same id in two work-items is two unrelated
   buffers: no instruction waits for an instruction of another work-item.
@@ -214,8 +227,8 @@ The table does two things.
 
 **Utilization.** A unit's busy cycles are `admitted / capacity_per_cycle`, summed over the
 computes that ran. The final statistics print one line per unit:
-`Core [0] : Vpu utilization(%): 9.19, active_cycles: 250, idle_cycles: 2469` is 2 x 50 + 150 busy
-cycles of 2719. A unit that comes out above 100% ends the run with an error.
+`Core [0] : Vpu utilization(%): 4.41, active_cycles: 250, idle_cycles: 5425` is 2 x 50 + 150 busy
+cycles of 5675. A unit that comes out above 100% ends the run with an error.
 
 **The array split.** With `systolic_array_split: round_robin`, which is the default, a compute
 tile whose array rows exceed `vpu_num_lanes` is spread over several arrays and gets shorter. For a
@@ -262,7 +275,7 @@ shipped config needs a unit table that has rows of its array unit.** To run with
 |---|---|---|---|
 | `togsim.hpp: no TOG registered: derive the TOG's struct from togsim::Tog<itself>` | 1 | The TOG's struct does not derive from `togsim::Tog<itself>` (generated code: no `register_tog`). | Derive it. |
 | `[TOGSim] TOG <so>: work-item 0 (key 0) states 1048577 bytes per lane of spad, and a lane's spad holds 1048576 (vpu_spad_size_kb_per_lane: 1024)` | 1 | A dispatch's `.spad` is more than [a lane's spad](#buffers-and-the-scratchpad). | State what the work-item holds, or raise `vpu_spad_size_kb_per_lane`. |
-| `togsim.hpp: a work-item returned with a semaphore whose loads it did not wait` | 1 | A load signaled a semaphore that no `wait` followed. | Wait for it, or make the load synchronous. |
+| `togsim.hpp: a work-item returned with a semaphore whose loads it did not wait` | 1 | A load signaled a semaphore that no `wait` followed. | Wait for it. |
 | `togsim.hpp: a wait on a semaphore no load signaled since its last wait` | 1 | A `wait` with no load on its semaphore since the last one. | Wait on the loads' semaphore, once per round of loads. |
 | `[TOGSim] TOG <so>: work-item 0 (key 0) computes tile id 1, which the cycle table does not hold (it has 1 tile ids, 0 to 0)` | 1 | A `togsim_compute` names a `tile_id` at or beyond the number of rows of the cycle table. | Add the row, or fix the `tile_id`. |
 | `[TOGSim] --tog_so needs --cycle_table: the TOG's computes take their cycles from it` | 1 | No `--cycle_table`. | Give the table. |

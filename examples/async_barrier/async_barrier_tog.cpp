@@ -1,5 +1,5 @@
-// Two async loads, A and B, on one semaphore that one wait covers, then a compute that reads both and a store.
-// -DSYNC makes the loads synchronous, with no wait; -DTWO_STEPS first computes PARTIAL from A alone. Its dispatch
+// Two loads, A and B, on one semaphore that one wait covers, then a compute that reads both and a store.
+// -DWAIT_EACH waits for each load before the next; -DTWO_STEPS first computes PARTIAL from A alone. Its dispatch
 // states its spad: the four buffers, 4 x 16384 bytes over tpuv6e's 128 lanes.
 #include "togsim.hpp"
 using namespace togsim;
@@ -15,18 +15,16 @@ struct AsyncBarrier : Tog<AsyncBarrier> {
 
   void entry(Kernel& k) const { dispatch<&AsyncBarrier::body>(k, {.spad = SPAD}); }
 
-  // An async load is done once its requests are sent; the wait is done once the data of every load that signaled
-  // its semaphore has arrived.
+  // A load is done once its requests are sent; the wait is done once the data of every load that signaled its
+  // semaphore has arrived.
   void body(Item& w) const {
-#if defined(SYNC)
-    load(w, {.src = LHS, .dst = A});
-    load(w, {.src = RHS, .dst = B});
-#else
     Semaphore ab = semaphore(w);
     load(w, {.src = LHS, .dst = A, .sem = ab});
-    load(w, {.src = RHS, .dst = B, .sem = ab});
+#if defined(WAIT_EACH)
     wait(w, {.sem = ab});
 #endif
+    load(w, {.src = RHS, .dst = B, .sem = ab});
+    wait(w, {.sem = ab});
 #if defined(TWO_STEPS)
     compute(w, {.node = STEP, .reads = {A}, .writes = {PARTIAL}});
     compute(w, {.node = STEP, .reads = {PARTIAL, B}, .writes = {OUT}});

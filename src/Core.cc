@@ -29,11 +29,8 @@ cycle_type Core::split_compute_cycles(const std::shared_ptr<Instruction>& inst) 
 
 void Core::apply_due(const DueAction& a) {
   switch (a.kind) {
-    case DueAction::ComputeFree:
-      _issue_dirty = true;
-      break;
     case DueAction::WakeBar: {
-      auto bar = a.bar;            // async load data arrived -> fire its MEMORY_BAR
+      auto bar = a.bar;            // a load's data arrived -> fire its MEMORY_BAR
       if (bar->get_opcode() == Opcode::MEMORY_BAR && !bar_released(bar)) break;
       finish_instruction(bar);
       break;
@@ -48,7 +45,7 @@ void Core::apply_due(const DueAction& a) {
   }
 }
 
-// A MEMORY_BAR is released once every async load it waits has arrived, and only once:
+// A MEMORY_BAR is released once every load it waits has arrived, and only once:
 // two of its loads arriving in the same cycle each schedule a WakeBar.
 bool Core::bar_released(const std::shared_ptr<Instruction>& bar) {
   if (bar->finished) return false;
@@ -83,13 +80,7 @@ void Core::issue(std::shared_ptr<Tile> op) {
     core_trace_log::trace_tile_scheduled(_core_cycle, _id,
                                          TraceLogTag::pad15(TraceLogTag::kTileScheduled),
                                          op->get_spad(), max_dispatch(op));
-  for (const auto& inst : op->get_instructions()) {
-    inst->set_owner_dirty(&_issue_dirty);   // dep-resolved enqueues re-arm THIS core
-    if (inst->is_ready())
-      op->enqueue_ready(inst);
-  }
   _tiles.push_back(std::move(op));
-  _issue_dirty = true;   // new dispatch -> re-arm
 }
 
 void Core::release_spad(const std::shared_ptr<Tile>& tile) {
@@ -143,12 +134,8 @@ void Core::dma_cycle() {
     std::shared_ptr<Instruction>& instruction = _dma_finished_queue.at(0);
     assert(instruction->get_waiting_request()==0);
 
-    /* Finish DMA read instruction */
-    if (instruction->is_dma_read() && !instruction->is_async_dma())
-      finish_instruction(instruction);
-
-    /* Set tag table of async dma load */
-    if (instruction->is_dma_read() && instruction->is_async_dma()) {
+    /* A load's data has arrived: set its tag and wake the MEMORY_BARs waiting for it */
+    if (instruction->is_dma_read()) {
       auto& key = instruction->get_tag_id();
       assert(!_dma.get_tag_finish(instruction->subgraph_id, key));
       spdlog::trace(
@@ -183,19 +170,12 @@ void Core::dma_cycle() {
                               DueAction{DueAction::StoreDrained, nullptr});
         }
         finish_instruction(finished_inst);
-      } else if (finished_inst->is_dma_read() && finished_inst->is_async_dma()) {
-        /* Register tag table for async dma load; see TraceLogTag::kAsyncDmaAllRequestsIssued */
+      } else if (finished_inst->is_dma_read()) {
+        /* A load is done once its requests are sent; see TraceLogTag::kAsyncDmaAllRequestsIssued */
         finish_instruction(finished_inst, InstFinishTraceTag::DmaIssueComplete);
-      } else if(!finished_inst->is_dma_read()) {
+      } else {
         core_trace_log::log_error_dma_instruction_invalid(_core_cycle, _id);
         exit(EXIT_FAILURE);
-      } else if (finished_inst->get_opcode() == Opcode::MEMORY_BAR) {
-        if (core_trace_log::trace_enabled()) core_trace_log::trace_instruction_line(_core_cycle,
-                                               _id,
-                                               TraceLogTag::pad15(TraceLogTag::kInstructionFinished),
-                                               finished_inst->get_global_inst_id(),
-                                               core_trace_log::format_instruction_detail_line(
-                                                   *finished_inst));
       }
       /*Pass to waiting queue */
       _dma_waiting_queue[finished_inst.get()] = std::move(finished_inst);
@@ -229,6 +209,104 @@ void Core::dma_cycle() {
     _stat_dma_cycle++;
 }
 
+// In-order issue of one work-item: its head issues when no blocker is pending and its unit
+// takes it. A compute with cycles waits for the compute in flight (another work-item's) and,
+// once issued, blocks its work-item until it finishes; a DMA always goes to its engine queue
+// and the work-item goes on; a wait issues once its loads have sent their requests, and blocks
+// its work-item until their data has arrived (it finishes at once if it all has). A zero-cycle compute finishes
+// at issue and does not take the core's issue slot: the next head is tried in the same
+// cycle. True if an instruction took the slot.
+bool Core::issue_head(Tile& tile) {
+  auto& program = tile.get_instructions();
+  while (tile.pc < program.size() && !tile.blocked()) {
+    std::shared_ptr<Instruction>& inst = program[tile.pc];
+
+    switch (inst->get_opcode()) {
+      case Opcode::MOVIN:
+        if (core_trace_log::trace_enabled()) core_trace_log::trace_instruction_line(_core_cycle,
+                                                 _id,
+                                                 TraceLogTag::pad15(TraceLogTag::kInstructionIssued),
+                                                 inst->get_global_inst_id(),
+                                                 core_trace_log::format_dma_inst_issued_trace_line(
+                                                     *inst));
+        _dma.register_tag(inst->subgraph_id, inst->get_tag_id());
+        _ld_inst_queue.push(inst);
+        break;
+      case Opcode::MOVOUT:
+        if (core_trace_log::trace_enabled()) core_trace_log::trace_instruction_line(_core_cycle,
+                                                 _id,
+                                                 TraceLogTag::pad15(TraceLogTag::kInstructionIssued),
+                                                 inst->get_global_inst_id(),
+                                                 core_trace_log::format_dma_inst_issued_trace_line(
+                                                     *inst));
+        _st_inst_queue.push(inst);
+        break;
+      case Opcode::COMP: {
+        if (inst->get_compute_cycle() > 0 && _core_cycle < _compute_busy_until) {
+          if (!inst->held_for_core) _stat_compute_stalls++;
+          inst->held_for_core = true;
+          return false;
+        }
+        inst->set_compute_cycle(split_compute_cycles(inst));
+        if (inst->get_compute_cycle() > 0 && !_vu_compute_pipeline.empty()
+            && _vu_compute_pipeline.back()->finish_cycle > _core_cycle) {
+          spdlog::error("[TOGSim] Core {} issued a compute at {} into a pipeline busy until {}",
+                        _id, _core_cycle, _vu_compute_pipeline.back()->finish_cycle);
+          exit(EXIT_FAILURE);
+        }
+        inst->finish_cycle = _core_cycle + inst->get_compute_cycle();
+        record_unit_window(inst);
+        if (inst->get_compute_cycle() == 0) {   // finishes at issue, takes no slot
+          inst->finish_instruction();
+          count_unit_admitted(inst);
+          tile.inc_finished_inst();
+          _stat_tot_skipped_inst.at(static_cast<size_t>(inst->get_opcode()))++;
+          tile.pc++;
+          continue;
+        }
+        if (core_trace_log::trace_enabled()) core_trace_log::trace_instruction_line(_core_cycle,
+                                                 _id,
+                                                 TraceLogTag::pad15(TraceLogTag::kInstructionIssued),
+                                                 inst->get_global_inst_id(),
+                                                 core_trace_log::format_instruction_detail_line(*inst));
+        _vu_compute_pipeline.push(inst);
+        _compute_busy_until = inst->finish_cycle;
+        break;
+      }
+      case Opcode::MEMORY_BAR: {
+        if (!inst->waited_loads_sent()) return false;
+        auto& keys = inst->get_wait_keys();
+        bool pending = false;
+        for (auto& key : keys)
+          pending |= _dma.get_tag_finish(inst->subgraph_id, key) == 0;
+        for (auto& key : keys) {
+          uint32_t finished = _dma.get_tag_finish(inst->subgraph_id, key);
+          if (finished == 0) _dma.register_tag_waiter(inst->subgraph_id, key, inst);
+          else _dma.mark_tag_used(inst->subgraph_id, key);
+        }
+        if (!pending) finish_instruction(inst);
+        if (core_trace_log::trace_enabled()) core_trace_log::trace_instruction_line(_core_cycle,
+                                                 _id,
+                                                 TraceLogTag::pad15(TraceLogTag::kInstructionIssued),
+                                                 inst->get_global_inst_id(),
+                                                 core_trace_log::format_instruction_detail_line(*inst));
+        break;
+      }
+      default:
+        core_trace_log::log_error_undefined_opcode();
+        exit(EXIT_FAILURE);
+    }
+
+    // Issued: a compute that has not finished, or a wait whose loads have not all arrived, blocks the next head.
+    const auto op = inst->get_opcode();
+    if ((op == Opcode::MEMORY_BAR || op == Opcode::COMP) && !inst->finished) tile.blocker = inst;
+    _stat_inst_count.at(static_cast<size_t>(op))++;
+    tile.pc++;
+    return true;
+  }
+  return false;
+}
+
 void Core::cycle() {
   /* Run compute unit and DMA unit */
   compute_cycle();
@@ -237,128 +315,12 @@ void Core::cycle() {
   /* Increase core cycle counter */
   _core_cycle++;
 
-  process_due_events();  // compute frees + DMA-arrival wakeups due this cycle
+  process_due_events();  // DMA-arrival wakeups and ready latencies due this cycle
 
-  /* Iterate tile while an instruction is issued */
+  // One issue per core per cycle: the first work-item (in dispatch order) whose head issues.
   bool issued = false;
-
-  // Re-arm gate: skip the scan unless _issue_dirty was set since the last scan (a
-  // ready-set grow or a resource free; else it re-walks the same blocked instructions
-  // and issues nothing). Issue-identical.
-  if (_issue_dirty) {
-  _issue_dirty = false;
-
-  for (int i=0; i<_tiles.size() && !issued; i++) {
-    auto& instructions = _tiles[i]->get_ready_instructions();
-    for (auto it=instructions.begin(); it!=instructions.end();) {
-      auto& inst = *it;
-
-      switch (inst->get_opcode()) {
-        case Opcode::MOVIN:
-          if (core_trace_log::trace_enabled()) core_trace_log::trace_instruction_line(_core_cycle,
-                                                   _id,
-                                                   TraceLogTag::pad15(TraceLogTag::kInstructionIssued),
-                                                   inst->get_global_inst_id(),
-                                                   core_trace_log::format_dma_inst_issued_trace_line(
-                                                       *inst));
-          _dma.register_tag(inst->subgraph_id, inst->get_tag_id());
-          _ld_inst_queue.push(inst);
-          issued = true;
-          break;
-        case Opcode::MOVOUT:
-          if (core_trace_log::trace_enabled()) core_trace_log::trace_instruction_line(_core_cycle,
-                                                   _id,
-                                                   TraceLogTag::pad15(TraceLogTag::kInstructionIssued),
-                                                   inst->get_global_inst_id(),
-                                                   core_trace_log::format_dma_inst_issued_trace_line(
-                                                       *inst));
-          _st_inst_queue.push(inst);
-          issued = true;
-          break;
-        case Opcode::COMP:
-          {
-            if (inst->get_compute_cycle() > 0 && _core_cycle < _compute_busy_until) {
-              if (!inst->held_for_core) _stat_compute_stalls++;
-              inst->held_for_core = true;
-              break;
-            }
-            inst->set_compute_cycle(split_compute_cycles(inst));
-            auto& target_pipeline = _vu_compute_pipeline;
-            if (inst->get_compute_cycle() > 0 && !target_pipeline.empty()
-                && target_pipeline.back()->finish_cycle > _core_cycle) {
-              spdlog::error("[TOGSim] Core {} issued a compute at {} into a pipeline busy until {}",
-                            _id, _core_cycle, target_pipeline.back()->finish_cycle);
-              exit(EXIT_FAILURE);
-            }
-            inst->finish_cycle = _core_cycle + inst->get_compute_cycle();
-            record_unit_window(inst);
-            // release the occupancy (ISSUE) dependents so a successor overlaps this op.
-            inst->fire(DepEvent::ISSUE);
-
-            if (inst->get_compute_cycle() == 0) {
-              inst->finish_instruction();
-              count_unit_admitted(inst);
-              static_cast<Tile*>(inst->get_owner())->inc_finished_inst();
-              _stat_tot_skipped_inst.at(static_cast<size_t>(inst->get_opcode()))++;
-              it = instructions.erase(it);   // erase returns the next iterator; the
-              continue;                      // old code fell through to it++ on the
-                                             // erased (invalidated) iterator -> UB
-            } else {
-              if (core_trace_log::trace_enabled()) core_trace_log::trace_instruction_line(_core_cycle,
-                                                       _id,
-                                                       TraceLogTag::pad15(
-                                                           TraceLogTag::kInstructionIssued),
-                                                       inst->get_global_inst_id(),
-                                                       core_trace_log::format_instruction_detail_line(
-                                                           *inst));
-              target_pipeline.push(inst);
-              _compute_busy_until = inst->finish_cycle;
-              _due_events.emplace(inst->finish_cycle, DueAction{DueAction::ComputeFree, nullptr});
-              issued = true;
-            }
-          }
-          break;
-        case Opcode::MEMORY_BAR:
-          {
-            auto& keys = inst->get_wait_keys();
-            bool pending = false;
-            for (auto& key : keys)
-              pending |= _dma.get_tag_finish(inst->subgraph_id, key) == 0;
-            for (auto& key : keys) {
-              uint32_t finished = _dma.get_tag_finish(inst->subgraph_id, key);
-              if (finished == 0) _dma.register_tag_waiter(inst->subgraph_id, key, inst);
-              else _dma.mark_tag_used(inst->subgraph_id, key);
-            }
-            if (!pending) finish_instruction(inst);
-            if (core_trace_log::trace_enabled()) core_trace_log::trace_instruction_line(_core_cycle,
-                                                     _id,
-                                                     TraceLogTag::pad15(
-                                                         TraceLogTag::kInstructionIssued),
-                                                     inst->get_global_inst_id(),
-                                                     core_trace_log::format_instruction_detail_line(
-                                                         *inst));
-            issued = true;
-          }
-          break;
-        default:
-          core_trace_log::log_error_undefined_opcode();
-          exit(EXIT_FAILURE);
-      }
-
-      if (issued) {
-        _stat_inst_count.at(static_cast<size_t>(inst->get_opcode()))++;
-        instructions.erase(it);
-        break;
-      }
-      it++;   // did not issue: a compute held by the one in flight
-    }
-  }
-
-  // Keep dirty after an issue: the scan breaks at the first issue (!issued loop
-  // guard), so ready instructions in later tiles were not scanned this cycle. Needed
-  // for that early-break even when the issue woke no new dependent.
-  if (issued) _issue_dirty = true;
-  }  // if (_issue_dirty)
+  for (size_t i = 0; i < _tiles.size() && !issued; i++)
+    issued = issue_head(*_tiles[i]);
 
   /* Remove finshed tiles */
   bool retry = true;
@@ -414,13 +376,31 @@ void Core::finish_instruction(std::shared_ptr<Instruction>& inst, InstFinishTrac
 bool Core::has_inflight() {
   // running() without the "_tiles.size() > 0" term: work that will produce a
   // finish event on its own (so the sim is NOT frozen). If this is false but
-  // tiles remain, only stalled ready instructions are left.
+  // tiles remain, only work-items whose heads cannot issue are left.
   if (!_vu_compute_pipeline.empty()) return true;
   if (!_dma_waiting_queue.empty() || !_dma_finished_queue.empty()) return true;
   if (_dma_ready_pending) return true;
   if (!_dma.empty()) return true;
   if (!_ld_inst_queue.empty() || !_st_inst_queue.empty()) return true;
   return false;
+}
+
+void Core::print_work_items() const {
+  for (size_t i = 0; i < _tiles.size(); i++) {
+    const Tile& tile = *_tiles[i];
+    Instruction* head = tile.head();
+    const std::string blocker = tile.blocker
+        ? fmt::format("{} #{}{}", opcode_to_string(tile.blocker->get_opcode()), tile.blocker->get_global_inst_id(),
+                      tile.blocker->finished ? " (finished)" : "")
+        : std::string("none");
+    if (head)
+      spdlog::error("[Simulator]   core {} work-item {}: head pc {} of {}: {} #{}; blocker {}",
+                    _id, i, tile.pc, tile.get_instructions().size(), opcode_to_string(head->get_opcode()),
+                    head->get_global_inst_id(), blocker);
+    else
+      spdlog::error("[Simulator]   core {} work-item {}: all {} instructions issued; blocker {}",
+                    _id, i, tile.get_instructions().size(), blocker);
+  }
 }
 
 bool Core::running() {
@@ -474,10 +454,6 @@ void Core::push_memory_response(mem_fetch* response) {
   }
   _stat_mem_response++;
   delete response;
-}
-
-bool Core::can_issue_compute(std::shared_ptr<Instruction>& inst) {
-  return inst->is_ready();
 }
 
 void Core::print_stats() {

@@ -43,21 +43,17 @@ typedef enum {
   TOGSIM_DMA_STORE = 1,  // SRAM -> DRAM (MOVOUT)
 } togsim_dma_dir;
 
-// Emit a DMA. `offset` is an ELEMENT offset into tensor `arg_id`; null
-// `strides` => contiguous. `is_async` => it finishes at ISSUE and signals semaphore
-// `sem` with its element count; the barrier on `sem` gates consumers. `read_bufs`/
-// `write_bufs` name the buffer ids it depends on and fills: a store drains read_bufs[0], and
-// an indirect store's index buffer, read for addresses only, follows it. A store's `sem` is ignored (its waits are not lowered).
-// `element_offsets` (a gather or scatter): one ELEMENT offset per element of the tile, row-major
-// over `dims`, added to that element's address; `n_offsets` is the tile's element count. Null
-// and 0: a dense tile.
+// Emit a DMA. `offset` is an ELEMENT offset into tensor `arg_id`; null `strides` => contiguous. `buf` is the buffer
+// id a load fills or a store drains. A DMA issues in its work-item's call order and does not hold the work-item. A
+// load signals semaphore `sem` with its element count: the togsim_memory_barrier on `sem` waits for its data, and
+// nothing reads `buf` before that barrier. A store ignores `sem`. `element_offsets` (a gather or scatter): one ELEMENT
+// offset per element of the tile, row-major over `dims`, added to that element's address; `n_offsets` is the tile's
+// element count. Null and 0: a dense tile.
 
 void togsim_dma(EmitCtx* ctx, int32_t dir, int32_t arg_id,
                 uint64_t offset, int32_t ndim, const int64_t* dims,
                 const int64_t* strides, int32_t elem_bits,
-                int32_t is_async, uint64_t sem,
-                const int64_t* read_bufs, int32_t n_read,
-                const int64_t* write_bufs, int32_t n_write,
+                uint64_t sem, int64_t buf,
                 const int64_t* element_offsets, int64_t n_offsets);
 
 // The record of runtime attribute `id` for the work-item being run, as the functional run left
@@ -66,16 +62,17 @@ void togsim_dma(EmitCtx* ctx, int32_t dir, int32_t arg_id,
 const int64_t* togsim_runtime_attribute(EmitCtx* ctx, int32_t id, int32_t* rank, const int64_t** extents);
 
 // Emit a fixed-size tile compute. Cost comes from the tile_id->cycle table, not from `dims`.
-// `compute_type` must be 0: the compute holds the core for its cycles. TOGSim refuses a TOG that
-// passes any other value (1, 2 and 3 were the removed typed grouping).
+// It holds its work-item until it finishes: the work-item's next instruction issues after its cycles. The core
+// runs one compute at a time, so another work-item's compute waits for it; that work-item's DMAs and waits do not.
+// `compute_type` must be 0. TOGSim refuses a TOG that passes any other value (1, 2 and 3 were the removed typed
+// grouping).
 void togsim_compute(EmitCtx* ctx, uint64_t tile_id, int32_t compute_type,
                     int32_t ndim, const int64_t* dims,
                     const int64_t* read_bufs, int32_t n_read,
                     const int64_t* write_bufs, int32_t n_write);
 
-// The explicit async-DMA sync: waits every async load signaled on `sem`
-// since its last wait, whose element counts must sum to `expected`, and becomes the
-// last writer of their buffers. A sync dma blocks to arrival and needs no barrier.
+// Waits every load signaled on `sem` since its last wait, whose element counts must sum to `expected`: it holds its
+// work-item until their data has arrived, and their buffers are read only after it.
 void togsim_memory_barrier(EmitCtx* ctx, uint64_t sem, int64_t expected);
 
 // A parallel work-item body, outlined by the compiler: `iv` holds the

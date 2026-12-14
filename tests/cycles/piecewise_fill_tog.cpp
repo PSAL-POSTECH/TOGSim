@@ -23,10 +23,13 @@ struct PiecewiseFill : Tog<PiecewiseFill> {
   }
 
   void tile(Item& w, const At& a) const {
+    Semaphore ready = semaphore(w);
     const int64_t base = a.i * ROWS * COLS;
     for (int k = 0; k < 2; k++) {
-      for (int64_t p = 0; p < ROWS / PIECE_ROWS; p++)
-        load(w, {.src = piece(0, base + p * PIECE_ROWS * COLS), .dst = IN});
+      for (int64_t p = 0; p < ROWS / PIECE_ROWS; p++) {
+        load(w, {.src = piece(0, base + p * PIECE_ROWS * COLS), .dst = IN, .sem = ready});
+        wait(w, {.sem = ready});
+      }
       if (k == 0) compute(w, {.node = STEP, .reads = {IN}, .writes = {OUT}});
       else compute(w, {.node = STEP, .reads = {IN, OUT}, .writes = {OUT}});
     }

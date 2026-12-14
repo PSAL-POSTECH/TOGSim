@@ -65,7 +65,8 @@ struct Elem {
 };
 constexpr Elem u8{8, 0}, i8{8, 1}, i16{16, 2}, f16{16, 3}, bf16{16, 4}, i32{32, 5}, f32{32, 6}, i64{64, 7}, f64{64, 8};
 
-// A buffer: an id that orders the calls naming it. It has no size: a work-item's spad is its dispatch's `.spad`.
+// A buffer: an id that names what a call fills, drains, reads or writes; TOGSim checks that a loaded buffer is read
+// only after a wait on its load's semaphore. It has no size: a work-item's spad is its dispatch's `.spad`.
 struct Buf {
   int64_t id;
 };
@@ -101,7 +102,7 @@ struct Gather {
 
 // What a DMA moves: `dims` elements of kernel argument `ptr` (its line of tog_tensor_bytes.txt), of type `type`,
 // `strides` elements apart, from `offset` elements into it, each element further moved by `gather` when it names an
-// attribute (the index buffer still goes in Load.after or Store.also).
+// attribute.
 struct Desc {
   int32_t ptr;
   Elem type;
@@ -138,18 +139,15 @@ constexpr int32_t SEMAPHORES = 64;
 uint64_t items_ = 0;
 struct Ops_;
 
-// A semaphore made by semaphore(w) or load_async(...): a handle only its Item signals and waits.
-// Semaphore() is no semaphore: a Load with it is synchronous.
+// A semaphore made by semaphore(w): a handle only its Item signals and waits. It has no default: a load without
+// `.sem` does not compile.
 class Semaphore {
- public:
-  Semaphore() = default;
-
  private:
   friend class Item;
   friend struct Ops_;
   constexpr Semaphore(int32_t slot, uint64_t item) : slot_(slot), item_(item) {}
-  int32_t slot_ = -1;
-  uint64_t item_ = 0;
+  int32_t slot_;
+  uint64_t item_;
 };
 
 // One run of a work-item, serial 1, 2, ... in construction order, and its semaphores, ABI sem ids 1, 2, ... in
@@ -168,7 +166,7 @@ class Item {
   }
   void check_(Semaphore s) const {
     if (s.item_ != serial_)
-      fail_("a semaphore this work-item did not make with semaphore() or load_async()");
+      fail_("a semaphore this work-item did not make with semaphore()");
   }
   void signal_(Semaphore s, int64_t elements) {
     check_(s);
@@ -213,7 +211,6 @@ class Kernel {
 struct Ops_ {
   static EmitCtx* ctx(Item& w) { return w.c_; }
   static Semaphore make(Item& w) { return w.make_(); }
-  static bool none(Semaphore s) { return s.slot_ == -1; }
   static void signal(Item& w, Semaphore s, int64_t e) { w.signal_(s, e); }
   static int64_t wait(Item& w, Semaphore s) { return w.wait_(s); }
   static uint64_t id(Semaphore s) { return (uint64_t)s.slot_ + 1; }
@@ -342,61 +339,43 @@ inline std::vector<int64_t> element_offsets_(Item& w, const Desc& d) {
   return offsets;
 }
 
-inline void dma_(Item& w, int32_t dir, const Desc& at, int32_t async, uint64_t sem, const std::vector<Buf>& read,
-                 const std::vector<Buf>& written) {
-  const std::vector<int64_t> reads = ids_(read), writes = ids_(written);
+inline void dma_(Item& w, int32_t dir, const Desc& at, uint64_t sem, Buf buf) {
+  const int64_t id = ids_({buf})[0];
   if (at.dims.n < 1) fail_("a DMA with no dims");
   if (at.strides.n != at.dims.n) fail_("a DMA gives another count of strides than of dims");
   if (at.type.bits < 8 || at.type.bits % 8) fail_("a DMA's descriptor has no byte-sized element type");
   const bool gathers = at.gather.attribute.id != -1 || at.gather.attribute.rank != 0;
   const std::vector<int64_t> offsets = gathers ? element_offsets_(w, at) : std::vector<int64_t>{};
   togsim_dma(Ops_::ctx(w), dir, at.ptr, (uint64_t)at.offset, at.dims.n, at.dims.v, at.strides.v, at.type.bits,
-             async, sem, reads.empty() ? nullptr : reads.data(), (int32_t)reads.size(),
-             writes.empty() ? nullptr : writes.data(), (int32_t)writes.size(),
-             gathers ? offsets.data() : nullptr, gathers ? (int64_t)offsets.size() : 0);
+             sem, id, gathers ? offsets.data() : nullptr, gathers ? (int64_t)offsets.size() : 0);
 }
 
 // A new semaphore: load(w, {..., .sem = s}) signals it, wait(w, {.sem = s}) waits for those loads.
 inline Semaphore semaphore(Item& w) { return Ops_::make(w); }
 
-// DRAM -> spad: `src` into `dst`. With `sem` it signals that semaphore and is done once its requests are sent, else
-// once its data has arrived. `after`: buffers it must follow (an index it reads, a buffer it must not overtake).
+// DRAM -> spad: `src` into `dst`, signaling `sem`. It issues in call order and does not hold the work-item: the next
+// call issues while its data is on the way. A wait on `sem` holds the work-item until its data has arrived, and `dst`
+// is read only after that wait.
 struct Load {
   Desc src;
   Buf dst;
-  Semaphore sem = Semaphore();
-  std::vector<Buf> after = {};
+  Semaphore sem;
 };
 inline void load(Item& w, const Load& l) {
-  if (Ops_::none(l.sem)) {
-    dma_(w, TOGSIM_DMA_LOAD, l.src, 0, 0, l.after, {l.dst});
-    return;
-  }
   Ops_::signal(w, l.sem, elements_(l.src.dims));
-  dma_(w, TOGSIM_DMA_LOAD, l.src, 1, Ops_::id(l.sem), l.after, {l.dst});
+  dma_(w, TOGSIM_DMA_LOAD, l.src, Ops_::id(l.sem), l.dst);
 }
 
-// One async load on a semaphore of its own, returned.
-inline Semaphore load_async(Item& w, const Load& l) {
-  if (!Ops_::none(l.sem)) fail_("load_async makes its own semaphore: give it no .sem");
-  Semaphore s = semaphore(w);
-  load(w, Load{l.src, l.dst, s, l.after});
-  return s;
-}
-
-// spad -> DRAM: `src` into `dst`. `also`: further buffers it reads (an indirect store's index buffer) or follows.
+// spad -> DRAM: `src` into `dst`. It issues in call order and does not hold the work-item: a compute before it that
+// wrote `src` has finished, as every compute holds the work-item until it finishes.
 struct Store {
   Buf src;
   Desc dst;
-  std::vector<Buf> also = {};
 };
-inline void store(Item& w, const Store& s) {
-  std::vector<Buf> read{s.src};
-  read.insert(read.end(), s.also.begin(), s.also.end());
-  dma_(w, TOGSIM_DMA_STORE, s.dst, 0, 0, read, {});
-}
+inline void store(Item& w, const Store& s) { dma_(w, TOGSIM_DMA_STORE, s.dst, 0, s.src); }
 
-// Waits for every load that signaled `sem` since its last wait; later loads may signal it again.
+// Waits for every load that signaled `sem` since its last wait: it holds its work-item's next call until their data
+// has arrived. Later loads may signal `sem` again.
 struct Wait {
   Semaphore sem;
 };
@@ -406,7 +385,8 @@ inline void wait(Item& w, const Wait& x) {
 }
 
 // A compute of `node` at row `node.id + node.count * variant` of the cycle and unit tables (a short last tile, or
-// one of gem5's calls); it reads `reads` and writes `writes`.
+// one of gem5's calls); it reads `reads` and writes `writes`. It holds its work-item until it finishes: the next call
+// issues after its cycles. Another work-item's calls go on meanwhile, and its computes wait for this one.
 struct Compute {
   Node node;
   int64_t variant = 0;

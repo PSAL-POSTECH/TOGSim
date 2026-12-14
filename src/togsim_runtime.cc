@@ -86,9 +86,7 @@ void togsim_dispatch(EmitCtx* ctx, togsim_tile_fn fn, int64_t* iv, int32_t n_iv,
 void togsim_dma(EmitCtx* ctx, int32_t dir, int32_t arg_id,
                 uint64_t offset, int32_t ndim, const int64_t* dims,
                 const int64_t* strides, int32_t elem_bits,
-                int32_t is_async, uint64_t sem,
-                const int64_t* read_bufs, int32_t n_read,
-                const int64_t* write_bufs, int32_t n_write,
+                uint64_t sem, int64_t buf,
                 const int64_t* element_offsets, int64_t n_offsets) {
   uint64_t base = (arg_id >= 0 && arg_id < ctx->n_tensors)
                       ? ctx->tensor_base[arg_id] : 0;
@@ -100,18 +98,15 @@ void togsim_dma(EmitCtx* ctx, int32_t dir, int32_t arg_id,
                              std::to_string(elements) + " elements");
   togsim::TraceRec r = blank(togsim::TraceRec::DMA, ctx->cur_core);
   r.dir = dir; r.arg_id = arg_id; r.elem_bits = elem_bits;
-  r.is_async = is_async; r.addr = addr; r.sem = sem;
+  r.addr = addr; r.sem = sem;
   if (element_offsets) r.element_offsets.assign(element_offsets, element_offsets + n_offsets);
   if (dims) r.dims.reserve(ndim);
   if (strides) r.strides.reserve(ndim);
-  r.read_bufs.reserve(n_read);
-  r.write_bufs.reserve(n_write);
   for (int32_t i = 0; i < ndim; ++i) {
     if (dims) r.dims.push_back(dims[i]);
     if (strides) r.strides.push_back(strides[i]);
   }
-  for (int32_t i = 0; i < n_read; ++i) r.read_bufs.push_back(read_bufs[i]);
-  for (int32_t i = 0; i < n_write; ++i) r.write_bufs.push_back(write_bufs[i]);
+  (dir == TOGSIM_DMA_STORE ? r.read_bufs : r.write_bufs).push_back(buf);   // a store drains `buf`, a load fills it
   emit_rec(ctx, r);
 }
 

@@ -30,36 +30,21 @@ std::string opcode_to_string(Opcode opcode) {
     }
 }
 
-Instruction::Instruction(Opcode opcode, cycle_type compute_cycle, size_t num_parents,
+Instruction::Instruction(Opcode opcode, cycle_type compute_cycle,
             addr_type dram_addr, std::vector<size_t> tile_size, std::vector<int> tile_stride, size_t elem_bits,
             std::vector<int64_t> tag_idx_list, std::vector<int64_t> tag_stride_list,
             std::vector<int64_t> accum_tag_idx_list)
   // The vectors are taken by value, so move them into the members: copying them
   // allocated a second buffer per vector for every DMA and barrier instruction.
-  : opcode(opcode), compute_cycle(compute_cycle), ready_counter(num_parents), dram_addr(dram_addr),
+  : opcode(opcode), compute_cycle(compute_cycle), dram_addr(dram_addr),
     tile_size(std::move(tile_size)), tile_stride(std::move(tile_stride)), _elem_bits(elem_bits),
     _tag_idx_list(std::move(tag_idx_list)), _tag_stride_list(std::move(tag_stride_list)),
     _accum_tag_idx_list(std::move(accum_tag_idx_list)) {
   _global_inst_id = _next_global_inst_id++;
   assert(_tag_idx_list.size()==_tag_stride_list.size());
-  _tile_numel = 1;
-  for (auto dim : this->tile_size)   // the parameter was moved from
-    _tile_numel *= dim;
-}
-
-Instruction::Instruction(Opcode opcode)
-  : opcode(opcode) {
-  _global_inst_id = _next_global_inst_id++;
-  _tile_numel = 1;
-}
-
-bool DepLess::operator()(const std::shared_ptr<Instruction>& a,
-                         const std::shared_ptr<Instruction>& b) const {
-  return a->get_global_inst_id() < b->get_global_inst_id();
 }
 
 void Instruction::finish_instruction() {
-  fire(DepEvent::DONE);   // latency consumers
   finished = true;
 }
 
@@ -84,10 +69,6 @@ void Instruction::prepare_tag_key() {
   for (auto accum_dim : _accum_tag_idx_list)
     _tag_key.push_back(accum_dim);
   _tag_key.push_back(key_offset);
-}
-
-void Instruction::print() {
-  spdlog::info("{}", opcode_to_string(opcode));
 }
 
 // The dram_req_size-aligned requests of the tile, row-major over its (up to 4) dims. A gather or

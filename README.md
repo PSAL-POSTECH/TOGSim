@@ -8,7 +8,8 @@ and a vector unit, DRAM, an interconnect), and reports the total cycles, how bus
 how much DRAM bandwidth the kernel used.
 
 A TOG moves no data and contains no timing. What one compute costs comes from a table you supply.
-The calls are the nodes of the graph, and the scratchpad buffers they read and write are its edges.
+A work-item's calls run in the order it makes them: a compute and a wait hold the work-item until
+they are done, and loads and stores go on in the background.
 
 ```
   a compiler, or you by hand
@@ -72,7 +73,7 @@ The kernel took 2437 cycles of the core clock on that machine.
 
 ```cpp
 // The smallest TOG: one work-item loads a 64x64 f32 tile of tensor 0 into IN, computes OUT from it (tile 0 of the
-// cycle table), and stores OUT to tensor 1. Each call is one modeled instruction; the buffers order them. Its
+// cycle table), and stores OUT to tensor 1. Each call is one modeled instruction, issued in call order. Its
 // dispatch states its spad: IN and OUT, 2 x 16384 bytes over tpuv6e's 128 lanes.
 #include "togsim.hpp"
 using namespace togsim;
@@ -88,7 +89,9 @@ struct Hello : Tog<Hello> {
   void entry(Kernel& k) const { dispatch<&Hello::body>(k, {.spad = SPAD}); }
 
   void body(Item& w) const {
-    load(w, {.src = SRC, .dst = IN});
+    Semaphore ready = semaphore(w);
+    load(w, {.src = SRC, .dst = IN, .sem = ready});
+    wait(w, {.sem = ready});
     compute(w, {.node = STEP, .reads = {IN}, .writes = {OUT}});
     store(w, {.src = OUT, .dst = DST});
   }
@@ -97,8 +100,10 @@ struct Hello : Tog<Hello> {
 
 - **`entry`** runs once and dispatches each work-item, the unit of parallelism: a body bound to
   one core.
-- **The buffers order the instructions.** An instruction waits only for the earlier one that wrote
-  a buffer it reads. A buffer is an id and nothing else.
+- **Call order is the order.** A work-item's instructions issue in call order. A compute and a
+  wait block the work-item until they are done; a load and a store issue and the work-item goes
+  on, and a load's data is read only after a wait on its semaphore. A buffer is an id and nothing
+  else.
 - **A dispatch states its spad.** `.spad` is the most bytes per lane its work-item holds in the
   scratchpad at once; it is all TOGSim knows of the spad.
 
@@ -111,7 +116,7 @@ Three files go with it:
 | `tog_unit_table.tsv`, `--unit_table` | `0<TAB>TPUV6E_MXU.rows<TAB>rows<TAB>1<TAB>128`<br>`0<TAB>Vpu<TAB>cycles<TAB>1<TAB>100` | What each hardware unit did during one run of row 0. |
 
 [docs/tutorial.md](docs/tutorial.md) reads this TOG and its trace line by line, then builds up to
-asynchronous loads, many work-items, the array split and sessions.
+loads waited together, many work-items, the array split and sessions.
 
 ## Writing a TOG
 
@@ -129,9 +134,9 @@ matter; `examples/<name>/expected.txt` is that output.
 | Example | What it shows | Total cycles |
 |---|---|---|
 | `hello` | One load, one compute, one store. | 2437 |
-| `async_barrier` | Two asynchronous loads and the barrier that waits for them. | 2479 |
+| `async_barrier` | Two loads and the one wait for both. | 2479 |
 | `tiles` | Eight work-items on one, two and four cores. | 8301, 4824, 3086 |
-| `gemm` | Two kinds of compute, the unit table and the array split. | 2719 |
+| `gemm` | Two kinds of compute, the unit table and the array split. | 5675 |
 | `session` | Two kernels from a command stream, on one partition and on two. | 4916, 2483 |
 | `mistakes` | What TOGSim refuses, what it warns about, and what it does not notice. | |
 
