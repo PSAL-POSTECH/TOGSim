@@ -15,8 +15,8 @@ struct AsyncBarrier : Tog<AsyncBarrier> {
 
   void entry(Kernel& k) const { dispatch<&AsyncBarrier::body>(k, {.spad = SPAD}); }
 
-  // A load is done once its requests are sent; the wait is done once the data of every load that signaled its
-  // semaphore has arrived.
+  // A load is done once its requests are sent; the wait, a full wait, is done once its semaphore counts the bytes of
+  // every load on it, when their data has all arrived.
   void body(Item& w) const {
     Semaphore ab = semaphore(w);
     load(w, {.src = LHS, .dst = A, .sem = ab});

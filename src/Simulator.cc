@@ -239,9 +239,6 @@ void Simulator::cycle() {
   }
   for (int core_id = 0; core_id < _n_cores; core_id++)
     while (return_finished_tile(core_id)) {}
-  for (auto &core: _cores) {
-    core->check_tag();
-  }
 }
 
 bool Simulator::running() {

@@ -33,8 +33,7 @@ void warn_once(const std::string& line) {
   if (said.insert(line).second) spdlog::warn("{}", line);
 }
 
-// `uniq` is a per-DMA-record Core tag key, unique within its work-item; the barrier
-// that waits the dma's semaphore carries it among its wait keys.
+// `uniq` is a per-DMA-record tag key, unique within its work-item, that names the DMA in the trace.
 std::shared_ptr<Instruction> make_dma(const togsim::TraceRec& t, int64_t uniq) {
   Opcode op = (t.dir == 1) ? Opcode::MOVOUT : Opcode::MOVIN;
   std::vector<size_t> tile_size(t.dims.begin(), t.dims.end());
@@ -51,21 +50,21 @@ std::shared_ptr<Instruction> make_dma(const togsim::TraceRec& t, int64_t uniq) {
   return inst;
 }
 
-// A MEMORY_BAR waiting the tag keys of every load in `dmas` -- the Core's tag
-// table releases it at the LAST of their DATA-ready (resp-complete) events. It issues once those loads
-// have sent their requests (Core::issue_head). Named after the first.
-std::shared_ptr<Instruction> make_mem_bar(const std::vector<std::shared_ptr<Instruction>>& dmas) {
+// A MEMORY_BAR on `sem`: it issues once `loads`, its semaphore's loads since the wait before it, have sent their
+// requests, and lets its work-item go on once `sem` counts `bytes`, taking `consume` from it (Core::issue_head).
+// Named after `named`: the first of `loads`, or the semaphore's last load when there is none.
+std::shared_ptr<Instruction> make_mem_bar(const std::vector<std::shared_ptr<Instruction>>& loads, Instruction& named,
+                                          std::shared_ptr<Semaphore> sem, int64_t bytes, int64_t consume) {
   auto bar = std::make_shared<Instruction>(
       Opcode::MEMORY_BAR, 0, 0,
       std::vector<size_t>{}, std::vector<int>{}, 0,
       std::vector<int64_t>{0}, std::vector<int64_t>{1},
       std::vector<int64_t>{});
-  bar->set_addr_name(dmas.front()->get_addr_name(), dmas.front()->get_addr_id());
+  bar->set_addr_name(named.get_addr_name(), named.get_addr_id());
   bar->prepare_tag_key();
-  for (const auto& d : dmas) {
-    bar->add_wait_key(d->get_tag_id());
-    bar->add_waited_load(d);
-  }
+  for (const auto& load : loads) bar->add_waited_load(load);
+  bar->set_semaphore(std::move(sem));
+  bar->set_wait(bytes, consume);
   return bar;
 }
 
@@ -83,7 +82,7 @@ std::shared_ptr<Instruction> make_compute(const togsim::TraceRec& t) {
 
 // All builder state for one kernel, driven one dispatch tile at a time. Owned by
 // the TileGraph's tile source, so it survives between materializations. append() checks
-// a call's reads against the semaphores, feed() the dispatch.
+// a call's reads against the semaphores, feed() the waits, flush() the semaphores at the work-item's end.
 struct BuildState {
   int64_t unit_tile_base = 0;    // see tog_to_tilegraph
   const UnitTable* units = nullptr;
@@ -94,11 +93,21 @@ struct BuildState {
 
   std::shared_ptr<TileSubGraph> sg;
   std::shared_ptr<Tile> tile;
-  // Per work-item semaphore state: the loads signaled since the last wait, and
-  // the element count each semaphore's last wait covered (a re-wait must expect it again).
-  struct Signaled { std::vector<std::shared_ptr<Instruction>> dmas; std::vector<int64_t> bufs; int64_t moved = 0; };
-  std::map<uint64_t, Signaled> signaled;
-  std::map<uint64_t, int64_t> waited;
+  // A semaphore of the work-item being built, by sem id: the Core's byte counter its loads and waits share, and what
+  // the checks of its waits and of the reads need (docs/tog-abi.md, Waits).
+  struct Sem {
+    std::shared_ptr<Semaphore> count = std::make_shared<Semaphore>();
+    int64_t held = 0;                // bytes its loads add and its waits do not consume
+    bool waited = false;             // a wait on it so far
+    bool partial = false;            // a partial wait on it since its last full wait
+    bool ever_partial = false;       // a partial wait on it at all
+    std::set<int64_t> bufs;          // the buffers its loads fill
+    std::vector<int64_t> unread;     // the buffers of its loads no full wait covers yet
+    std::vector<std::shared_ptr<Instruction>> unsent;   // its loads since its last wait
+    std::shared_ptr<Instruction> last;                  // its last load
+  };
+  std::map<uint64_t, Sem> sems;
+  std::string so_path;
   int64_t next_tag = 0;
   int cur_tile_group = -1;
   std::string attribute_path;             // the functional run's runtime attribute records
@@ -120,6 +129,7 @@ struct BuildState {
              const int64_t* cyc, const int64_t* ovl, int32_t n_tiles,
              const int32_t* partition_cores, int32_t n_partition_cores) {
     using togsim::TraceRec;
+    this->so_path = so_path;
     if (!tog.open(so_path, shape_args, n_shape, tensor_base, n_tensors,
                    cyc, ovl, n_tiles, partition_cores, n_partition_cores, attribute_path))
       return false;
@@ -174,19 +184,29 @@ struct BuildState {
     return true;
   }
 
-  // A TOG that breaks the semaphore contract: names the work-item and the counts
-  // (`expected` < 0: no wait follows the semaphore's loads).
-  [[noreturn]] void sem_error(const char* what, uint64_t sem, int64_t sum, int64_t expected) const {
-    throw std::runtime_error(fmt::format(
-        "[TOGSim] {}: work-item {} (key {}) sem {} signaled {} elements, wait expects {}",
-        what, item, tog.item_key(item), sem, sum,
-        expected < 0 ? std::string("none") : std::to_string(expected)));
+  // A TOG that breaks the semaphore contract: "[TOGSim] <what>: work-item <n> (key <k>) sem <s> <detail>".
+  [[noreturn]] void sem_error(const char* what, uint64_t sem, const std::string& detail) const {
+    throw std::runtime_error(
+        fmt::format("[TOGSim] {}: work-item {} (key {}) sem {} {}", what, item, tog.item_key(item), sem, detail));
   }
 
   // ---- per-tile close -----------------------------------------------------
+  // At its end a work-item's semaphores that were waited are at 0; a partial wait was on a semaphore whose loads
+  // fill one buffer. A semaphore never waited is said once per TOG, and its loads still run.
   void flush() {
-    if (!signaled.empty())
-      sem_error("unwaited semaphore", signaled.begin()->first, signaled.begin()->second.moved, -1);
+    for (const auto& [id, sem] : sems) {
+      if (sem.ever_partial && sem.bufs.size() > 1)
+        sem_error("partial wait on a semaphore of several buffers", id,
+                  fmt::format("is waited for less than its loads add, and they fill buffers {}: a partial wait is on "
+                              "a semaphore whose loads fill one buffer", fmt::join(sem.bufs, ", ")));
+      if (sem.waited && sem.held)
+        sem_error("semaphore not 0 at the end", id,
+                  fmt::format("holds {} bytes its waits did not consume when the work-item ends", sem.held));
+      if (!sem.waited)
+        warn_once(fmt::format("[TOGSim] TOG {}: loads on sem {} that no wait is on: a work-item ends without waiting "
+                              "for them", so_path, id));
+    }
+    sems.clear();
     if (sg && tile) {
       tile->set_spad(tog.item_spad(item));
       sg->add_tile(tile);
@@ -195,28 +215,30 @@ struct BuildState {
     }
     sg.reset();
     tile.reset();
-    waited.clear();
     next_tag = 0;
   }
 
   // ---- validation of the reads -------------------------------------------
   // Nothing here orders instructions: a work-item issues in call order, and a compute and a wait block it until
-  // they finish (Core::issue_head). A read of a buffer a load fills is refused while that load waits for its wait,
-  // so a buffer's data is read after it arrived.
+  // they finish (Core::issue_head). A read of a buffer a load fills is refused until a full wait on that load's
+  // semaphore, so a buffer's data is read after it all arrived.
   void append(std::shared_ptr<Instruction> inst, const std::vector<int64_t>& reads) {
     for (int64_t b : reads)
-      for (const auto& [id, sem] : signaled)
-        if (std::find(sem.bufs.begin(), sem.bufs.end(), b) != sem.bufs.end())
+      for (const auto& [id, sem] : sems)
+        if (std::find(sem.unread.begin(), sem.unread.end(), b) != sem.unread.end())
           throw std::runtime_error(fmt::format(
               "[TOGSim] read before its wait: work-item {} (key {}) reads buffer {}, which a load on sem {} fills, "
-              "before a wait on sem {}", item, tog.item_key(item), b, id, id));
+              "before a full wait on sem {}{}", item, tog.item_key(item), b, id, id,
+              sem.partial ? " (it has only a partial wait since)" : ""));
     tile->append_instuction(inst);
   }
 
 
   // ---- the record consumer (one record at a time) -------------------------
-  // A load signals its semaphore; a barrier waits every load signaled since the last wait
-  // (count must equal `expected`). A re-wait adds no instruction: the data already passed that barrier.
+  // A load adds togsim_bytes of its elements to its semaphore; a wait waits for 1 byte or more, at most what the
+  // loads before it added and no wait consumed (more would never come: the wait holds the work-item's next load),
+  // and consumes 0 to what it waits for. A wait for all of it is a full wait: the buffers of the loads before it may
+  // be read after it.
   void feed(const togsim::TraceRec& t) {
     using togsim::TraceRec;
     if (t.kind == TraceRec::TILE_BEGIN) {
@@ -244,30 +266,37 @@ struct BuildState {
       if (t.dir == 1) {                                  // STORE
         append(inst, t.read_bufs);                       // it reads the buffer it drains
       } else {                                           // LOAD
-        // Its buffer is read only after a wait on its semaphore.
+        // Its buffer is read only after a full wait on its semaphore.
         append(inst, {});
-        auto& sem = signaled[t.sem];
-        sem.dmas.push_back(inst);
-        sem.bufs.insert(sem.bufs.end(), t.write_bufs.begin(), t.write_bufs.end());
-        sem.moved += (int64_t)rec_numel(t);
+        Sem& sem = sems[t.sem];
+        inst->set_semaphore(sem.count);
+        sem.held += togsim_bytes((int64_t)rec_numel(t), t.elem_bits);
+        sem.bufs.insert(t.write_bufs.begin(), t.write_bufs.end());
+        sem.unread.insert(sem.unread.end(), t.write_bufs.begin(), t.write_bufs.end());
+        sem.unsent.push_back(inst);
+        sem.last = inst;
       }
     } else if (t.kind == TraceRec::MEMORY_BAR) {
-      auto os = signaled.find(t.sem);
-      if (os == signaled.end()) {
-        auto w = waited.find(t.sem);
-        if (w == waited.end()) sem_error("wait on a semaphore never signaled", t.sem, 0, t.expected);
-        if (w->second != t.expected)
-          sem_error("re-wait expects another element count", t.sem, w->second, t.expected);
-        return;
-      }
-      Signaled& sem = os->second;
-      if (sem.moved != t.expected)
-        sem_error("wait expects another element count", t.sem, sem.moved, t.expected);
-      auto bar = make_mem_bar(sem.dmas);
+      Sem& sem = sems[t.sem];
+      if (t.bytes < 1 || t.consume < 0 || t.consume > t.bytes)
+        sem_error("wait out of range", t.sem,
+                  fmt::format("waits for {} bytes and consumes {}: a wait waits for 1 byte or more and consumes 0 to "
+                              "what it waits for", t.bytes, t.consume));
+      if (t.bytes > sem.held)
+        sem_error("wait never reached", t.sem,
+                  fmt::format("waits for {} bytes, and the loads before it add {} that no wait consumed", t.bytes,
+                              sem.held));
+      auto bar = make_mem_bar(sem.unsent, sem.unsent.empty() ? *sem.last : *sem.unsent.front(), sem.count, t.bytes,
+                              t.consume);
       bar->set_tile_group(cur_tile_group);
       tile->append_instuction(bar);
-      waited[t.sem] = sem.moved;
-      signaled.erase(os);
+      const bool full = t.bytes == sem.held;
+      if (full) sem.unread.clear();
+      sem.partial = !full;
+      sem.ever_partial |= !full;
+      sem.waited = true;
+      sem.held -= t.consume;
+      sem.unsent.clear();
     } else if (t.kind == TraceRec::COMPUTE) {
       auto inst = make_compute(t);
       inst->set_tile_id(unit_tile_base + (int64_t)t.tile_id);

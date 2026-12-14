@@ -36,12 +36,12 @@ Two rules follow, and nothing checks them:
   compute of `c` cycles that issues at cycle `t` finishes at `t + c`, and its work-item's next
   instruction can issue at `t + c`, the cycle another work-item's compute can take the unit. A
   compute of 0 cycles finishes when it issues and takes no issue slot.
-- A wait blocks its work-item until the data of its loads has arrived. The data of a load taken in
-  at cycle `t - 1` (`DRAM_RESP_DONE`) finishes its wait at `t`, and the next instruction can issue at
-  `t`: a wait and a compute that finish at `t` release their work-item at the same point, before
-  the instruction of cycle `t` is chosen.
+- A wait blocks its work-item until its semaphore counts its bytes. Bytes taken in at cycle `t - 1`
+  (for a load's last ones, `DRAM_RESP_DONE`) finish the wait at `t`, and the next instruction can
+  issue at `t`: a wait and a compute that finish at `t` release their work-item at the same point,
+  before the instruction of cycle `t` is chosen.
 - Loads and stores are asynchronous: each issues and the work-item goes on. A load's data is read
-  only after a wait on its semaphore; TOGSim refuses a read of a loaded buffer before that wait.
+  only after a full wait on its semaphore; TOGSim refuses a read of a loaded buffer before it.
 - The two work-items a core keeps in flight take turns: one instruction issues per core per cycle,
   from the first work-item whose next instruction can issue, starting after the work-item that
   issued last. They share the core's one compute unit, so a compute waits for the other
@@ -53,8 +53,8 @@ Two rules follow, and nothing checks them:
 
 ## DMAs
 
-A DMA's `offset` is **in elements**: its byte address is the tensor's base plus `offset` times the
-element's bytes.
+A DMA's `offset` is **in elements**: its byte address is the tensor's base plus `offset` times
+`elem_bits / 8`, rounded down.
 
 `dims` and `strides` describe a data tile inside a larger tensor. A T x T data tile that starts at
 row `r`, column `c` of a matrix with `W` columns has `offset = r * W + c`, `dims = {T, T}` and
@@ -67,7 +67,8 @@ DMA at a time, in the order they issued, at `icnt_injection_ports_per_core` requ
 load counts as finished when its last request is sent, and its wait waits for its last response and
 `dma_load_ready_cycles` after it. A store is finished when its last request is
 sent; the end of the run (or a `DEVICE_SYNC`) still waits for DRAM to answer and for
-`dma_store_ready_cycles` after its requests.
+`dma_store_ready_cycles` after its requests. Each response of a load counts on its semaphore
+`dma_load_ready_cycles` after it arrives.
 The engine holds each DMA `dma_load_latency_cycles` (a load) or `dma_store_latency_cycles` (a
 store) before its first request, so the DMAs pay it one after another.
 `dma_load_ready_cycles` does not hold the engine: it goes on to the next DMA, so loads in flight
@@ -77,22 +78,45 @@ together wait theirs at the same time.
 
 A compute blocks its work-item until it finishes, so the gemm example's accumulate steps run one
 after another because they are called one after another; the buffers order nothing. `.reads` and
-`.writes` are for the check that no buffer a load fills is read before its wait, and say what a
+`.writes` are for the check that no buffer a load fills is read before its full wait, and say what a
 compute uses: one buffer in both updates it in place.
 
 ## Waits
 
-Every load signals a semaphore, and nothing holds its work-item while its data is on the way. A
-`wait` (`MEMORY_BAR` in the log) waits for the data of the loads that signaled its semaphore since
-its last wait. It issues once those loads have sent their requests, and the work-item's next
-instruction issues once their data has arrived. TOGSim refuses a read of a loaded buffer before
-its wait. To have a load's data before the next call, wait for it right after the load; loads
-that share one wait are in flight together, and a load called before a compute runs beside it.
+A semaphore is a byte counter of its work-item, at 0 when the work-item starts. A load of `n`
+elements adds `togsim_bytes(n, elem_bits)` (`include/togsim_runtime.h`: ceil(n x elem_bits / 8),
+once per load, so 999 and 1000 int4 elements are both 500 bytes; a gather's `n` is its offset
+count) to its semaphore as its data arrives: each response adds the bytes of the elements it
+carries, and the load's responses add exactly its bytes. Nothing holds the work-item while the
+data is on the way.
+
+`togsim_memory_barrier(ctx, sem, bytes, consume)`, a `wait` (`MEMORY_BAR` in the log), issues
+once the loads on `sem` since the wait before it have sent their requests; the work-item's next
+instruction issues once `sem` counts `bytes`, and the wait takes `consume` from it. A **full
+wait** waits for every byte loaded on `sem` and not yet consumed: it finishes when the data of
+those loads has all arrived. To have a load's data before the next call, wait for it right after
+the load; loads that share one wait are in flight together, and a load called before a compute
+runs beside it.
+
+TOGSim checks each work-item's semaphores as it builds the work-item, and refuses
+([the messages](#what-gets-a-run-refused)):
+
+- a read (a compute or a store) of a buffer a load fills, before a full wait on that load's
+  semaphore after the load;
+- a **partial wait** (fewer bytes than the full wait) on a semaphore whose loads fill more than one
+  buffer; a read of that buffer after only partial waits is refused too;
+- a wait for more bytes than the loads before it add and no wait consumed (the wait holds the
+  work-item's next load, so no more come), a wait for 0 bytes or fewer, and a `consume` outside 0
+  to `bytes`;
+- a work-item that ends with bytes on a semaphore it waited at least once.
+
+A semaphore that is never waited is not refused: its loads run, and a `[warning]` line says so
+once per TOG and semaphore id.
 
 ## Buffers and the scratchpad
 
 Buffer ids name what a call fills, drains, reads or writes; TOGSim uses them only to refuse a read
-of a loaded buffer before its wait. A buffer has no size, and it orders nothing: call order does.
+of a loaded buffer before its full wait, and a partial wait on a semaphore of more than one buffer. A buffer has no size, and it orders nothing: call order does.
 
 - **Buffer ids are local to a work-item.** The same id in two work-items is two unrelated
   buffers: no instruction waits for an instruction of another work-item.
@@ -265,8 +289,8 @@ unit lines.
 |---|---|---|---|
 | `togsim.hpp: no TOG registered: derive the TOG's struct from togsim::Tog<itself>` | 1 | The TOG's struct does not derive from `togsim::Tog<itself>` (generated code: no `register_tog`). | Derive it. |
 | `[TOGSim] TOG <so>: work-item 0 (key 0) states 1048577 bytes per lane of spad, and a lane's spad holds 1048576 (vpu_spad_size_kb_per_lane: 1024)` | 1 | A dispatch's `.spad` is more than [a lane's spad](#buffers-and-the-scratchpad). | State what the work-item holds, or raise `vpu_spad_size_kb_per_lane`. |
-| `togsim.hpp: a work-item returned with a semaphore whose loads it did not wait` | 1 | A load signaled a semaphore that no `wait` followed. | Wait for it. |
-| `togsim.hpp: a wait on a semaphore no load signaled since its last wait` | 1 | A `wait` with no load on its semaphore since the last one. | Wait on the loads' semaphore, once per round of loads. |
+| `[TOGSim] read before its wait: work-item 0 (key 0) reads buffer 1, which a load on sem 1 fills, before a full wait on sem 1` | 1 | A compute or a store reads a buffer a load fills before a full wait on that load's semaphore. | Wait for it first. |
+| `[TOGSim] wait out of range: work-item 0 (key 0) sem 1 waits for 0 bytes and consumes 0: a wait waits for 1 byte or more and consumes 0 to what it waits for` | 1 | A `wait` on a semaphore that no load added to since its bytes were consumed. | Wait on the loads' semaphore, once per round of loads. |
 | `[TOGSim] TOG <so>: work-item 0 (key 0) computes tile id 1, which the cycle table does not hold (it has 1 tile ids, 0 to 0)` | 1 | A `togsim_compute` names a `tile_id` at or beyond the number of rows of the cycle table. | Add the row, or fix the `tile_id`. |
 | `[TOGSim] --tog_so needs --cycle_table: the TOG's computes take their cycles from it` | 1 | No `--cycle_table`. | Give the table. |
 | `[TOGSim] cycle table <file> cannot be opened: the TOG's computes take their cycles from it` | 1 | The path of the cycle table is wrong. | Fix the path. |
@@ -288,14 +312,18 @@ only when it runs, so a broken semaphore contract is the error of the `DEVICE_SY
 kernel.
 
 TOGSim has more refusals than a first TOG runs into; all exit 1. Its raw C ABI checks (version
-symbol, semaphore counts, `ndim`, a negative `.spad`) are ones a TOG built on togsim.hpp cannot fail
-([its refusals](tog-api.md#refusals)), except a `.so` built against another version, a read before its wait and a
-DMA with a dim of 0 or less:
+symbol, `ndim`, a negative `.spad`) are ones a TOG built on togsim.hpp cannot fail
+([its refusals](tog-api.md#refusals)), except a `.so` built against another version, the semaphore
+checks and a DMA with a dim of 0 or less:
 
 | Message contains | Cause |
 |---|---|
 | `togsim: refusing TOG <so>: it was built against version 1.1.0, TOGSim is version 2.0.0; rebuild the TOG` | The TOG's `togsim_abi_version` is a version TOGSim does not accept (another MAJOR, or a newer MINOR), or (`... built against TOG ABI 16 ...`) an integer ABI of before 1.0.0: it was compiled against another version of the header. |
-| `[TOGSim] read before its wait: work-item <n> (key <k>) reads buffer <b>, which a load on sem <s> fills, before a wait on sem <s>` | A compute or a store reads a buffer a load fills before the wait on that load's semaphore. Call the `wait` first. |
+| `[TOGSim] read before its wait: work-item <n> (key <k>) reads buffer <b>, which a load on sem <s> fills, before a full wait on sem <s> (it has only a partial wait since)` | A read after a partial wait on that load's semaphore and no full wait. |
+| `[TOGSim] wait never reached: work-item <n> (key <k>) sem <s> waits for <b> bytes, and the loads before it add <h> that no wait consumed` | The wait asks for more than its semaphore can count: it would hold its work-item forever. |
+| `[TOGSim] wait out of range: work-item <n> (key <k>) sem <s> waits for <b> bytes and consumes <c>: ...` | A wait for 0 bytes or fewer, or a `consume` below 0 or above `bytes`. |
+| `[TOGSim] partial wait on a semaphore of several buffers: work-item <n> (key <k>) sem <s> is waited for less than its loads add, and they fill buffers <b>, ...` | A partial wait on a semaphore whose loads fill more than one buffer. |
+| `[TOGSim] semaphore not 0 at the end: work-item <n> (key <k>) sem <s> holds <b> bytes its waits did not consume when the work-item ends` | A semaphore the work-item waited holds bytes when it returns: a load after its last wait, or a wait that consumed less than it waited for. |
 | `togsim: refusing TOG <so>: it states no runtime attribute table (togsim_runtime_attribute_count / togsim_runtime_attribute_rank)` | A raw-ABI TOG that does not define the attribute table (togsim.hpp always does). |
 | `[TOGSim] TOG <so>: work-item 0 (key 0) computes tile id 0 with compute_type 1: only 0 is accepted (1, 2 and 3 were the typed grouping, removed)` | A raw-ABI `togsim_compute` passes a `compute_type` other than 0 (togsim.hpp always passes 0). |
 | `[TOGSim] TOG <so>: work-item 0 (key 0) DMA 0, a load of arg_id 0, has dims [0, 64]: a DMA moves at least one element on every dim` | A load, store or gather/scatter has a dim of 0 or less (DMA `<n>` counts the work-item's DMAs from 0 in call order). It would move nothing, and a wait on it would never finish. A loop that runs past its axis gives togsim.hpp's `extent()` such a dim: check the loop bounds. |

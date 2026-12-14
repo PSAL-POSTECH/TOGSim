@@ -9,9 +9,9 @@ how much DRAM bandwidth the kernel used.
 
 A TOG moves no data and contains no timing. What one compute costs comes from a table you supply.
 A work-item's calls issue in the order it makes them, one instruction per core per cycle, the
-work-items of a core taking turns. A compute and a wait hold the work-item until they are done;
-loads and stores go on in the background, and a core's DMA engine starts them in the order they
-issued.
+work-items of a core taking turns. A compute holds the work-item until it is done, and a wait
+until its semaphore has counted the bytes it waits for; loads and stores go on in the background,
+and a core's DMA engine starts them in the order they issued.
 
 ```
   a compiler, or you by hand
@@ -104,7 +104,7 @@ struct Hello : Tog<Hello> {
   one core.
 - **Call order is the order.** A work-item's instructions issue in call order. A compute and a
   wait block the work-item until they are done; a load and a store issue and the work-item goes
-  on, and a load's data is read only after a wait on its semaphore. A buffer is an id and nothing
+  on, and a load's data is read only after a full wait on its semaphore. A buffer is an id and nothing
   else.
 - **A dispatch states its spad.** `.spad` is the most bytes per lane its work-item holds in the
   scratchpad at once; it is all TOGSim knows of the spad.

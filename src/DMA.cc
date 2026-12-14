@@ -29,7 +29,7 @@ std::shared_ptr<std::vector<mem_fetch*>> DMA::get_memory_access(cycle_type core_
   }
 
   if (!_generated_once) {
-    std::shared_ptr<std::set<addr_type>> addr_set =
+    std::shared_ptr<std::map<addr_type, int64_t>> addr_set =
       _current_inst->get_dram_address(_dram_req_size);
 
     Tile* owner = (Tile*)_current_inst->get_owner();
@@ -61,7 +61,7 @@ std::shared_ptr<std::vector<mem_fetch*>> DMA::get_memory_access(cycle_type core_
         _current_inst->get_numa_id(),
         _current_inst->get_addr_name(),
         _current_inst->is_dma_write());
-    for (const auto& addr : *addr_set) {
+    for (const auto& [addr, elements] : *addr_set) {
       mem_access_type acc_type =
         _current_inst->is_dma_write() ? mem_access_type::GLOBAL_ACC_W
                                           : mem_access_type::GLOBAL_ACC_R;
@@ -75,6 +75,7 @@ std::shared_ptr<std::vector<mem_fetch*>> DMA::get_memory_access(cycle_type core_
           static_cast<void*>(_current_inst.get()));
 
       access->set_cacheable(is_cacheable);
+      access->set_elements(elements);
       if (type == mf_type::WRITE_REQUEST) access->count_until_delivered(&owner_subgraph->progress().writes);
       _current_inst->inc_waiting_request();
       _pending_accesses.push(access);

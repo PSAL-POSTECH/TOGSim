@@ -17,10 +17,10 @@ static void tile(EmitCtx* ctx, int64_t* iv, int32_t n_iv) {
   const uint64_t at = (uint64_t)iv[0] * ROWS * COLS;
   togsim_dma(ctx, 0, 0, at, 2, d, st, 32, 5, a, nullptr, 0);
   togsim_dma(ctx, 0, 1, at, 2, d, st, 32, 6, b, nullptr, 0);
-  togsim_memory_barrier(ctx, 6, ROWS * COLS);
+  togsim_memory_barrier(ctx, 6, ROWS * COLS * 4, ROWS * COLS * 4);
   togsim_dma(ctx, 0, 2, (uint64_t)iv[0] * ROWS, 1, idx_d, idx_st, 32, 6, idx[0], nullptr, 0);
-  togsim_memory_barrier(ctx, 6, ROWS);
-  togsim_memory_barrier(ctx, 5, ROWS * COLS);
+  togsim_memory_barrier(ctx, 6, ROWS * 4, ROWS * 4);
+  togsim_memory_barrier(ctx, 5, ROWS * COLS * 4, ROWS * COLS * 4);
   togsim_compute(ctx, 0, 0, 0, nullptr, both, 2, out, 1);
   togsim_dma(ctx, 1, 3, at, 2, d, st, 32, 0, out[0], nullptr, 0);
   togsim_dma(ctx, 1, 4, 0, 2, d, st, 32, 0, out[0], scattered, ROWS * COLS);

@@ -40,7 +40,7 @@ buffers{...}`, an optional `static constexpr std::array attributes{...}` and a
 | `Attribute` | `.id`, `.rank` | A [runtime attribute](#runtime-attributes): an `int64_t` scalar (`rank` 0) or array the functional run recorded per work-item key. Its extents are in each record, not here. |
 | `Gather` | `.attribute`, `.at`, `.axis`, `.scale` | Where each element of a gather or scatter moves: by `scale` times an entry of `attribute`'s row `at` (a `Dims` of leading indices, default none); `axis` 0 or above: one entry per position on that dim of the tile, `-1` (the default): one per element. `Gather()` names no attribute: a dense tile. |
 | `Node` | `.id`, `.count` | A compute node: node `id` of the kernel's `count`. |
-| `Semaphore` | | A semaphore that loads signal, owned by the `Item` that made it. Only `semaphore(w)` makes one. |
+| `Semaphore` | | A byte counter, owned by the `Item` that made it: its loads add their bytes as their data arrives, its waits take bytes from it. It starts at 0. Only `semaphore(w)` makes one. |
 | `Args` | your own | A work-item's arguments: a struct of `int64_t` fields only, copied into the ABI's `iv`. |
 | `Counted<Args>` | `.spad`, `.args` | A dispatch under the kernel's next key, 0, 1, ... `.spad` is the most bytes per lane its work-item holds in the [scratchpad](tog-abi.md#buffers-and-the-scratchpad) at once. `Counted<void>` has `.spad` only. |
 | `Keyed<Args>` | `.key`, `.spad`, `.args` | A dispatch that names its own key. The key names the work-item in messages and selects its [runtime attribute records](tog-abi.md#runtime-attributes); it does not choose a core. `Keyed<void>` has `.key` and `.spad`. A TOG with attributes dispatches only so. `.key` and `.spad` have no default: a dispatch without either does not compile. |
@@ -51,9 +51,9 @@ buffers{...}`, an optional `static constexpr std::array attributes{...}` and a
 
 | Call | Lowers to | What it does |
 |---|---|---|
-| `load(w, {.src, .dst, .sem})` | `togsim_dma` | DRAM to spad: `src` into buffer `dst`, signaling `.sem` (no default). It issues and the work-item goes on: the next call issues while its data is on the way. A `wait` on `.sem` waits for its data, and `dst` is read only after that wait. |
-| `Semaphore s = semaphore(w)` | | A new semaphore, ABI sem id 1, 2, ... in the work-item's creation order. |
-| `wait(w, {.sem = s})` | `togsim_memory_barrier` | Waits for every load that signaled `s` since its last wait: it blocks the work-item, whose next call issues once their data has arrived. |
+| `load(w, {.src, .dst, .sem})` | `togsim_dma` | DRAM to spad: `src` into buffer `dst`, adding its [bytes](#loads-and-waits) to `.sem` (no default) as its data arrives. It issues and the work-item goes on: the next call issues while its data is on the way. `dst` is read only after a full wait on `.sem`. |
+| `Semaphore s = semaphore(w)` | | A new semaphore at 0, ABI sem id 1, 2, ... in the work-item's creation order. |
+| `wait(w, {.sem, .bytes, .consume})` | `togsim_memory_barrier` | Blocks the work-item until `.sem` counts `.bytes`, then takes `.consume` from it. `.bytes` defaults to every byte loaded on `.sem` and not yet consumed (the full wait), `.consume` to `.bytes`. |
 | `compute(w, {.node, .variant, .reads, .writes})` | `togsim_compute` | One compute at [row](#rows-node-and-variant) `node.id + node.count * variant` of the cycle and unit tables. `.variant` defaults to 0, `.reads` and `.writes` to `{}`. It blocks the work-item: the next call issues once it has finished. |
 | `store(w, {.src, .dst})` | `togsim_dma` | Spad to DRAM: buffer `src` into `dst`. It issues and the work-item goes on; a compute called before it has finished by then. |
 | `dispatch<&X::f>(k, {.spad = n, .args = Args{...}})`, `{.spad = n}` | `togsim_dispatch` | One work-item stating `n` bytes per lane of spad, under the next key: 0, 1, ... A negative `n` is refused. |
@@ -75,10 +75,28 @@ gem5's calls: call `c` of node `t` is row `t + count * c`.
 
 ## Loads and waits
 
-Every load signals a semaphore and is waited. A load right before its own wait has its data before
-the next call; loads that share one wait are in flight together. A semaphore stays usable after a
-wait, and later loads may signal it again. Each wait needs a new signaling load, a work-item returns
-only with every signaling load waited, and it makes up to 64 semaphores ([example](tutorial.md#2-loads-and-a-wait)).
+A semaphore counts bytes. A load of `n` elements of `type` moves `togsim_bytes(n, type.bits)` =
+ceil(n x bits / 8) bytes, rounded once per load (a gather's `n` is its element count), and adds them
+to its semaphore as its data arrives: each DRAM response adds the bytes of its elements, and the
+load's responses add exactly its bytes. `wait(w, {.sem = s})` is the full wait: it waits for
+every byte loaded on `s` and not yet consumed and consumes them, so a load right before its own
+wait has its data before the next call, and loads that share one wait are in flight together.
+Later loads may add to `s` again ([example](tutorial.md#2-loads-and-a-wait)).
+
+- **A buffer a load fills is read only after a full wait** on that load's semaphore, called after
+  the load: a wait whose `.bytes` are every byte loaded on the semaphore and not yet consumed.
+- **A partial wait**, `.bytes` less than that, holds the work-item only until that many bytes have
+  arrived. It is allowed on a semaphore whose loads all fill one buffer, and that buffer is read
+  only after a later full wait.
+- **`.consume`** is 0 to `.bytes`. A wait that consumes less leaves the rest to the next wait on the
+  semaphore, which may then have no load before it.
+- **At its end a work-item's waited semaphores are at 0:** every byte loaded on a semaphore it waited
+  is consumed. A semaphore that is never waited is not refused, and TOGSim warns about it once.
+- A wait for more bytes than the semaphore can still count, or for none, is refused. A work-item
+  makes up to 64 semaphores.
+
+TOGSim checks these as it builds each work-item, before the work-item runs
+([the refusals](tog-abi.md#what-gets-a-run-refused)); togsim.hpp computes the defaults.
 
 ## Runtime attributes
 
@@ -132,6 +150,7 @@ static const togsim::Attribute ATTR0 = {.id = 0, .rank = 0};
   togsim::Semaphore v30 = togsim::semaphore(v1);
   togsim::Desc v34 = togsim::Desc(0, togsim::f32, v31, v32, v33);
   togsim::load(v1, togsim::Load(v34, BUF1, v30));
+  togsim::wait(v1, togsim::Wait(v30, v35, 0));
   togsim::wait(v1, togsim::Wait(v30));
   togsim::compute(v1, {.node = NODE1, .variant = 1, .reads = {BUF0, BUF1}, .writes = {BUF0}});
   int64_t v12 = togsim::scalar(v1, ATTR0);
@@ -148,7 +167,6 @@ At run time a broken rule prints `togsim.hpp: <message>` on stderr (`kernel <nam
 |---|---|
 | `two TOGs registered in one .so` | Two TOG structs, or a struct and a `register_tog`. |
 | `a dispatch with a negative .spad` | A `.spad` below 0. |
-| `a wait on a semaphore no load signaled since its last wait` | A wait with no new load on its semaphore: a first wait before any load, or a second with none between. |
 | `a semaphore this work-item did not make with semaphore()` | A `Semaphore` another work-item made. |
 | `a work-item without arguments was dispatched with some`, `a work-item was dispatched with other arguments` | The work-item and its `Args` disagree. |
 | `a TOG with runtime attributes dispatches without .key` | A counted `dispatch` in a TOG that declares attributes. |

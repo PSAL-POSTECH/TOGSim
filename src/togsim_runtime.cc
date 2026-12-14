@@ -90,7 +90,7 @@ void togsim_dma(EmitCtx* ctx, int32_t dir, int32_t arg_id,
                 const int64_t* element_offsets, int64_t n_offsets) {
   uint64_t base = (arg_id >= 0 && arg_id < ctx->n_tensors)
                       ? ctx->tensor_base[arg_id] : 0;
-  uint64_t addr = base + offset * (uint64_t)(elem_bits / 8);
+  uint64_t addr = base + offset * (uint64_t)elem_bits / 8;
   int64_t elements = 1;
   for (int32_t i = 0; dims && i < ndim; ++i) elements *= dims[i];
   if ((element_offsets || n_offsets) && n_offsets != elements)
@@ -130,9 +130,9 @@ void togsim_compute(EmitCtx* ctx, uint64_t tile_id, int32_t compute_type,
   emit_rec(ctx, r);
 }
 
-void togsim_memory_barrier(EmitCtx* ctx, uint64_t sem, int64_t expected) {
+void togsim_memory_barrier(EmitCtx* ctx, uint64_t sem, int64_t bytes, int64_t consume) {
   togsim::TraceRec r = blank(togsim::TraceRec::MEMORY_BAR, ctx->cur_core);
-  r.sem = sem; r.expected = expected;
+  r.sem = sem; r.bytes = bytes; r.consume = consume;
   emit_rec(ctx, r);
 }
 

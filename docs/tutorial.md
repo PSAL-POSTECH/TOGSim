@@ -34,9 +34,10 @@ All cores share one DRAM and one interconnect.
 the order its body calls them:
 
 - a compute blocks the work-item until it finishes;
-- a wait blocks the work-item until the data of its loads has arrived;
+- a wait blocks the work-item until its semaphore counts the bytes it waits for: by default every
+  byte loaded on it, so until the data of its loads has arrived;
 - loads and stores are asynchronous: each issues and the work-item goes on, and a load's data is
-  read only after a wait on its semaphore (TOGSim refuses a read before that wait);
+  read only after a full wait on its semaphore (TOGSim refuses a read before it);
 - the two work-items in flight on a core take turns at its issue slot and share its one compute
   unit: while one is blocked, the other's instructions issue.
 
@@ -100,8 +101,8 @@ Read it from the top down:
 - **`SRC`, `DST`** are DMA descriptors: tensor argument `ptr` (its line of `tog_tensor_bytes.txt`),
   64 x 64 `f32` elements from element 0, rows 64 apart: one contiguous block.
 - **`entry`** runs once and dispatches the one work-item, **`body`**, with its `.spad`: four instructions, a load
-  into buffer 1 that signals the semaphore `ready`, a wait for it, a compute from 1 into 2, a store of 2. A load
-  does not hold the work-item; its wait does, until the data has arrived.
+  into buffer 1 that adds its bytes to the semaphore `ready`, a wait for them, a compute from 1 into 2, a store of
+  2. A load does not hold the work-item; its wait does, until the data has arrived.
 
 [The TOGSim API](tog-api.md#togsim-api-200) lists every call and field.
 
@@ -182,10 +183,10 @@ Change the 600 in `tog_tile_cycles.tsv` to 1000 and the total becomes 2836.
 
 ## 2. Loads and a wait
 
-A load signals a semaphore and finishes once its last request is sent; it does not hold the
-work-item. A `wait` on the semaphore holds the work-item until the data of every load that
-signaled it has arrived (on tpuv6e, 842 cycles after the last response); the load's readers come
-after it. Hello waits for its one load right after it; a TOG can also put several
+A load adds its bytes to a semaphore as its data arrives and finishes once its last request is
+sent; it does not hold the work-item. A `wait` on the semaphore holds the work-item until the
+semaphore counts the bytes it waits for, by default every byte of the loads on it (on tpuv6e, 842
+cycles after the last response); the load's readers come after it. Hello waits for its one load right after it; a TOG can also put several
 loads in flight and wait for them together.
 
 `examples/async_barrier/async_barrier_tog.cpp` loads two operands under one wait:

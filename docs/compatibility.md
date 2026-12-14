@@ -50,12 +50,13 @@ the build tree it was built in; a build tree moved to another path does not star
 
 2.0.0 states how a work-item runs: its instructions issue in call order; a compute and a wait
 block the work-item until they are done; loads and stores are asynchronous, each issues and the
-work-item goes on; a load's data is read only after a wait on its semaphore; and the two
+work-item goes on; a load's data is read only after a full wait on its semaphore; and the two
 work-items of a core interleave their issue slots and share its one compute unit
 ([how a work-item runs](tog-abi.md#how-a-work-item-runs)). In 1.x an instruction issued once the
 instructions that wrote the buffers it named had finished, in whatever order that gave, and a
 compute did not hold its work-item. In 2.0.0 buffers order nothing: TOGSim uses them only to
-refuse a read of a loaded buffer before its wait.
+refuse a read of a loaded buffer before its full wait, and a partial wait on a semaphore of more
+than one buffer.
 
 The breaking changes against 1.x, each explained below:
 
@@ -63,14 +64,14 @@ The breaking changes against 1.x, each explained below:
    issued them in dataflow order, by the buffers each named.
 2. **A compute blocks its work-item** until it finishes. In 1.x the work-item went on.
 3. **`Load.after` and `Store.also` are removed** from togsim.hpp.
-4. **The synchronous load is removed.** Every load signals a semaphore, and every semaphore a load
-   signals is waited before the work-item returns. `Load.sem` has no default, `load_async` is gone,
+4. **The synchronous load is removed.** Every load adds its bytes to a semaphore, and its buffer is
+   read only after a full wait on that semaphore. `Load.sem` has no default, `load_async` is gone,
    and `Semaphore` has no default constructor: only `semaphore(w)` makes one.
 5. **`togsim_dma` has a new signature:** one `int64_t buf` in place of `read_bufs, n_read,
    write_bufs, n_write`, and no `is_async`:
    `togsim_dma(ctx, dir, arg_id, offset, ndim, dims, strides, elem_bits, sem, buf, element_offsets, n_offsets)`.
 6. **A new refusal, "read before its wait":** a compute or store that reads a loaded buffer before
-   the wait on its load's semaphore is refused, exit 1.
+   a full wait on its load's semaphore is refused, exit 1.
 7. **`compute_type` other than 0 is refused** at load, exit 1. 1.x accepted 1, 2 and 3 (the typed
    grouping) with a warning. The config key `sa_weight_buffer_depth` is no longer read.
 8. **The DMA engine starts DMAs in the order they issued.** 1.x started a waiting load ahead of a
@@ -99,6 +100,11 @@ The breaking changes against 1.x, each explained below:
     has dims [0, 64]: a DMA moves at least one element on every dim`). 1.x did not check it, and a wait on
     a load of zero elements never finished. Such a dim is usually a loop that runs past its axis,
     which togsim.hpp's `extent()` turns into 0 or less.
+13. **A semaphore counts bytes.** `togsim_memory_barrier(ctx, sem, bytes, consume)` replaces
+    `togsim_memory_barrier(ctx, sem, expected)`, and `Wait` gains `.bytes` and `.consume`: a wait
+    holds its work-item until its semaphore counts `bytes` and then takes `consume` from it. A wait
+    may be partial, a semaphore never waited is warned about instead of refused, and four
+    semaphore refusals replace the element-count ones ([below](#a-semaphore-counts-bytes)).
 
 ### Call order, and a compute blocks its work-item
 
@@ -119,10 +125,10 @@ last writer of its buffer: that writer is a compute called before it, which has 
 
 ### Removed: the synchronous load
 
-2.0.0 has one kind of load: it signals a semaphore, does not hold its work-item, and its data is
-ready only through a `wait` on that semaphore, which holds the work-item's next call until the
-data has arrived. togsim.hpp's `Load.sem` has no default (a load without `.sem` does not compile),
-and `load_async` and `Semaphore()` are gone. A synchronous load `load(w, {.src, .dst})` becomes,
+2.0.0 has one kind of load: it adds its bytes to a semaphore as its data arrives and does not hold
+its work-item, and its buffer is read only after a full `wait` on that semaphore, which holds the
+work-item's next call until all of the bytes have arrived. togsim.hpp's `Load.sem` has no default
+(a load without `.sem` does not compile), and `load_async` and `Semaphore()` are gone. A synchronous load `load(w, {.src, .dst})` becomes,
 cycle for cycle the same on one work-item:
 
 ```text
@@ -132,16 +138,51 @@ wait(w, {.sem = ready});
 ```
 
 `load_async(w, {.src, .dst})` becomes a `semaphore(w)` and a load with that `.sem`. In the C ABI
-`togsim_dma` loses `is_async`: a load always signals `sem`, which a `togsim_memory_barrier` must
-wait before the work-item returns, and a store ignores it. TOGSim refuses a read (a compute or a
-store) of a loaded buffer before the wait on its load's semaphore:
-`[TOGSim] read before its wait: work-item <n> (key <k>) reads buffer <b>, which a load on sem <s>
-fills, before a wait on sem <s>`. The log adds each wait's `MEMORY_BAR` lines and counts them in
+`togsim_dma` loses `is_async`: a load always adds its bytes to `sem`, and a store ignores it.
+TOGSim refuses a read (a compute or a store) of a loaded buffer before a full wait on its load's
+semaphore: `[TOGSim] read before its wait: work-item <n> (key <k>) reads buffer <b>, which a load
+on sem <s> fills, before a full wait on sem <s>`. The log adds each wait's `MEMORY_BAR` lines and counts them in
 `MEMORY_BAR inst_count`, so the INST_IDs after a former synchronous load shift by one; a load's
 own lines are those an asynchronous load printed (`ASYNC_DMA_ISSUE`, `DRAM_RESP_DONE`), and
 `INST_ISSUED` lines of DMAs lose the `async` field. With two work-items on a core, a wait takes an
 issue slot the other work-item may have used in that cycle, so an instruction of it can issue a
 cycle later.
+
+### A semaphore counts bytes
+
+In 1.x a load signaled its semaphore with its element count, and `togsim_memory_barrier(ctx, sem,
+expected)` waited for every load signaled on `sem` since its last wait, whose element counts had to
+sum to `expected`; a second wait with no load between expected the same count again and added no
+instruction. togsim.hpp refused a wait with no load since the last one and a work-item that
+returned with an unwaited load.
+
+In 2.0.0 a semaphore is a byte counter. A load adds `togsim_bytes(elements, elem_bits)` =
+ceil(elements x elem_bits / 8) bytes, rounded once per load, as its responses arrive, and
+`togsim_memory_barrier(ctx, sem, bytes, consume)` holds its work-item until `sem` counts `bytes`,
+then takes `consume` from it. A 1.x barrier becomes the full wait: `bytes` and `consume` both the
+bytes of the loads since the last wait, which is what togsim.hpp's `wait(w, {.sem = s})` passes.
+It finishes in the cycle the element-count wait did, so a TOG that only makes full waits runs cycle for
+cycle as before. `Wait.bytes` and `Wait.consume` are new, defaulting to the full wait and to
+`.bytes`.
+
+The checks change with it, all made as TOGSim builds a work-item (exit 1):
+
+- `wait expects another element count`, `wait on a semaphore never signaled` and `re-wait expects
+  another element count` are gone: a wait for more than its semaphore can count is refused as
+  `wait never reached: ... sem <s> waits for <b> bytes, and the loads before it add <h> that no
+  wait consumed`, and a wait for 0 bytes or fewer, or a `consume` outside 0 to `bytes`, as `wait
+  out of range`.
+- `unwaited semaphore` is gone: a semaphore that is never waited runs, with one `[warning]` line
+  per TOG and semaphore id (`loads on sem <s> that no wait is on: ...`); one waited at least once
+  must be at 0 when the work-item ends (`semaphore not 0 at the end`).
+- A wait for fewer bytes than the full wait (partial) is allowed on a semaphore whose loads fill one
+  buffer (`partial wait on a semaphore of several buffers` otherwise), and reading that buffer still
+  needs a full wait.
+- togsim.hpp's `a wait on a semaphore no load signaled since its last wait` and `a work-item
+  returned with a semaphore whose loads it did not wait` are gone: TOGSim's checks cover them.
+
+A DMA of elements narrower than a byte (`elem_bits` 4, raw C ABI) is addressed at `offset x
+elem_bits / 8` bytes, rounded down; 1.x took `offset x (elem_bits / 8)`, 0 for it.
 
 ### Removed: `compute_type` 1, 2 and 3
 

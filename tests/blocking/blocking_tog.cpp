@@ -12,7 +12,7 @@
 static void load_and_wait(EmitCtx* ctx) {
   const int64_t dims[2] = {16, 16}, strides[2] = {16, 1};
   togsim_dma(ctx, 0, 0, 0, 2, dims, strides, 32, 1, 2, nullptr, 0);
-  togsim_memory_barrier(ctx, 1, 16 * 16);
+  togsim_memory_barrier(ctx, 1, 16 * 16 * 4, 16 * 16 * 4);
 }
 
 static void tile(EmitCtx* ctx, int64_t* iv, int32_t n_iv) {
@@ -33,7 +33,7 @@ static void tile(EmitCtx* ctx, int64_t* iv, int32_t n_iv) {
   const int64_t dims[2] = {16, 16}, strides[2] = {16, 1};
   togsim_dma(ctx, 0, 0, 0, 2, dims, strides, 32, 1, 2, nullptr, 0);
   togsim_compute(ctx, 0, 0, 0, nullptr, nullptr, 0, x, 1);
-  togsim_memory_barrier(ctx, 1, 16 * 16);
+  togsim_memory_barrier(ctx, 1, 16 * 16 * 4, 16 * 16 * 4);
 #elif defined(ZERO)
   togsim_compute(ctx, 2, 0, 0, nullptr, nullptr, 0, x, 1);
   load_and_wait(ctx);

@@ -21,7 +21,7 @@ static void tile(EmitCtx* ctx, int64_t* iv, int32_t n_iv) {
 #else
   togsim_dma(ctx, TOGSIM_DMA_LOAD, 0, (uint64_t)at, 1, dims, strides, 32, 1, out, nullptr, 0);
 #endif
-  togsim_memory_barrier(ctx, 1, 16);
+  togsim_memory_barrier(ctx, 1, 16 * 4, 16 * 4);
 }
 
 extern "C" void togsim_kernel(EmitCtx* ctx, int64_t* shape_args, int32_t n_shape_args) {

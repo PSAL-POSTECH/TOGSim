@@ -43,12 +43,19 @@ typedef enum {
   TOGSIM_DMA_STORE = 1,  // SRAM -> DRAM (MOVOUT)
 } togsim_dma_dir;
 
+// The bytes a transfer of `elements` elements of `elem_bits` bits moves, packed and rounded up once per transfer:
+// ceil(elements * elem_bits / 8), so 999 or 1000 int4 elements are 500 bytes. What a load adds to its semaphore
+// and what a wait counts, in togsim.hpp and in TOGSim alike.
+static inline int64_t togsim_bytes(int64_t elements, int32_t elem_bits) {
+  return (elements * elem_bits + 7) / 8;
+}
+
 // Emit a DMA. `offset` is an ELEMENT offset into tensor `arg_id`; null `strides` => contiguous. `buf` is the buffer
 // id a load fills or a store drains. A DMA issues in its work-item's call order and does not hold the work-item. A
-// load signals semaphore `sem` with its element count: the togsim_memory_barrier on `sem` waits for its data, and
-// nothing reads `buf` before that barrier. A store ignores `sem`. `element_offsets` (a gather or scatter): one ELEMENT
-// offset per element of the tile, row-major over `dims`, added to that element's address; `n_offsets` is the tile's
-// element count. Null and 0: a dense tile.
+// load adds togsim_bytes(its elements, elem_bits) to semaphore `sem`, as its data arrives: each DRAM response adds
+// the bytes of the elements it delivered. A store ignores `sem`. `element_offsets` (a gather or scatter): one
+// ELEMENT offset per element of the tile, row-major over `dims`, added to that element's address; `n_offsets` is
+// the tile's element count. Null and 0: a dense tile.
 
 void togsim_dma(EmitCtx* ctx, int32_t dir, int32_t arg_id,
                 uint64_t offset, int32_t ndim, const int64_t* dims,
@@ -71,9 +78,10 @@ void togsim_compute(EmitCtx* ctx, uint64_t tile_id, int32_t compute_type,
                     const int64_t* read_bufs, int32_t n_read,
                     const int64_t* write_bufs, int32_t n_write);
 
-// Waits every load signaled on `sem` since its last wait, whose element counts must sum to `expected`: it holds its
-// work-item until their data has arrived, and their buffers are read only after it.
-void togsim_memory_barrier(EmitCtx* ctx, uint64_t sem, int64_t expected);
+// A wait on semaphore `sem`: it holds its work-item until `sem` counts at least `bytes`, then takes `consume` from
+// it. 1 <= bytes and 0 <= consume <= bytes. A wait whose `bytes` are every byte loaded on `sem` and not yet consumed
+// is a full wait: a buffer a load fills is read only after a full wait on its semaphore.
+void togsim_memory_barrier(EmitCtx* ctx, uint64_t sem, int64_t bytes, int64_t consume);
 
 // A parallel work-item body, outlined by the compiler: `iv` holds the
 // packed parallel loop indices (e.g. the (m,n) output-tile indices). One uniform

@@ -23,12 +23,12 @@ static void tile(EmitCtx* ctx, int64_t* iv, int32_t n_iv) {
   load(ctx, 0, 1);
   store(ctx, 2, 3);
   load(ctx, 1, 2);
-  togsim_memory_barrier(ctx, 1, 2 * 64 * 64);
+  togsim_memory_barrier(ctx, 1, 2 * 64 * 64 * 4, 2 * 64 * 64 * 4);
 #elif defined(LOAD_THEN_STORE)
   store(ctx, 2, 3);
   load(ctx, 0, 1);
   store(ctx, 3, 4);
-  togsim_memory_barrier(ctx, 1, 64 * 64);
+  togsim_memory_barrier(ctx, 1, 64 * 64 * 4, 64 * 64 * 4);
 #elif defined(TAKE_TURNS)
   const int64_t out[1] = {2};
   togsim_compute(ctx, 0, 0, 0, nullptr, nullptr, 0, out, 1);
@@ -36,7 +36,7 @@ static void tile(EmitCtx* ctx, int64_t* iv, int32_t n_iv) {
 #else
   const int64_t in[1] = {1}, out[1] = {2};
   load(ctx, (int32_t)iv[0], 1);
-  togsim_memory_barrier(ctx, 1, 64 * 64);
+  togsim_memory_barrier(ctx, 1, 64 * 64 * 4, 64 * 64 * 4);
   togsim_compute(ctx, 0, 0, 0, nullptr, in, 1, out, 1);
 #endif
 }

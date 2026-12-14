@@ -198,12 +198,12 @@ are `MOVIN` (load), `MOVOUT` (store), `COMP` and `MEMORY_BAR`.
 | Field | On | Meaning |
 |---|---|---|
 | `tile=N` | every instruction | The work-item the instruction belongs to, counted from 0 in dispatch order within its kernel. It is not the `tile_id`. |
-| `addr_name=tagN` | DMAs, barriers | The DMA is the `N`th of its work-item, from 0. A barrier carries the name of the first load it waits for. |
+| `addr_name=tagN` | DMAs, barriers | The DMA is the `N`th of its work-item, from 0. A barrier carries the name of the first load on its semaphore since the wait before it, or, with none, of the last load on its semaphore. |
 | `dram`, `size`, `stride`, `elem_bits`, `rank` | DMAs | The byte address in DRAM, `dims` and `strides` as the TOG passed them, the element width, and the number of dimensions. |
 | `indirect` | DMAs | Whether the DMA is a gather or scatter (it was given element offsets). |
 | `compute_cycle` | `COMP` | The cycles the compute holds its core: its tile's in the cycle table. |
 | `overlapping_cycle` | `COMP` | The second column of the cycle table. Deprecated: it is printed and changes nothing. |
-| `tag_id`, `tag_idx`, `tag_stride`, `tag`, `subgraph_id` | DMAs, barriers | Bookkeeping that pairs a load with its barrier. Not part of the contract. |
+| `tag_id`, `tag_idx`, `tag_stride`, `tag`, `subgraph_id` | DMAs, barriers | Bookkeeping: a barrier has the `tag_id` of the load it is named after. Not part of the contract. |
 
 ## A stuck run
 
@@ -226,7 +226,7 @@ The check stays as a guard against a run that would otherwise loop forever.
 | Status | When |
 |---|---|
 | 0 | The simulation finished (also `--help`). |
-| 1 | A refused TOG (another ABI, a broken semaphore contract, a `tile_id` the cycle table does not hold, a compute tile whose unit table rows exceed what a unit takes in its cycles, a `compute_type` other than 0, a dispatch whose `.spad` is negative or more than a lane's spad, a DMA with a dim of 0 or less, a read of a buffer before the wait on the load that fills it), no cycle table or one that cannot be opened, a failed check, a rejected unit table, a command-line error, no `--config`, a config file that cannot be opened or is not YAML, neither `--tog_so` nor `--models_list`, a `LAUNCH_KERNEL` that fails, a simulation that is stuck (`[Simulator] simulation wedged at cycle N: ...`). |
+| 1 | A refused TOG (another ABI, a broken semaphore contract, a `tile_id` the cycle table does not hold, a compute tile whose unit table rows exceed what a unit takes in its cycles, a `compute_type` other than 0, a dispatch whose `.spad` is negative or more than a lane's spad, a DMA with a dim of 0 or less, a read of a buffer before a full wait on the semaphore of the load that fills it), no cycle table or one that cannot be opened, a failed check, a rejected unit table, a command-line error, no `--config`, a config file that cannot be opened or is not YAML, neither `--tog_so` nor `--models_list`, a `LAUNCH_KERNEL` that fails, a simulation that is stuck (`[Simulator] simulation wedged at cycle N: ...`). |
 | 134 | An exception nothing catches ends in `abort`: a config without a required key or with a value TOGSim does not implement, a BookSim2 config that cannot be opened. The reason is on stderr, as `what():  <reason>`. |
 | 136 | `--models_list` names a file that cannot be opened: the log says `[TOGSim] Failed to open trace file: <path>` and the process dies while printing the statistics of a run of zero cycles. |
 | 255 | `ramulator_config_path` names a file that does not exist; Ramulator2 prints `Config file ... does not exist!` on stderr. |

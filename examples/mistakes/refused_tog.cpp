@@ -1,7 +1,7 @@
 // A valid TOG (a load, its wait, a compute, a store) that one -D<NAME> breaks. togsim.hpp refuses NOT_A_TOG
-// (no Tog<> base), NO_WAIT and EMPTY_WAIT (a wait on a semaphore no load signaled since its last wait); TOGSim refuses
-// SPAD_PAST_LANE (a .spad one byte more than tpuv6e's 1024 KB per lane) and TILE_PAST_TABLE (variant 1: a row the
-// one-line cycle table lacks).
+// (no Tog<> base); TOGSim refuses SPAD_PAST_LANE (a .spad one byte more than tpuv6e's 1024 KB per lane), NO_WAIT (the
+// compute reads the loaded buffer with no wait before it), EMPTY_WAIT (a wait on a semaphore no load added to: a wait
+// for 0 bytes) and TILE_PAST_TABLE (variant 1: a row the one-line cycle table lacks).
 #include "togsim.hpp"
 using namespace togsim;
 

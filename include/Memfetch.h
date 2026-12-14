@@ -75,6 +75,9 @@ class mem_fetch {
   void count_until_delivered(int64_t* counter) { ++*counter; m_undelivered = counter; }
   void delivered() { if (m_undelivered) --*m_undelivered; m_undelivered = nullptr; }
   void* get_custom_data() { return m_custom_data; }
+  // A DMA's request: how many of the DMA's elements it carries.
+  void set_elements(int64_t elements) { m_elements = elements; }
+  int64_t get_elements() const { return m_elements; }
   // A barrier, not a request: what follows it in a channel enters the DRAM model after the writes before it are acked.
   static mem_fetch* barrier() {
     mem_fetch* mf = new mem_fetch(0, GLOBAL_ACC_R, READ_REQUEST, 0);
@@ -104,6 +107,7 @@ class mem_fetch {
   mem_fetch* m_original_mf;
   void* m_custom_data = NULL;
   int64_t* m_undelivered = nullptr;
+  int64_t m_elements = 0;
   uint64_t m_start_cycle = 0ULL;
   bool m_cacheable = true;
   bool m_barrier = false;

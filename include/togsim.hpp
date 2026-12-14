@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <initializer_list>
+#include <optional>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -66,7 +67,7 @@ struct Elem {
 constexpr Elem u8{8, 0}, i8{8, 1}, i16{16, 2}, f16{16, 3}, bf16{16, 4}, i32{32, 5}, f32{32, 6}, i64{64, 7}, f64{64, 8};
 
 // A buffer: an id that names what a call fills, drains, reads or writes; TOGSim checks that a loaded buffer is read
-// only after a wait on its load's semaphore. It has no size: a work-item's spad is its dispatch's `.spad`.
+// only after a full wait on its load's semaphore. It has no size: a work-item's spad is its dispatch's `.spad`.
 struct Buf {
   int64_t id;
 };
@@ -139,8 +140,8 @@ constexpr int32_t SEMAPHORES = 64;
 uint64_t items_ = 0;
 struct Ops_;
 
-// A semaphore made by semaphore(w): a handle only its Item signals and waits. It has no default: a load without
-// `.sem` does not compile.
+// A semaphore made by semaphore(w): a byte counter of its Item, which its loads add to and its waits take from. It
+// has no default: a load without `.sem` does not compile.
 class Semaphore {
  private:
   friend class Item;
@@ -151,7 +152,7 @@ class Semaphore {
 };
 
 // One run of a work-item, serial 1, 2, ... in construction order, and its semaphores, ABI sem ids 1, 2, ... in
-// creation order. A semaphore a load signaled since its last wait must be waited before the work-item returns.
+// creation order, each with the bytes its loads added and its waits did not consume.
 class Item {
  public:
   Item(const Item&) = delete;
@@ -168,27 +169,22 @@ class Item {
     if (s.item_ != serial_)
       fail_("a semaphore this work-item did not make with semaphore()");
   }
-  void signal_(Semaphore s, int64_t elements) {
+  void add_(Semaphore s, int64_t bytes) {
     check_(s);
-    signaled_ |= uint64_t{1} << s.slot_;
-    sum_[s.slot_] += elements;
+    held_[s.slot_] += bytes;
   }
-  int64_t wait_(Semaphore s) {
+  int64_t held_by_(Semaphore s) const {
     check_(s);
-    if (!(signaled_ >> s.slot_ & 1)) fail_("a wait on a semaphore no load signaled since its last wait");
-    signaled_ &= ~(uint64_t{1} << s.slot_);
-    const int64_t sum = sum_[s.slot_];
-    sum_[s.slot_] = 0;
-    return sum;
+    return held_[s.slot_];
   }
-  void end_() const {
-    if (signaled_) fail_("a work-item returned with a semaphore whose loads it did not wait");
+  void consume_(Semaphore s, int64_t bytes) {
+    check_(s);
+    held_[s.slot_] -= bytes;
   }
   EmitCtx* c_;
   uint64_t serial_;
   int32_t made_ = 0;
-  uint64_t signaled_ = 0;
-  int64_t sum_[SEMAPHORES]{};
+  int64_t held_[SEMAPHORES]{};
 };
 
 // The kernel scope: its shape and how it keys its dispatches (counted 0, 1, ... or each given).
@@ -211,8 +207,9 @@ class Kernel {
 struct Ops_ {
   static EmitCtx* ctx(Item& w) { return w.c_; }
   static Semaphore make(Item& w) { return w.make_(); }
-  static void signal(Item& w, Semaphore s, int64_t e) { w.signal_(s, e); }
-  static int64_t wait(Item& w, Semaphore s) { return w.wait_(s); }
+  static void add(Item& w, Semaphore s, int64_t bytes) { w.add_(s, bytes); }
+  static int64_t held(const Item& w, Semaphore s) { return w.held_by_(s); }
+  static void consume(Item& w, Semaphore s, int64_t bytes) { w.consume_(s, bytes); }
   static uint64_t id(Semaphore s) { return (uint64_t)s.slot_ + 1; }
   static EmitCtx* ctx(Kernel& k) { return k.c_; }
   static int32_t n_shape(const Kernel& k) { return k.n_; }
@@ -227,7 +224,6 @@ struct Ops_ {
   static void run_item(EmitCtx* c, F&& f) {
     Item w(c);
     f(w);
-    w.end_();
   }
   template <class F>
   static void run_kernel(EmitCtx* c, const int64_t* shape, int32_t n, F&& f) {
@@ -350,19 +346,19 @@ inline void dma_(Item& w, int32_t dir, const Desc& at, uint64_t sem, Buf buf) {
              sem, id, gathers ? offsets.data() : nullptr, gathers ? (int64_t)offsets.size() : 0);
 }
 
-// A new semaphore: load(w, {..., .sem = s}) signals it, wait(w, {.sem = s}) waits for those loads.
+// A new semaphore, at 0: load(w, {..., .sem = s}) adds its bytes to it, wait(w, {.sem = s}) waits for them.
 inline Semaphore semaphore(Item& w) { return Ops_::make(w); }
 
-// DRAM -> spad: `src` into `dst`, signaling `sem`. It issues in call order and does not hold the work-item: the next
-// call issues while its data is on the way. A wait on `sem` holds the work-item until its data has arrived, and `dst`
-// is read only after that wait.
+// DRAM -> spad: `src` into `dst`, adding togsim_bytes(its elements, its type's bits) to `sem` as its data arrives. It
+// issues in call order and does not hold the work-item: the next call issues while its data is on the way. A full
+// wait on `sem` holds the work-item until its data has arrived, and `dst` is read only after one.
 struct Load {
   Desc src;
   Buf dst;
   Semaphore sem;
 };
 inline void load(Item& w, const Load& l) {
-  Ops_::signal(w, l.sem, elements_(l.src.dims));
+  Ops_::add(w, l.sem, togsim_bytes(elements_(l.src.dims), l.src.type.bits));
   dma_(w, TOGSIM_DMA_LOAD, l.src, Ops_::id(l.sem), l.dst);
 }
 
@@ -374,14 +370,19 @@ struct Store {
 };
 inline void store(Item& w, const Store& s) { dma_(w, TOGSIM_DMA_STORE, s.dst, 0, s.src); }
 
-// Waits for every load that signaled `sem` since its last wait: it holds its work-item's next call until their data
-// has arrived. Later loads may signal `sem` again.
+// Holds the work-item's next call until `sem` counts `bytes`, then takes `consume` from it. `bytes` defaults to every
+// byte loaded on `sem` and not yet consumed (the full wait, which a read of the loaded buffers needs), `consume` to
+// `bytes`; later loads may add to `sem` again.
 struct Wait {
   Semaphore sem;
+  std::optional<int64_t> bytes = std::nullopt;
+  std::optional<int64_t> consume = std::nullopt;
 };
 inline void wait(Item& w, const Wait& x) {
-  const int64_t elements = Ops_::wait(w, x.sem);
-  togsim_memory_barrier(Ops_::ctx(w), Ops_::id(x.sem), elements);
+  const int64_t bytes = x.bytes.value_or(Ops_::held(w, x.sem));
+  const int64_t consume = x.consume.value_or(bytes);
+  Ops_::consume(w, x.sem, consume);
+  togsim_memory_barrier(Ops_::ctx(w), Ops_::id(x.sem), bytes, consume);
 }
 
 // A compute of `node` at row `node.id + node.count * variant` of the cycle and unit tables (a short last tile, or

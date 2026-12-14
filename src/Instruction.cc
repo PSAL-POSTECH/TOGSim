@@ -2,6 +2,8 @@
 
 #include <utility>
 
+#include "togsim_runtime.h"
+
 #include <fmt/format.h>
 
 uint64_t Instruction::_next_global_inst_id = 0;
@@ -71,11 +73,17 @@ void Instruction::prepare_tag_key() {
   _tag_key.push_back(key_offset);
 }
 
-// The dram_req_size-aligned requests of the tile, row-major over its (up to 4) dims. A gather or
-// scatter adds each element's element offset (set_element_offsets) to its address; a tiled tensor
-// (set_tensor_tiling) then moves each element into its tile before the alignment.
-std::shared_ptr<std::set<addr_type>> Instruction::get_dram_address(addr_type dram_req_size) {
-  auto address_set = std::make_shared<std::set<addr_type>>();
+int64_t Instruction::deliver(int64_t elements) {
+  const int64_t before = togsim_bytes(_delivered, (int32_t)_elem_bits);
+  _delivered += elements;
+  return togsim_bytes(_delivered, (int32_t)_elem_bits) - before;
+}
+
+// The dram_req_size-aligned requests of the tile, row-major over its (up to 4) dims, each with the count of the
+// tile's elements in it. A gather or scatter adds each element's element offset (set_element_offsets) to its
+// address; a tiled tensor (set_tensor_tiling) then moves each element into its tile before the alignment.
+std::shared_ptr<std::map<addr_type, int64_t>> Instruction::get_dram_address(addr_type dram_req_size) {
+  auto address_set = std::make_shared<std::map<addr_type, int64_t>>();
   size_t index_count = 0;
   while (tile_size.size() < 4)
     tile_size.insert(tile_size.begin(), 1);
@@ -95,7 +103,7 @@ std::shared_ptr<std::set<addr_type>> Instruction::get_dram_address(addr_type dra
           if (!_element_offsets.empty())
             address += (addr_type)(_element_offsets[index_count++] * (int64_t)_elem_bits / 8);
           if (_tiling) address = _tiling->map(address);
-          address_set->insert(address - (address & dram_req_size-1));
+          (*address_set)[address - (address & dram_req_size-1)]++;
         }
       }
     }

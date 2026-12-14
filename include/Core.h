@@ -21,10 +21,12 @@ enum class InstFinishTraceTag {
   DmaRespComplete,
 };
 
-// A timed effect due at a cycle: wake a MEMORY_BAR, or end a DMA's ready latency.
+// A timed effect due at a cycle: release a MEMORY_BAR, end a DMA's ready latency, or count a load's `elements` that
+// a response delivered once the ready latency after it ran out.
 struct DueAction {
-  enum Kind { WakeBar, LoadReady, StoreDrained } kind;
-  std::shared_ptr<Instruction> bar;
+  enum Kind { WakeBar, LoadReady, StoreDrained, Delivered } kind;
+  std::shared_ptr<Instruction> inst;
+  int64_t elements = 0;
 };
 
 class Core {
@@ -51,8 +53,6 @@ class Core {
   virtual void pop_memory_request();
   virtual mem_fetch* top_memory_request() { return _request_queue.front(); }
   virtual void push_memory_response(mem_fetch* response);
-  void check_tag() { _dma.check_table(); }
-  bool bar_released(const std::shared_ptr<Instruction>& bar);
   void inc_numa_local_access() { _stat_numa_local_access++; }
   void inc_numa_remote_access() { _stat_numa_remote_access++; }
   // --unit_table: sum each completed compute's per-unit admissions on this core.
@@ -93,6 +93,7 @@ class Core {
   void process_due_events();   // drain _due_events due this cycle
   void start_dma(std::shared_ptr<Instruction> inst, uint32_t latency);
   void apply_due(const DueAction& a);
+  void release_wait(std::shared_ptr<Instruction>& bar);
 
   /* Core id & config file */
   const uint32_t _id;
@@ -139,6 +140,9 @@ class Core {
 
   std::unordered_map<Instruction*, std::shared_ptr<Instruction>> _dma_waiting_queue;
   std::vector<std::shared_ptr<Instruction>> _dma_finished_queue;
+  // Responses of loads whose elements count on their semaphores in the next dma_cycle, as a load's last response
+  // completes it there (_dma_finished_queue).
+  std::vector<std::pair<std::shared_ptr<Instruction>, int64_t>> _delivered;
   /* Interconnect queue */
   std::queue<mem_fetch*> _request_queue;
 

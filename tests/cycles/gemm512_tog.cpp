@@ -52,8 +52,8 @@ static void togsim_kernel_tile(EmitCtx* v1, int64_t* v2, int32_t v3) {
     size_t v40 = v38 * v7;
     size_t v41 = v40 + v34;
     togsim_dma(v1, 0, 1, v41, 2, (const int64_t[]){512, 128}, (const int64_t[]){1, 512}, 32, v9, 1, nullptr, 0);
-    togsim_memory_barrier(v1, v8, 65536);
-    togsim_memory_barrier(v1, v9, 65536);
+    togsim_memory_barrier(v1, v8, 262144, 262144);
+    togsim_memory_barrier(v1, v9, 262144, 262144);
     togsim_compute(v1, 3, 0, 0, nullptr, nullptr, 0, nullptr, 0);
     togsim_compute(v1, 4, 0, 0, nullptr, (const int64_t[]){1, 2}, 2, (const int64_t[]){3}, 1);
     togsim_compute(v1, 5, 0, 0, nullptr, (const int64_t[]){0, 1, 2, 3}, 4, (const int64_t[]){0}, 1);

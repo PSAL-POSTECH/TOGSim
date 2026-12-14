@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <map>
 #include <set>
 #include <cassert>
 #include <cstdint>
@@ -14,7 +15,7 @@
 
 #include "TensorTiling.h"
 
-// MEMORY_BAR: the DMA/memory barrier (waits a DMA tag in the tag table).
+// MEMORY_BAR: a wait on a semaphore (togsim_memory_barrier).
 enum class Opcode { MOVIN, MOVOUT, COMP, MEMORY_BAR, COUNT};
 
 typedef uint64_t addr_type;
@@ -22,6 +23,15 @@ typedef uint64_t cycle_type;
 
 std::string opcode_to_string(Opcode opcode);
 std::string format_tag_key_list_hex(const std::vector<int64_t>& tag_keys);
+
+class Instruction;
+
+// A semaphore of one work-item: the bytes its loads delivered and its waits have not consumed, and the wait held on
+// it until it counts that wait's bytes (a work-item holds at most one wait at a time).
+struct Semaphore {
+  int64_t bytes = 0;
+  std::shared_ptr<Instruction> waiter;
+};
 
 class Instruction : public std::enable_shared_from_this<Instruction> {
  public:
@@ -56,7 +66,8 @@ class Instruction : public std::enable_shared_from_this<Instruction> {
   void set_tensor_tiling(std::shared_ptr<const TensorTiling> t) { _tiling = std::move(t); }
   // A gather or scatter: element e of the tile (row-major) also moves by offsets[e] elements.
   void set_element_offsets(std::vector<int64_t> offsets) { _element_offsets = std::move(offsets); }
-  std::shared_ptr<std::set<addr_type>> get_dram_address(addr_type dram_req_size);
+  // The dram_req_size-aligned requests of the tile, each with how many of its elements it carries.
+  std::shared_ptr<std::map<addr_type, int64_t>> get_dram_address(addr_type dram_req_size);
   addr_type get_base_dram_address() { return dram_addr; }
   void* get_owner() { return _owner; }
   void set_owner(void *owner) { _owner = owner;}
@@ -69,10 +80,18 @@ class Instruction : public std::enable_shared_from_this<Instruction> {
   std::string get_addr_name() { return _addr_name; }
   int64_t get_addr_id() { return _addr_id; }
   void prepare_tag_key();
-  // MEMORY_BAR: the tag keys of the loads it waits (make_mem_bar adds one per load, and a wait has at least one).
-  void add_wait_key(const std::vector<int64_t>& k) { _wait_keys.push_back(k); }
-  std::vector<std::vector<int64_t>>& get_wait_keys() { return _wait_keys; }
-  // MEMORY_BAR: the loads it waits. It issues once each has sent its requests (finished), not before.
+  // MOVIN: the semaphore it adds its bytes to; MEMORY_BAR: the semaphore it waits.
+  void set_semaphore(std::shared_ptr<Semaphore> s) { _semaphore = std::move(s); }
+  Semaphore& semaphore() { return *_semaphore; }
+  // MOVIN: `elements` more of its elements arrived; returns the bytes that adds, togsim_bytes of the elements
+  // delivered so far less what the ones before made, so a load adds togsim_bytes of all its elements in the end.
+  int64_t deliver(int64_t elements);
+  // MEMORY_BAR: it holds its work-item until its semaphore counts `bytes`, then takes `consume` from it.
+  void set_wait(int64_t bytes, int64_t consume) { _wait_bytes = bytes; _consume = consume; }
+  int64_t get_wait_bytes() const { return _wait_bytes; }
+  int64_t get_consume() const { return _consume; }
+  // MEMORY_BAR: the loads on its semaphore since the wait before it. It issues once each has sent its requests
+  // (finished), not before.
   void add_waited_load(std::shared_ptr<Instruction> load) { _waited_loads.push_back(std::move(load)); }
   bool waited_loads_sent() const {
     for (const auto& l : _waited_loads)
@@ -102,7 +121,9 @@ class Instruction : public std::enable_shared_from_this<Instruction> {
   std::vector<int64_t> _tag_idx_list;
   std::vector<int64_t> _tag_stride_list;
   std::vector<int64_t> _tag_key;
-  std::vector<std::vector<int64_t>> _wait_keys;
+  std::shared_ptr<Semaphore> _semaphore;   // MOVIN, MEMORY_BAR (see set_semaphore)
+  int64_t _delivered = 0;                  // MOVIN: its elements that arrived
+  int64_t _wait_bytes = 0, _consume = 0;   // MEMORY_BAR (see set_wait)
   std::vector<std::shared_ptr<Instruction>> _waited_loads;   // MEMORY_BAR (see add_waited_load)
   std::vector<int64_t> _accum_tag_idx_list;
   std::string _addr_name;

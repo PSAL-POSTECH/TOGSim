@@ -18,15 +18,18 @@ Core::Core(uint32_t id, SimulationConfig config)
 
 void Core::apply_due(const DueAction& a) {
   switch (a.kind) {
-    case DueAction::WakeBar: {
-      auto bar = a.bar;            // a load's data arrived -> fire its MEMORY_BAR
-      if (bar->get_opcode() == Opcode::MEMORY_BAR && !bar_released(bar)) break;
-      finish_instruction(bar);
+    case DueAction::WakeBar: {     // its semaphore counted its bytes in the cycle before
+      auto bar = a.inst;
+      release_wait(bar);
       break;
     }
+    case DueAction::Delivered:     // a load's ready latency after a response ran out: its bytes count from now on
+      _dma_ready_pending--;
+      _delivered.push_back({a.inst, a.elements});
+      break;
     case DueAction::LoadReady:     // a load's ready latency ran out: it completes as its last data had just come
       _dma_ready_pending--;
-      _dma_finished_queue.push_back(a.bar);
+      _dma_finished_queue.push_back(a.inst);
       break;
     case DueAction::StoreDrained:  // a store's ready latency ran out; only the core's end waited for it
       _dma_ready_pending--;
@@ -34,13 +37,10 @@ void Core::apply_due(const DueAction& a) {
   }
 }
 
-// A MEMORY_BAR is released once every load it waits has arrived, and only once:
-// two of its loads arriving in the same cycle each schedule a WakeBar.
-bool Core::bar_released(const std::shared_ptr<Instruction>& bar) {
-  if (bar->finished) return false;
-  for (auto& key : bar->get_wait_keys())
-    if (_dma.get_tag_finish(bar->subgraph_id, key) == 0) return false;
-  return true;
+// A wait whose semaphore counts its bytes lets its work-item go on, and takes its consume from the semaphore.
+void Core::release_wait(std::shared_ptr<Instruction>& bar) {
+  bar->semaphore().bytes -= bar->get_consume();
+  finish_instruction(bar);
 }
 
 void Core::process_due_events() {
@@ -118,15 +118,23 @@ void Core::start_dma(std::shared_ptr<Instruction> inst, uint32_t latency) {
 }
 
 void Core::dma_cycle() {
+  /* The bytes of the responses taken in: they count on their loads' semaphores now, and wake the wait held on one
+     that now counts its bytes */
+  for (auto& [load, elements] : _delivered) {
+    Semaphore& sem = load->semaphore();
+    sem.bytes += load->deliver(elements);
+    if (sem.waiter && sem.bytes >= sem.waiter->get_wait_bytes())
+      _due_events.emplace(_core_cycle, DueAction{DueAction::WakeBar, std::move(sem.waiter)});
+  }
+  _delivered.clear();
+
   /* Check finished dma operation */
   while(_dma_finished_queue.size()) {
     std::shared_ptr<Instruction>& instruction = _dma_finished_queue.at(0);
     assert(instruction->get_waiting_request()==0);
 
-    /* A load's data has arrived: set its tag and wake the MEMORY_BARs waiting for it */
+    /* A load's data has all arrived */
     if (instruction->is_dma_read()) {
-      auto& key = instruction->get_tag_id();
-      assert(!_dma.get_tag_finish(instruction->subgraph_id, key));
       spdlog::trace(
           "[{}][Core {}] TOG async DMA response (table notify): tag_addr=0x{:016x} global_inst_id={} "
           "subgraph_id={}",
@@ -135,12 +143,7 @@ void Core::dma_cycle() {
           static_cast<uint64_t>(static_cast<uintptr_t>(instruction->get_addr_id())),
           instruction->get_global_inst_id(),
           instruction->subgraph_id);
-      _dma.set_tag_finish(instruction->subgraph_id, key);
       finish_instruction(instruction, InstFinishTraceTag::DmaRespComplete);
-      for (auto & wait_inst : _dma.get_tag_waiter(instruction->subgraph_id, key)) {
-        _dma.mark_tag_used(instruction->subgraph_id, key);
-        _due_events.emplace(_core_cycle, DueAction{DueAction::WakeBar, wait_inst});
-      }
     }
     _dma_finished_queue.erase(_dma_finished_queue.begin());
   }
@@ -200,7 +203,7 @@ void Core::dma_cycle() {
 // takes it. A compute with cycles waits for the compute in flight (another work-item's) and,
 // once issued, blocks its work-item until it finishes; a DMA always goes to its engine queue
 // and the work-item goes on; a wait issues once its loads have sent their requests, and blocks
-// its work-item until their data has arrived (it finishes at once if it all has). A zero-cycle compute finishes
+// its work-item until its semaphore counts its bytes (it finishes at once if it does). A zero-cycle compute finishes
 // at issue and does not take the core's issue slot: the next head is tried in the same
 // cycle. True if an instruction took the slot.
 bool Core::issue_head(Tile& tile) {
@@ -216,7 +219,6 @@ bool Core::issue_head(Tile& tile) {
                                                  inst->get_global_inst_id(),
                                                  core_trace_log::format_dma_inst_issued_trace_line(
                                                      *inst));
-        _dma.register_tag(inst->subgraph_id, inst->get_tag_id());
         _dma_queue.push(inst);
         break;
       case Opcode::MOVOUT:
@@ -250,16 +252,9 @@ bool Core::issue_head(Tile& tile) {
       }
       case Opcode::MEMORY_BAR: {
         if (!inst->waited_loads_sent()) return false;
-        auto& keys = inst->get_wait_keys();
-        bool pending = false;
-        for (auto& key : keys)
-          pending |= _dma.get_tag_finish(inst->subgraph_id, key) == 0;
-        for (auto& key : keys) {
-          uint32_t finished = _dma.get_tag_finish(inst->subgraph_id, key);
-          if (finished == 0) _dma.register_tag_waiter(inst->subgraph_id, key, inst);
-          else _dma.mark_tag_used(inst->subgraph_id, key);
-        }
-        if (!pending) finish_instruction(inst);
+        Semaphore& sem = inst->semaphore();
+        if (sem.bytes >= inst->get_wait_bytes()) release_wait(inst);
+        else sem.waiter = inst;
         if (core_trace_log::trace_enabled()) core_trace_log::trace_instruction_line(_core_cycle,
                                                  _id,
                                                  TraceLogTag::pad15(TraceLogTag::kInstructionIssued),
@@ -272,7 +267,8 @@ bool Core::issue_head(Tile& tile) {
         exit(EXIT_FAILURE);
     }
 
-    // Issued: a compute that has not finished, or a wait whose loads have not all arrived, blocks the next head.
+    // Issued: a compute that has not finished, or a wait whose semaphore does not count its bytes, blocks the next
+    // head.
     const auto op = inst->get_opcode();
     if ((op == Opcode::MEMORY_BAR || op == Opcode::COMP) && !inst->finished) tile.blocker = inst;
     _stat_inst_count.at(static_cast<size_t>(op))++;
@@ -360,7 +356,7 @@ bool Core::has_inflight() {
   if (_computing) return true;
   for (const auto& [inst, dma] : _dma_waiting_queue)
     if (dma->get_waiting_request()) return true;
-  if (!_dma_finished_queue.empty()) return true;
+  if (!_dma_finished_queue.empty() || !_delivered.empty()) return true;
   if (_dma_ready_pending) return true;
   if (!_dma.empty()) return true;
   if (!_dma_queue.empty()) return true;
@@ -389,7 +385,7 @@ bool Core::running() {
   bool running = false;
   running = running || _tiles.size() > 0;
   running = running || _computing;
-  running = running || !_dma_waiting_queue.empty() || !_dma_finished_queue.empty();
+  running = running || !_dma_waiting_queue.empty() || !_dma_finished_queue.empty() || !_delivered.empty();
   running = running || _dma_ready_pending;
   running = running || !_dma.empty();
   running = running || !_dma_queue.empty();
@@ -414,6 +410,15 @@ void Core::push_memory_response(mem_fetch* response) {
         TraceLogTag::pad15(TraceLogTag::kFirstDramResponse),
         owner_inst->get_global_inst_id(),
         core_trace_log::format_instruction_detail_line(*owner_inst));
+  }
+  if (owner_inst->is_dma_read()) {   // its elements count on its semaphore after the load's ready latency
+    std::shared_ptr<Instruction> load = owner_inst->shared_from_this();
+    if (_config.dma_load_ready_cycles) {
+      _dma_ready_pending++;
+      _due_events.emplace(_core_cycle + _config.dma_load_ready_cycles,
+                          DueAction{DueAction::Delivered, std::move(load), response->get_elements()});
+    } else
+      _delivered.push_back({std::move(load), response->get_elements()});
   }
   owner_inst->dec_waiting_request();
   if (!owner_inst->get_waiting_request()) {
