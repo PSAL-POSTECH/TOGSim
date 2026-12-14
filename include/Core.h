@@ -148,8 +148,7 @@ class Core {
   cycle_type _compute_busy_until = 0;
 
   std::queue<std::shared_ptr<Instruction>> _vu_compute_pipeline;
-  std::queue<std::shared_ptr<Instruction>> _ld_inst_queue;
-  std::queue<std::shared_ptr<Instruction>> _st_inst_queue;
+  std::queue<std::shared_ptr<Instruction>> _dma_queue;   // issued DMAs, started one at a time in issue order
 
   std::unordered_map<Instruction*, std::shared_ptr<Instruction>> _dma_waiting_queue;
   std::vector<std::shared_ptr<Instruction>> _dma_finished_queue;

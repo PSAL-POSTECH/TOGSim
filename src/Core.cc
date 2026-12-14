@@ -182,12 +182,10 @@ void Core::dma_cycle() {
     }
 
     /* Issue new DMA operation */
-    if (!_ld_inst_queue.empty()) {
-      start_dma(_ld_inst_queue.front(), _config.dma_load_latency);
-      _ld_inst_queue.pop();
-    } else if (!_st_inst_queue.empty()) {
-      start_dma(_st_inst_queue.front(), _config.dma_store_latency);
-      _st_inst_queue.pop();
+    if (!_dma_queue.empty()) {   // DMAs start in the order they issued
+      const bool load = _dma_queue.front()->is_dma_read();
+      start_dma(_dma_queue.front(), load ? _config.dma_load_latency : _config.dma_store_latency);
+      _dma_queue.pop();
     } else {
       /* DMA is idle */
       _stat_dma_idle_cycle++;
@@ -230,7 +228,7 @@ bool Core::issue_head(Tile& tile) {
                                                  core_trace_log::format_dma_inst_issued_trace_line(
                                                      *inst));
         _dma.register_tag(inst->subgraph_id, inst->get_tag_id());
-        _ld_inst_queue.push(inst);
+        _dma_queue.push(inst);
         break;
       case Opcode::MOVOUT:
         if (core_trace_log::trace_enabled()) core_trace_log::trace_instruction_line(_core_cycle,
@@ -239,7 +237,7 @@ bool Core::issue_head(Tile& tile) {
                                                  inst->get_global_inst_id(),
                                                  core_trace_log::format_dma_inst_issued_trace_line(
                                                      *inst));
-        _st_inst_queue.push(inst);
+        _dma_queue.push(inst);
         break;
       case Opcode::COMP: {
         if (inst->get_compute_cycle() > 0 && _core_cycle < _compute_busy_until) {
@@ -381,7 +379,7 @@ bool Core::has_inflight() {
   if (!_dma_waiting_queue.empty() || !_dma_finished_queue.empty()) return true;
   if (_dma_ready_pending) return true;
   if (!_dma.empty()) return true;
-  if (!_ld_inst_queue.empty() || !_st_inst_queue.empty()) return true;
+  if (!_dma_queue.empty()) return true;
   return false;
 }
 
@@ -410,8 +408,7 @@ bool Core::running() {
   running = running || !_dma_waiting_queue.empty() || !_dma_finished_queue.empty();
   running = running || _dma_ready_pending;
   running = running || !_dma.empty();
-  running = running || !_ld_inst_queue.empty();
-  running = running || !_st_inst_queue.empty();
+  running = running || !_dma_queue.empty();
   return running;
 }
 
