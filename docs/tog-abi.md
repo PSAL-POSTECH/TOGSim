@@ -173,7 +173,8 @@ not run.
 
 A gather or scatter is a DMA with `Desc.offsets`: its record holds each tile element's position
 ([the formula](tog-api.md#where-a-dma-element-is)), and togsim.hpp passes `togsim_dma` every stride 0,
-the row `at` of the record as `element_offsets` as is, and `offsets.index` as `index_buf`.
+the tile's corner of the record's row `at` as `element_offsets`, row-major over `dims`, and
+`offsets.index` as `index_buf`.
 `tests/cycles/indirect_store_tog.cpp` and `tests/runtime_attribute/gather_tog.cpp` are worked
 examples.
 

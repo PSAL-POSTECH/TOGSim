@@ -38,7 +38,7 @@ buffers{...}`, an optional `static constexpr std::array attributes{...}` and a
 | `Dims` | | One to four extents or strides: `{64, 64}`, or `Dims(64, 64)`, the form generated code builds. |
 | `Desc` | `.ptr`, `.type`, `.offset`, `.dims`, `.strides`, `.offsets` | A DMA descriptor: `dims` elements of `type` from kernel argument `ptr` (its line of `tog_tensor_bytes.txt`), from `offset` elements in, placed by exactly one of `strides` (a dense tile, one stride per dim) and `offsets` (a gather or scatter); both default to none. [Where each element is](#where-a-dma-element-is). |
 | `Attribute` | `.id`, `.rank` | A [runtime attribute](#runtime-attributes): an `int64_t` scalar (`rank` 0) or array the functional run recorded per work-item key. Its extents are in each record, not here. |
-| `Offsets` | `.index`, `.values`, `.at` | The positions of a gather or scatter, one per tile element: `values` is the [runtime attribute](#runtime-attributes) the functional run recorded them in, `at` (default none) the leading coordinates of the row this DMA takes, e.g. `Dims(j)` for the `j`-th call in a loop. `index` (no default) is the spad buffer holding the index the positions were made from: the DMA reads it, so a load that fills it needs a full wait before the DMA. |
+| `Offsets` | `.index`, `.values`, `.at` | The positions of a gather or scatter, one per tile element (of a box at least the tile): `values` is the [runtime attribute](#runtime-attributes) the functional run recorded them in, `at` (default none) the leading coordinates of the row this DMA takes, e.g. `Dims(j)` for the `j`-th call in a loop. `index` (no default) is the spad buffer holding the index the positions were made from: the DMA reads it, so a load that fills it needs a full wait before the DMA. |
 | `Node` | `.id`, `.count` | A compute node: node `id` of the kernel's `count`. |
 | `Semaphore` | | A byte counter, owned by the `Item` that made it: its loads add their bytes as their data arrives, its waits take bytes from it. It starts at 0. Only `semaphore(w)` makes one. |
 | `Args` | your own | A work-item's arguments: a struct of `int64_t` fields only, copied into the ABI's `iv`. |
@@ -74,13 +74,16 @@ A tile has dims D = (D_0, ..., D_{n-1}). Its element with coordinates i = (i_0, 
 its position pos(i), in elements of `type` from the start of tensor `ptr`, is:
 
 - dense (`strides` s, one per dim): pos(i) = `offset` + sum over k of s_k x i_k;
-- indirect (`offsets`): pos(i) = `offset` + V[at, e(i)], where V is the record of `offsets.values`
-  for the work-item's key and V[at, e] its entry at the leading coordinates `at` and element e of
-  the row there.
+- indirect (`offsets`): pos(i) = `offset` + V[at, e_E(i)], where V is the record of
+  `offsets.values` for the work-item's key, E = (E_0, ..., E_{n-1}) its last n extents, e_E(i) =
+  sum over k of i_k x (E_{k+1} x ... x E_{n-1}) the row-major number of i over E, and V[at, e] the
+  entry e of the row at the leading coordinates `at`. When dims = E, e_E is e.
 
 The element is at byte floor(pos(i) x bits / 8) of the tensor ([DMAs](tog-abi.md#dmas)).
-For `offsets` the record has rank `at.n + dims.n`, each `at` coordinate is within its extent, and the
-trailing `dims.n` extents are the tile's dims exactly; a record of any other shape is refused.
+For `offsets` the record has rank `at.n + dims.n`, each `at` coordinate is within its extent, and
+1 <= D_k <= E_k on every dim; a record of any other shape is refused. A record has one shape per key
+and id, so a tile whose dims are run-time values smaller than the static tile (a loop's short tail)
+takes the leading corner of its row's box.
 
 An embedding lookup gathers rows `ids[0..127]` of a `[vocab, 64]` f32 table: a 128 x 64 tile, the
 functional run recording V[64 r + c] = 64 ids[r] + c (a `[128, 64]` record), the ids loaded into
@@ -142,8 +145,8 @@ loads them before it simulates ([files and checks](tog-abi.md#runtime-attributes
   cannot call methods. A record of extent 0 is present and has no element; a loop to its extent
   runs no trip.
 - A gather or scatter names the attribute in `Desc.offsets.values`: the record holds each tile
-  element's position ([where a DMA element is](#where-a-dma-element-is)), and its row `at` has the
-  tile's dims.
+  element's position ([where a DMA element is](#where-a-dma-element-is)), its row `at` a box at
+  least the tile's dims.
 - Reads are pure: a body that reads a record calls the same calls every time.
 
 The array walk of `tests/runtime_attribute/array_loop_tog.cpp`, a trip count and a block table per
@@ -208,7 +211,8 @@ At run time a broken rule prints `togsim.hpp: <message>` on stderr (`kernel <nam
 | `a DMA gives another count of strides than of dims` | |
 | `offsets on attribute <id> of rank <r>: <k> indices at and a <n>-dim tile` | `at` and the tile do not make up the record's rank. |
 | `offsets on attribute <id> at [<at>]: index <v> on dim <d> outside its extent <x>` | `at` past the record's extent. |
-| `offsets on attribute <id> at [<at>]: its row holds [<x>] positions for a [<y>] tile` | The record's row and the tile have other shapes. |
+| `offsets on attribute <id> at [<at>]: its row holds [<x>] positions, fewer than a [<y>] tile on dim <k>` | A dim of the tile is larger than the record's extent E_k. |
+| `offsets on attribute <id> of a [<y>] tile: a dim of 0 or less` | |
 
 A rule broken at compile time stops the build; these messages need a word:
 

@@ -94,7 +94,9 @@ struct Attribute {
 
 // The positions of an indirect DMA (a gather from Load.src, a scatter to Store.dst), one per tile element: `values`
 // is recorded by the functional run, and its row `at` (leading coordinates, e.g. Dims(j) for the j-th call of a loop)
-// holds a position for each element of the tile, row-major over `dims`. `index` is the spad buffer holding the index
+// holds a box of extents E (its last dims.n extents, each at least the tile's dim): element i of the tile takes the
+// box's entry e_E(i) = sum_k i_k * prod_{j>k} E_j, so a tile smaller than the box (a loop's short tail) takes its
+// leading corner. `index` is the spad buffer holding the index
 // those positions were made from: the DMA reads it, so a load that fills it needs a full wait before this DMA.
 struct Offsets {
   Buf index;
@@ -104,8 +106,8 @@ struct Offsets {
 
 // What a DMA moves: `dims` elements of kernel argument `ptr` (its line of tog_tensor_bytes.txt), of type `type`, from
 // `offset` elements into it. Exactly one of the two places them: `strides` (dense, one per dim: element i at
-// offset + sum_k strides_k * i_k) or `offsets` (indirect: element i at offset + V[at, e(i)], e(i) its row-major
-// number in the tile and V the record of `offsets->values`).
+// offset + sum_k strides_k * i_k) or `offsets` (indirect: element i at offset + V[at, e_E(i)], V the record of
+// `offsets->values`, E its last dims.n extents and e_E(i) i's row-major number over E).
 struct Desc {
   int32_t ptr;
   Elem type;
@@ -299,8 +301,9 @@ inline int64_t extent(Item& w, const Attribute& a, int64_t d) {
   return extents[d];
 }
 
-// The position of each element of `d`'s tile, row-major: the row `at` of its offsets' record, as is. The record
-// is of rank at.n + dims.n, `at` within its leading extents and its trailing extents the tile's dims.
+// The position of each element of `d`'s tile, row-major over `dims`: entry e_E(i) of the row `at` of its offsets'
+// record. The record is of rank at.n + dims.n, `at` within its leading extents and its trailing extents E at least
+// the tile's dims (1 <= dims_k <= E_k).
 inline std::vector<int64_t> positions_(Item& w, const Desc& d) {
   const Offsets& o = *d.offsets;
   const int32_t id = o.values.id;
@@ -317,12 +320,27 @@ inline std::vector<int64_t> positions_(Item& w, const Desc& d) {
              (long long)o.at.v[k], (int)k, (long long)extents[k]);
     row = row * extents[k] + o.at.v[k];
   }
-  const int64_t* shape = extents + o.at.n;
-  if (!std::equal(shape, shape + d.dims.n, d.dims.v))
-    failf_("offsets on attribute %d at %s: its row holds %s positions for a %s tile", (int)id, at.c_str(),
-           list_(shape, d.dims.n).c_str(), list_(d.dims.v, d.dims.n).c_str());
-  const int64_t n = elements_(d.dims);
-  return std::vector<int64_t>(values + row * n, values + (row + 1) * n);
+  const int64_t* box = extents + o.at.n;
+  for (int32_t k = 0; k < d.dims.n; ++k) {
+    if (d.dims.v[k] < 1)
+      failf_("offsets on attribute %d of a %s tile: a dim of 0 or less", (int)id, list_(d.dims.v, d.dims.n).c_str());
+    if (d.dims.v[k] > box[k])
+      failf_("offsets on attribute %d at %s: its row holds %s positions, fewer than a %s tile on dim %d", (int)id,
+             at.c_str(), list_(box, d.dims.n).c_str(), list_(d.dims.v, d.dims.n).c_str(), (int)k);
+  }
+  int64_t box_n = 1;
+  for (int32_t k = 0; k < d.dims.n; ++k) box_n *= box[k];
+  const int64_t* first = values + row * box_n;
+  std::vector<int64_t> positions;
+  positions.reserve(elements_(d.dims));
+  int64_t i[4] = {};
+  for (int64_t e = 0, n = elements_(d.dims); e < n; ++e) {
+    int64_t at_box = 0;
+    for (int32_t k = 0; k < d.dims.n; ++k) at_box = at_box * box[k] + i[k];
+    positions.push_back(first[at_box]);
+    for (int32_t k = d.dims.n - 1; k >= 0 && ++i[k] == d.dims.v[k]; --k) i[k] = 0;
+  }
+  return positions;
 }
 
 inline void dma_(Item& w, int32_t dir, const Desc& at, uint64_t sem, Buf buf) {

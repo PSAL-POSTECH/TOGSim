@@ -15,6 +15,11 @@ ELEMS = [[100 * i + 7 * j for j in range(8)] for i in range(4)]
 ROW_POSITIONS = [[[16 * r + c + 16 * ROWS[t][r] for c in range(16)] for r in range(8)] for t in range(2)]
 ELEM_POSITIONS = [[8 * i + j + ELEMS[i][j] for j in range(8)] for i in range(4)]
 GATHER = {(0, 0): ROW_POSITIONS, (0, 1): ELEM_POSITIONS}
+# The same positions in records larger than the tiles (one more row, four more columns, of a position no tile
+# element may take): each tile takes the leading corner of its row's box.
+UNUSED = 200000
+LARGER = {(0, 0): [[r + [UNUSED] * 4 for r in t] + [[UNUSED] * 20] for t in ROW_POSITIONS],
+          (0, 1): [r + [UNUSED] * 2 for r in ELEM_POSITIONS] + [[UNUSED] * 10]}
 GATHER_TENSORS = (MIB, MIB, MIB, MIB)   # tensor 3 holds the i32 index tiles
 REQUEST = 32   # tpuv6e's DRAM request bytes ([Config/DRAM] line)
 TO_MEMORY = re.compile(r"\[REQ_TO_MEM *\] MOVIN dram=0x([0-9a-f]+) channel=\d+$", re.M)
@@ -80,13 +85,14 @@ def indexed():
     return want
 
 
-def gather_offsets(defines=(), index_loads=True):
+def gather_offsets(defines=(), index_loads=True, records=GATHER):
     """Every element of a gather is at its recorded position: (r, c) of trip t at 16 * r + c + 16 * ROWS[t][r]
     elements, (i, j) of the element gather at 8 * i + j + ELEMS[i][j]; the requests are those addresses' 32-byte
     blocks, the same as 2.0.0-rc1's gathers by 16 * ROWS[t][r] and ELEMS[i][j] sent, and those of the index loads,
-    and no others. With -DINDEX_BY_COMPUTE the row gathers' index is written by a compute, and is not loaded."""
+    and no others. With -DINDEX_BY_COMPUTE the row gathers' index is written by a compute, and is not loaded;
+    `records` LARGER: the same positions in a larger box, of which each tile takes the leading corner."""
     def case(t):
-        run = replay(t, "gather_tog.cpp", GATHER, defines, tensors=GATHER_TENSORS).expect_ok()
+        run = replay(t, "gather_tog.cpp", records, defines, tensors=GATHER_TENSORS).expect_ok()
         index = indexed() if index_loads else Counter({a: 1 for a in indexed() if a >= 3 * MIB + 64})
         seen, want = requests(run), gathered(ROWS, ELEMS) + index
         if seen != want:
@@ -190,10 +196,10 @@ TOG_HPP = {
                                      saying="offsets on attribute 0 of rank 3: 0 indices at and a 2-dim tile"),
     "offsets_row_shorter_than_the_tile": dict(
         source="gather_tog.cpp", records={(0, 0): [[r[:15] for r in t] for t in ROW_POSITIONS], (0, 1): ELEM_POSITIONS},
-        saying="offsets on attribute 0 at [0]: its row holds [8, 15] positions for a [8, 16] tile"),
+        saying="offsets on attribute 0 at [0]: its row holds [8, 15] positions, fewer than a [8, 16] tile on dim 1"),
     "offsets_of_another_shape": dict(
         source="gather_tog.cpp", records={(0, 0): ROW_POSITIONS, (0, 1): [[0] * 4] * 8},
-        saying="offsets on attribute 1 at []: its row holds [8, 4] positions for a [4, 8] tile"),
+        saying="offsets on attribute 1 at []: its row holds [8, 4] positions, fewer than a [4, 8] tile on dim 1"),
     "strides_and_offsets": dict(source="gather_tog.cpp", define="STRIDES_AND_OFFSETS",
                                 saying="a DMA gives both strides and offsets"),
     "neither_strides_nor_offsets": dict(source="gather_tog.cpp", define="NEITHER",
@@ -346,6 +352,7 @@ CASES = [
     Case("runtime_trip_count", runtime_trip_count(())),
     Case("runtime_trip_count_from_extent", runtime_trip_count(("BY_EXTENT",))),
     Case("gather_offsets", gather_offsets()),
+    Case("gather_from_a_larger_record", gather_offsets(records=LARGER)),
     Case("gather_index_written_by_a_compute", gather_offsets(("INDEX_BY_COMPUTE",), index_loads=False)),
     Case("session_reads_its_launch_path", session_reads_its_launch_path),
     Case("no_attributes_ignore_a_path_without_records", no_attributes_ignore_a_path_without_records),

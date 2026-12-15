@@ -249,6 +249,10 @@ not refused at load and **must be rebuilt**: `togsim_dma` takes one more argumen
   c x A[at, i] (`axis` -1), of shape `at` extents followed by the tile's dims
   ([the formula](tog-api.md#where-a-dma-element-is)). Every element is at the same position, so
   the same bytes, requests and cycles.
+- The record's trailing extents E may be larger than the tile's dims (1 <= dims_k <= E_k): element
+  i takes the entry e_E(i) = sum over k of i_k x (E_{k+1} x ... x E_{n-1}), row-major over E, so a
+  short tail tile takes the leading corner of the box the full tile has. rc1 required the row to
+  have the tile's shape.
 - `Offsets.index`, which has no default, names the spad buffer holding the index the positions were
   made from. The DMA reads it: a load that fills it needs a full wait before the gather or scatter,
   as before a compute that reads it, and a load whose index is its own buffer is refused.
