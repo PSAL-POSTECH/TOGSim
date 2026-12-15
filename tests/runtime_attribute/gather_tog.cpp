@@ -31,6 +31,8 @@ struct Gathers : Tog<Gathers> {
       const Offsets rows{.index = ROWIDX, .values = ROWS, .at = Dims(t + 2)};
 #elif defined(NO_AT)
       const Offsets rows{.index = ROWIDX, .values = ROWS};
+#elif defined(NO_INDEX)
+      const Offsets rows{.values = ROWS, .at = Dims(t)};
 #elif defined(INDEX_IS_DST)
       const Offsets rows{.index = ROWBUF, .values = ROWS, .at = Dims(t)};
 #else

@@ -305,6 +305,18 @@ def declaration_refused(define, generated):
     return case
 
 
+def offsets_without_an_index(t):
+    """An Offsets that leaves out .index does not compile: Offsets::Index has no default, so it cannot name buffer 0."""
+    try:
+        t.tog("gather_tog.cpp", ("NO_INDEX",), tensors=GATHER_TENSORS)
+    except Failure as failure:
+        if "Offsets::Index" not in str(failure):
+            raise Failure(f"expected gather_tog.cpp -DNO_INDEX not to compile for want of Offsets::Index; g++ said: "
+                          f"{str(failure)[:400]}")
+        return
+    raise Failure("expected gather_tog.cpp -DNO_INDEX not to compile, and it did")
+
+
 def no_attributes_ignore_a_path_without_records(t):
     """A TOG that declares none runs with no attribute_path, "-", a directory that is not there, and one that
     holds only programs.bin."""
@@ -354,6 +366,7 @@ CASES = [
     Case("gather_offsets", gather_offsets()),
     Case("gather_from_a_larger_record", gather_offsets(records=LARGER)),
     Case("gather_index_written_by_a_compute", gather_offsets(("INDEX_BY_COMPUTE",), index_loads=False)),
+    Case("refused.offsets_without_an_index", offsets_without_an_index),
     Case("session_reads_its_launch_path", session_reads_its_launch_path),
     Case("no_attributes_ignore_a_path_without_records", no_attributes_ignore_a_path_without_records),
     Case("attribute_path_belongs_to_tog_so", attribute_path_belongs_to_tog_so),

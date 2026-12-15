@@ -99,7 +99,12 @@ struct Attribute {
 // leading corner. `index` is the spad buffer holding the index
 // those positions were made from: the DMA reads it, so a load that fills it needs a full wait before this DMA.
 struct Offsets {
-  Buf index;
+  // A Buf with no default: an Offsets without `.index` does not compile.
+  struct Index {
+    Buf buf;
+    constexpr Index(Buf b) : buf(b) {}
+  };
+  Index index;
   Attribute values;
   Dims at = Dims();
 };
@@ -356,7 +361,7 @@ inline void dma_(Item& w, int32_t dir, const Desc& at, uint64_t sem, Buf buf) {
     return;
   }
   // Indirect: every stride 0, each element's position its offset past `offset`.
-  const int64_t index = ids_({at.offsets->index})[0];
+  const int64_t index = ids_({at.offsets->index.buf})[0];
   const std::vector<int64_t> positions = positions_(w, at);
   const int64_t zeros[4] = {};
   togsim_dma(Ops_::ctx(w), dir, at.ptr, (uint64_t)at.offset, at.dims.n, at.dims.v, zeros, at.type.bits, sem, id,
