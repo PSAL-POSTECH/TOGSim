@@ -1,5 +1,7 @@
-// A 256 B index buffer loaded, a 16 KB output computed and scattered by one indirect store; the scatter moves row r by COLS * ROW[r], ROW the runtime attribute 0 of its key (cases.py records 0s). Each dispatch
-// states both buffers, 16640 B over 128 lanes.
+// A 256 B index buffer loaded, a 16 KB output computed and scattered by one indirect store; the scatter puts element
+// (r, c) at the position POS[r][c], POS the runtime attribute 0 of its key, made from the index buffer (cases.py
+// records 64 * r + c, where 2.0.0-rc1's scatter by COLS * ROW[r] with ROW all 0 put it). Each dispatch states both
+// buffers, 16640 B over 128 lanes.
 #include "togsim.hpp"
 using namespace togsim;
 
@@ -8,11 +10,11 @@ struct IndirectStore : Tog<IndirectStore> {
   static constexpr Buf OUT{.id = 2}, IDX{.id = 3};
   static constexpr std::array buffers{OUT, IDX};
   static constexpr int64_t SPAD = per_lane(f32(ROWS, COLS) + i32(ROWS), 128);
-  static constexpr Attribute ROW{.id = 0, .rank = 1};
-  static constexpr std::array attributes{ROW};
+  static constexpr Attribute POS{.id = 0, .rank = 2};
+  static constexpr std::array attributes{POS};
   static constexpr Node STEP{.id = 0, .count = 1};
-  static constexpr Desc SCATTER{.ptr = 1, .type = f32, .offset = 0, .dims = {ROWS, COLS}, .strides = {COLS, 1},
-                                .gather = {.attribute = ROW, .axis = 0, .scale = COLS}};
+  static constexpr Desc SCATTER{.ptr = 1, .type = f32, .offset = 0, .dims = {ROWS, COLS},
+                                .offsets = Offsets{.index = IDX, .values = POS}};
 
   struct At {
     int64_t i;

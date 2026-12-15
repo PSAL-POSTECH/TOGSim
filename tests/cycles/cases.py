@@ -17,7 +17,7 @@ GOLDEN = {
         total=2052, tog="cycles/piecewise_fill_tog.cpp", cycles=[200], machine=dict()),
     "indirect_store_with_offsets_0": dict(
         total=647, tog="cycles/indirect_store_tog.cpp", cycles=[200],
-        machine=dict(), records={(0, 0): [0] * 64, (1, 0): [0] * 64}),
+        machine=dict(), records={(key, 0): [[64 * r + c for c in range(64)] for r in range(64)] for key in (0, 1)}),
     "computes_take_their_table_cycles": dict(
         total=5044, tog="cycles/state_stored_each_trip_tog.cpp", cycles=[600], compute=600,
         units=[(0, "TPUV6E_MXU.rows", "rows", 1, 512), (0, "Vpu", "cycles", 1, 50)], machine=dict()),

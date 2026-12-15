@@ -265,10 +265,10 @@ struct BuildState {
       inst->set_tile_group(cur_tile_group);
       if (t.arg_id >= 0 && (size_t)t.arg_id < tilings.size()) inst->set_tensor_tiling(tilings[t.arg_id]);
       if (t.dir == 1) {                                  // STORE
-        append(inst, t.read_bufs);                       // it reads the buffer it drains
+        append(inst, t.read_bufs);                       // it reads the buffer it drains, and its index
       } else {                                           // LOAD
-        // Its buffer is read only after a full wait on its semaphore.
-        append(inst, {});
+        // It reads its index buffer, if any; its own buffer is read only after a full wait on its semaphore.
+        append(inst, t.read_bufs);
         Sem& sem = sems[t.sem];
         inst->set_semaphore(sem.count);
         sem.held += togsim_bytes((int64_t)rec_numel(t), t.elem_bits);

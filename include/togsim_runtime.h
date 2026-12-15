@@ -57,12 +57,16 @@ static inline int64_t togsim_bytes(int64_t elements, int32_t elem_bits) {
 // semaphore `sem`, as its data arrives: each DRAM response adds the bytes of the elements it delivered. A store
 // ignores `sem`. `element_offsets` (a gather or scatter): one ELEMENT offset per element of the tile, row-major over
 // `dims`, added to that element's address; `n_offsets` is the tile's element count. Null and 0: a dense tile.
+// `index_buf` (-1: none) is the buffer holding the index a gather's or scatter's offsets were made from: the DMA reads
+// it, so a load that fills it needs a full wait before the DMA. TOGSim refuses an `index_buf` on a DMA with no element
+// offsets, and a load whose `index_buf` is the `buf` it fills.
 
 void togsim_dma(EmitCtx* ctx, int32_t dir, int32_t arg_id,
                 uint64_t offset, int32_t ndim, const int64_t* dims,
                 const int64_t* strides, int32_t elem_bits,
                 uint64_t sem, int64_t buf,
-                const int64_t* element_offsets, int64_t n_offsets);
+                const int64_t* element_offsets, int64_t n_offsets,
+                int64_t index_buf);
 
 // The record of runtime attribute `id` for the work-item being run, as the functional run left
 // it under the work-item's dispatch key: returns its values (row-major), sets *rank and points

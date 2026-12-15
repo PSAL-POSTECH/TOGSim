@@ -87,7 +87,8 @@ void togsim_dma(EmitCtx* ctx, int32_t dir, int32_t arg_id,
                 uint64_t offset, int32_t ndim, const int64_t* dims,
                 const int64_t* strides, int32_t elem_bits,
                 uint64_t sem, int64_t buf,
-                const int64_t* element_offsets, int64_t n_offsets) {
+                const int64_t* element_offsets, int64_t n_offsets,
+                int64_t index_buf) {
   uint64_t base = (arg_id >= 0 && arg_id < ctx->n_tensors)
                       ? ctx->tensor_base[arg_id] : 0;
   const uint64_t bit = offset * (uint64_t)elem_bits;   // where the element at `offset` starts, in bits past base
@@ -96,6 +97,12 @@ void togsim_dma(EmitCtx* ctx, int32_t dir, int32_t arg_id,
   if ((element_offsets || n_offsets) && n_offsets != elements)
     refuse(ctx->so_path, item_name(ctx) + " gives a DMA " + std::to_string(n_offsets) + " element offsets for " +
                              std::to_string(elements) + " elements");
+  if (index_buf >= 0 && !element_offsets)
+    refuse(ctx->so_path, item_name(ctx) + " gives a DMA index buffer " + std::to_string(index_buf) +
+                             " and no element offsets");
+  if (index_buf >= 0 && dir == TOGSIM_DMA_LOAD && index_buf == buf)
+    refuse(ctx->so_path, item_name(ctx) + " gives a load index buffer " + std::to_string(index_buf) +
+                             ", the buffer it fills");
   togsim::TraceRec r = blank(togsim::TraceRec::DMA, ctx->cur_core);
   r.dir = dir; r.arg_id = arg_id; r.elem_bits = elem_bits;
   r.addr = base + bit / 8; r.addr_bit = (int32_t)(bit % 8); r.sem = sem;
@@ -107,6 +114,7 @@ void togsim_dma(EmitCtx* ctx, int32_t dir, int32_t arg_id,
     if (strides) r.strides.push_back(strides[i]);
   }
   (dir == TOGSIM_DMA_STORE ? r.read_bufs : r.write_bufs).push_back(buf);   // a store drains `buf`, a load fills it
+  if (index_buf >= 0) r.read_bufs.push_back(index_buf);                     // either reads its index
   emit_rec(ctx, r);
 }
 

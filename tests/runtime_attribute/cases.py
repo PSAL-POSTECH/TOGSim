@@ -10,7 +10,17 @@ OFFSETS = {(0, 0): 4096, (KEY1, 0): 20480}
 WALK = {(0, 0): 3, (0, 1): [5, 2, 7], (1, 0): 0, (1, 1): ([0], [])}
 ROWS = [[3, 0, 5, 1, 7, 2, 6, 4], [9, 8, 11, 10, 13, 12, 15, 14]]
 ELEMS = [[100 * i + 7 * j for j in range(8)] for i in range(4)]
-GATHER = {(0, 0): ROWS, (0, 1): ELEMS}
+# The positions the functional run records for gather_tog.cpp: element (r, c) of the 8 x 16 row tile of trip t at
+# 16 * r + c (its dense place) + 16 * ROWS[t][r], element (i, j) of the 4 x 8 element tile at 8 * i + j + ELEMS[i][j].
+ROW_POSITIONS = [[[16 * r + c + 16 * ROWS[t][r] for c in range(16)] for r in range(8)] for t in range(2)]
+ELEM_POSITIONS = [[8 * i + j + ELEMS[i][j] for j in range(8)] for i in range(4)]
+GATHER = {(0, 0): ROW_POSITIONS, (0, 1): ELEM_POSITIONS}
+# The same positions in records larger than the tiles (one more row, four more columns, of a position no tile
+# element may take): each tile takes the leading corner of its row's box.
+UNUSED = 200000
+LARGER = {(0, 0): [[r + [UNUSED] * 4 for r in t] + [[UNUSED] * 20] for t in ROW_POSITIONS],
+          (0, 1): [r + [UNUSED] * 2 for r in ELEM_POSITIONS] + [[UNUSED] * 10]}
+GATHER_TENSORS = (MIB, MIB, MIB, MIB)   # tensor 3 holds the i32 index tiles
 REQUEST = 32   # tpuv6e's DRAM request bytes ([Config/DRAM] line)
 TO_MEMORY = re.compile(r"\[REQ_TO_MEM *\] MOVIN dram=0x([0-9a-f]+) channel=\d+$", re.M)
 
@@ -66,16 +76,31 @@ def gathered(rows, elems):
     return want
 
 
-def gather_offsets(t):
-    """Every element of a gather moves by its entry: row r of trip t by 16 * ROWS[t][r] elements, element (i, j) of
-    the element gather by ELEMS[i][j]; the requests are those addresses' 32-byte blocks and no others."""
-    run = replay(t, "gather_tog.cpp", GATHER).expect_ok()
-    seen, want = requests(run), gathered(ROWS, ELEMS)
-    if seen != want:
-        run.fail(f"expected {sum(want.values())} load requests at the gathered addresses, got {sum(seen.values())}; "
-                 f"missing {sorted(want - seen)[:6]}, extra {sorted(seen - want)[:6]}")
-    if seen == gathered([[0] * 8] * 2, [[0] * 8] * 4):
-        run.fail("expected the gathers to move other blocks than dense tiles do")
+def indexed():
+    """Counter of the request addresses of gather_tog.cpp's index loads: 8 i32 of tensor 3 per trip, from element 8 * t,
+    then a 4 x 8 tile from element 16."""
+    want = Counter()
+    for first, count in ((0, 8), (8, 8), (16, 32)):
+        want.update({(3 * MIB + 4 * (first + k)) // REQUEST * REQUEST for k in range(count)})
+    return want
+
+
+def gather_offsets(defines=(), index_loads=True, records=GATHER):
+    """Every element of a gather is at its recorded position: (r, c) of trip t at 16 * r + c + 16 * ROWS[t][r]
+    elements, (i, j) of the element gather at 8 * i + j + ELEMS[i][j]; the requests are those addresses' 32-byte
+    blocks, the same as 2.0.0-rc1's gathers by 16 * ROWS[t][r] and ELEMS[i][j] sent, and those of the index loads,
+    and no others. With -DINDEX_BY_COMPUTE the row gathers' index is written by a compute, and is not loaded;
+    `records` LARGER: the same positions in a larger box, of which each tile takes the leading corner."""
+    def case(t):
+        run = replay(t, "gather_tog.cpp", records, defines, tensors=GATHER_TENSORS).expect_ok()
+        index = indexed() if index_loads else Counter({a: 1 for a in indexed() if a >= 3 * MIB + 64})
+        seen, want = requests(run), gathered(ROWS, ELEMS) + index
+        if seen != want:
+            run.fail(f"expected {sum(want.values())} load requests at the gathered and index addresses, got "
+                     f"{sum(seen.values())}; missing {sorted(want - seen)[:6]}, extra {sorted(seen - want)[:6]}")
+        if seen == gathered([[0] * 8] * 2, [[0] * 8] * 4) + index:
+            run.fail("expected the gathers to move other blocks than dense tiles do")
+    return case
 
 
 def broken_dir(edit, records=OFFSETS):
@@ -165,24 +190,36 @@ TOG_HPP = {
                                     saying="element(w, a, i...) of attribute 1: index 3 on dim 0 outside its extent 3"),
     "extent_dim_outside_rank": dict(source="array_loop_tog.cpp", define="EXTENT_DIM",
                                     saying="extent(w, a, d) of attribute 1: dim 1 outside rank 1"),
-    "gather_at_past_its_extent": dict(source="gather_tog.cpp", define="AT_PAST_EXTENT",
-                                      saying="a gather on attribute 0 at [2]: index 2 on dim 0 outside its extent 2"),
-    "gather_axis_past_the_tile": dict(source="gather_tog.cpp", define="AXIS_PAST_TILE",
-                                      saying="a gather on attribute 0 on axis 2 of a 2-dim tile"),
-    "gather_without_its_at": dict(source="gather_tog.cpp", define="NO_AT",
-                                  saying="a gather on attribute 0 of rank 2: 0 indices at and a row of 1 dims on axis 0"),
-    "gather_row_shorter_than_the_tile": dict(
-        source="gather_tog.cpp", records={(0, 0): [r[:7] for r in ROWS], (0, 1): ELEMS},
-        saying="a gather on attribute 0 at [0]: its row holds 7 entries for 8 tile elements on axis 0"),
-    "gather_elements_of_another_shape": dict(
-        source="gather_tog.cpp", records={(0, 0): ROWS, (0, 1): [[0] * 4] * 8},
-        saying="a gather on attribute 1 at []: its row holds [8, 4] entries for [4, 8] tile elements on axis -1"),
+    "offsets_at_past_its_extent": dict(source="gather_tog.cpp", define="AT_PAST_EXTENT",
+                                       saying="offsets on attribute 0 at [2]: index 2 on dim 0 outside its extent 2"),
+    "offsets_without_their_at": dict(source="gather_tog.cpp", define="NO_AT",
+                                     saying="offsets on attribute 0 of rank 3: 0 indices at and a 2-dim tile"),
+    "offsets_row_shorter_than_the_tile": dict(
+        source="gather_tog.cpp", records={(0, 0): [[r[:15] for r in t] for t in ROW_POSITIONS], (0, 1): ELEM_POSITIONS},
+        saying="offsets on attribute 0 at [0]: its row holds [8, 15] positions, fewer than a [8, 16] tile on dim 1"),
+    "offsets_of_another_shape": dict(
+        source="gather_tog.cpp", records={(0, 0): ROW_POSITIONS, (0, 1): [[0] * 4] * 8},
+        saying="offsets on attribute 1 at []: its row holds [8, 4] positions, fewer than a [4, 8] tile on dim 1"),
+    "strides_and_offsets": dict(source="gather_tog.cpp", define="STRIDES_AND_OFFSETS",
+                                saying="a DMA gives both strides and offsets"),
+    "neither_strides_nor_offsets": dict(source="gather_tog.cpp", define="NEITHER",
+                                        saying="a DMA gives neither strides nor offsets"),
+    "index_read_before_its_wait": dict(
+        source="gather_tog.cpp", define="NO_INDEX_WAIT", by="[TOGSim] ",
+        saying="read before its wait: work-item 0 (key 0) reads buffer 4, which a load on sem 1 fills, before a full "
+               "wait on sem 1"),
+    "index_is_the_loads_own_buffer": dict(
+        source="gather_tog.cpp", define="INDEX_IS_DST", by="",
+        saying="work-item 0 (key 0) gives a load index buffer 1, the buffer it fills"),
 }
 
 RAW = {
     "read_outside_a_work_item": dict(define="IN_KERNEL", saying="[TOGSim] TOG {tog}: an attribute read outside a work-item"),
     "read_of_an_undeclared_id": dict(
         define="UNDECLARED", saying="[TOGSim] TOG {tog}: work-item 0 (key 0) reads attribute 1, which the TOG does not declare"),
+    "index_without_offsets": dict(
+        define="INDEX_WITHOUT_OFFSETS",
+        saying="[TOGSim] TOG {tog}: work-item 0 (key 0) gives a DMA index buffer 2 and no element offsets"),
     "offsets_of_another_count": dict(
         define="SHORT_OFFSETS", saying="[TOGSim] TOG {tog}: work-item 0 (key 0) gives a DMA 15 element offsets for 16 elements"),
 }
@@ -218,10 +255,13 @@ def loader_refuses(make, saying, in_session, source="scalar_offset_tog.cpp"):
     return case
 
 
-def header_refuses(saying, define=None, source="scalar_offset_tog.cpp", records=None, in_session=False):
-    """togsim.hpp refuses the work-item's call on stderr, exit 1, before anything is simulated."""
+def header_refuses(saying, define=None, source="scalar_offset_tog.cpp", records=None, in_session=False,
+                   by="togsim.hpp: "):
+    """togsim.hpp refuses the work-item's call on stderr, exit 1, before anything is simulated; `by` another prefix
+    when TOGSim refuses what togsim.hpp passed on."""
     def case(t):
-        tog = t.tog(source, (define,) if define else (), tensors=(MIB, MIB, MIB), into="k")
+        tensors = GATHER_TENSORS if source == "gather_tog.cpp" else (MIB, MIB, MIB)
+        tog = t.tog(source, (define,) if define else (), tensors=tensors, into="k")
         path = t.attributes(records or {"scalar_offset_tog.cpp": OFFSETS, "array_loop_tog.cpp": WALK,
                                         "gather_tog.cpp": GATHER}[source])
         if in_session:
@@ -229,7 +269,7 @@ def header_refuses(saying, define=None, source="scalar_offset_tog.cpp", records=
         else:
             run = t.execute("Simulator", ["--config", machine(t), "--tog_so", tog, "--cycle_table",
                                           t.table("cycles", [(100, 0)]), "--attribute_path", path])
-        run.expect_refused(f"togsim.hpp: {saying}", exit=1)
+        run.expect_refused(f"{by}{saying}", exit=1)
     return case
 
 
@@ -263,6 +303,18 @@ def declaration_refused(define, generated):
         t.execute("Simulator", ["--config", machine(t), "--tog_so", tog, "--cycle_table",
                                 t.table("cycles", [(100, 0)])]).expect_refused(f"togsim.hpp: {saying}", exit=1)
     return case
+
+
+def offsets_without_an_index(t):
+    """An Offsets that leaves out .index does not compile: Offsets::Index has no default, so it cannot name buffer 0."""
+    try:
+        t.tog("gather_tog.cpp", ("NO_INDEX",), tensors=GATHER_TENSORS)
+    except Failure as failure:
+        if "Offsets::Index" not in str(failure):
+            raise Failure(f"expected gather_tog.cpp -DNO_INDEX not to compile for want of Offsets::Index; g++ said: "
+                          f"{str(failure)[:400]}")
+        return
+    raise Failure("expected gather_tog.cpp -DNO_INDEX not to compile, and it did")
 
 
 def no_attributes_ignore_a_path_without_records(t):
@@ -311,7 +363,10 @@ CASES = [
     Case("scalar_offset_by_key", scalar_offset_by_key),
     Case("runtime_trip_count", runtime_trip_count(())),
     Case("runtime_trip_count_from_extent", runtime_trip_count(("BY_EXTENT",))),
-    Case("gather_offsets", gather_offsets),
+    Case("gather_offsets", gather_offsets()),
+    Case("gather_from_a_larger_record", gather_offsets(records=LARGER)),
+    Case("gather_index_written_by_a_compute", gather_offsets(("INDEX_BY_COMPUTE",), index_loads=False)),
+    Case("refused.offsets_without_an_index", offsets_without_an_index),
     Case("session_reads_its_launch_path", session_reads_its_launch_path),
     Case("no_attributes_ignore_a_path_without_records", no_attributes_ignore_a_path_without_records),
     Case("attribute_path_belongs_to_tog_so", attribute_path_belongs_to_tog_so),

@@ -47,11 +47,11 @@ static void togsim_kernel_tile(EmitCtx* v1, int64_t* v2, int32_t v3) {
     ptrdiff_t v37 = (ptrdiff_t) i36;
     size_t v38 = (size_t) v37;
     size_t v39 = v35 + v38;
-    togsim_dma(v1, 0, 0, v39, 2, (const int64_t[]){128, 512}, (const int64_t[]){1, 512}, 32, v8, 2, nullptr, 0);
+    togsim_dma(v1, 0, 0, v39, 2, (const int64_t[]){128, 512}, (const int64_t[]){1, 512}, 32, v8, 2, nullptr, 0, -1);
     togsim_compute(v1, 2, 0, 0, nullptr, nullptr, 0, nullptr, 0);
     size_t v40 = v38 * v7;
     size_t v41 = v40 + v34;
-    togsim_dma(v1, 0, 1, v41, 2, (const int64_t[]){512, 128}, (const int64_t[]){1, 512}, 32, v9, 1, nullptr, 0);
+    togsim_dma(v1, 0, 1, v41, 2, (const int64_t[]){512, 128}, (const int64_t[]){1, 512}, 32, v9, 1, nullptr, 0, -1);
     togsim_memory_barrier(v1, v8, 262144, 262144);
     togsim_memory_barrier(v1, v9, 262144, 262144);
     togsim_compute(v1, 3, 0, 0, nullptr, nullptr, 0, nullptr, 0);
@@ -59,7 +59,7 @@ static void togsim_kernel_tile(EmitCtx* v1, int64_t* v2, int32_t v3) {
     togsim_compute(v1, 5, 0, 0, nullptr, (const int64_t[]){0, 1, 2, 3}, 4, (const int64_t[]){0}, 1);
   }
   size_t v42 = v35 + v34;
-  togsim_dma(v1, 1, 2, v42, 2, (const int64_t[]){512, 512}, (const int64_t[]){1, 512}, 32, v10, 0, nullptr, 0);
+  togsim_dma(v1, 1, 2, v42, 2, (const int64_t[]){512, 512}, (const int64_t[]){1, 512}, 32, v10, 0, nullptr, 0, -1);
   return;
 }
 extern "C" void togsim_kernel(EmitCtx* v1, int64_t* v2, int32_t v3) {

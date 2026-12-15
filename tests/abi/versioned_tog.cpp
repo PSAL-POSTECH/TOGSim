@@ -23,19 +23,19 @@ static void tile(EmitCtx* ctx, int64_t* iv, int32_t n_iv) {
   const int64_t out[1] = {1};
 #if defined(NULL_STRIDES)
   const int64_t dims[2] = {4, 4};
-  togsim_dma(ctx, TOGSIM_DMA_LOAD, 0, 0, 2, dims, nullptr, 32, 1, out[0], nullptr, 0);
+  togsim_dma(ctx, TOGSIM_DMA_LOAD, 0, 0, 2, dims, nullptr, 32, 1, out[0], nullptr, 0, -1);
   togsim_memory_barrier(ctx, 1, 16 * 4, 16 * 4);
 #endif
 #if defined(DMA_DIMS)
   const int64_t dims[2] = {DMA_DIMS}, strides[2] = {dims[1], 1}, elements = dims[0] * dims[1];
 #if defined(STORE)
-  togsim_dma(ctx, TOGSIM_DMA_STORE, 0, 0, 2, dims, strides, 32, 0, out[0], nullptr, 0);
+  togsim_dma(ctx, TOGSIM_DMA_STORE, 0, 0, 2, dims, strides, 32, 0, out[0], nullptr, 0, -1);
 #elif defined(GATHER)
   const int64_t offsets[6] = {};
-  togsim_dma(ctx, TOGSIM_DMA_LOAD, 0, 0, 2, dims, strides, 32, 1, out[0], offsets, elements);
+  togsim_dma(ctx, TOGSIM_DMA_LOAD, 0, 0, 2, dims, strides, 32, 1, out[0], offsets, elements, -1);
   togsim_memory_barrier(ctx, 1, elements * 4, elements * 4);
 #else
-  togsim_dma(ctx, TOGSIM_DMA_LOAD, 0, 0, 2, dims, strides, 32, 1, out[0], nullptr, 0);
+  togsim_dma(ctx, TOGSIM_DMA_LOAD, 0, 0, 2, dims, strides, 32, 1, out[0], nullptr, 0, -1);
   togsim_memory_barrier(ctx, 1, elements * 4, elements * 4);
 #endif
 #endif

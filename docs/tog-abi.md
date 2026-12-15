@@ -53,9 +53,24 @@ Two rules follow, and nothing checks them:
 
 ## DMAs
 
-A DMA's `offset` is **in elements**: an element `s` elements past it (by `strides`, plus its gather
+```c
+void togsim_dma(EmitCtx* ctx, int32_t dir, int32_t arg_id,
+                uint64_t offset, int32_t ndim, const int64_t* dims,
+                const int64_t* strides, int32_t elem_bits,
+                uint64_t sem, int64_t buf,
+                const int64_t* element_offsets, int64_t n_offsets,
+                int64_t index_buf);
+```
+
+A DMA's `offset` is **in elements**: an element `s` elements past it (by `strides`, plus its element
 offset) is at byte `floor((offset + s) x elem_bits / 8)` of the tensor, rounded down once over the
 element's whole position: 64 int4 elements in a row fill 32 bytes, from an odd `offset` 33.
+`element_offsets` (a gather or scatter; null and 0 for a dense tile) holds one element offset per
+element of the tile, row-major over `dims`, and `n_offsets` is the tile's element count.
+`index_buf` (-1: none) is the spad buffer that holds the index a gather's or scatter's offsets were
+made from: the DMA reads it, as a compute reads its `read_bufs`, so a load that fills it needs a full
+wait before the DMA. TOGSim refuses an `index_buf` on a DMA with no `element_offsets`, and a load
+whose `index_buf` is the `buf` it fills.
 
 `dims` and `strides` describe a data tile inside a larger tensor. A T x T data tile that starts at
 row `r`, column `c` of a matrix with `W` columns has `offset = r * W + c`, `dims = {T, T}` and
@@ -156,10 +171,12 @@ body reads is allowed (a branch the functional run did not take is not taken in 
 `programs.bin` is what tells a program that recorded nothing, which is allowed, from one that did
 not run.
 
-A gather or scatter is a DMA with `Desc.gather`: togsim.hpp passes `togsim_dma` one element offset
-per element of the tile, row-major, read from its attribute's row, and TOGSim adds each, times the
-element's bytes, to that element's address. `tests/cycles/indirect_store_tog.cpp` and
-`tests/runtime_attribute/gather_tog.cpp` are worked examples.
+A gather or scatter is a DMA with `Desc.offsets`: its record holds each tile element's position
+([the formula](tog-api.md#where-a-dma-element-is)), and togsim.hpp passes `togsim_dma` every stride 0,
+the tile's corner of the record's row `at` as `element_offsets`, row-major over `dims`, and
+`offsets.index` as `index_buf`.
+`tests/cycles/indirect_store_tog.cpp` and `tests/runtime_attribute/gather_tog.cpp` are worked
+examples.
 
 ### What TOGSim checks
 
@@ -185,9 +202,12 @@ the `LAUNCH_KERNEL`.
 | E13 | `<dir>/<name> is neither programs.bin nor attr_<key>_<id>.bin` | |
 
 A TOG that declares no attribute needs no path: none, `-`, a directory that is not there and one
-without records are all accepted. The raw C ABI has three more, which togsim.hpp cannot make: `an
+without records are all accepted. The raw C ABI has four more, which togsim.hpp cannot make: `an
 attribute read outside a work-item`, `work-item <n> (key <k>) reads attribute <i>, which the TOG
-does not declare` and `work-item <n> (key <k>) gives a DMA <n> element offsets for <m> elements`.
+does not declare`, `work-item <n> (key <k>) gives a DMA <n> element offsets for <m> elements` and
+`work-item <n> (key <k>) gives a DMA index buffer <b> and no element offsets`. A load whose index is
+its own buffer, which togsim.hpp passes on, is refused with `work-item <n> (key <k>) gives a load
+index buffer <b>, the buffer it fills`.
 
 ## Files beside `tog.so`
 
@@ -290,7 +310,7 @@ unit lines.
 |---|---|---|---|
 | `togsim.hpp: no TOG registered: derive the TOG's struct from togsim::Tog<itself>` | 1 | The TOG's struct does not derive from `togsim::Tog<itself>` (generated code: no `register_tog`). | Derive it. |
 | `[TOGSim] TOG <so>: work-item 0 (key 0) states 1048577 bytes per lane of spad, and a lane's spad holds 1048576 (vpu_spad_size_kb_per_lane: 1024)` | 1 | A dispatch's `.spad` is more than [a lane's spad](#buffers-and-the-scratchpad). | State what the work-item holds, or raise `vpu_spad_size_kb_per_lane`. |
-| `[TOGSim] read before its wait: work-item 0 (key 0) reads buffer 1, which a load on sem 1 fills, before a full wait on sem 1` | 1 | A compute or a store reads a buffer a load fills before a full wait on that load's semaphore. | Wait for it first. |
+| `[TOGSim] read before its wait: work-item 0 (key 0) reads buffer 1, which a load on sem 1 fills, before a full wait on sem 1` | 1 | A compute or a store reads a buffer a load fills before a full wait on that load's semaphore, or a gather or scatter reads its index buffer before one. | Wait for it first. |
 | `[TOGSim] wait out of range: work-item 0 (key 0) sem 1 waits for 0 bytes and consumes 0: a wait waits for 1 byte or more and consumes 0 to what it waits for` | 1 | A `wait` on a semaphore that no load added to since its bytes were consumed. | Wait on the loads' semaphore, once per round of loads. |
 | `[TOGSim] TOG <so>: work-item 0 (key 0) computes tile id 1, which the cycle table does not hold (it has 1 tile ids, 0 to 0)` | 1 | A `togsim_compute` names a `tile_id` at or beyond the number of rows of the cycle table. | Add the row, or fix the `tile_id`. |
 | `[TOGSim] --tog_so needs --cycle_table: the TOG's computes take their cycles from it` | 1 | No `--cycle_table`. | Give the table. |
