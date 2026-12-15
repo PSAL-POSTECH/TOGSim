@@ -235,6 +235,26 @@ A core's DMA engine takes the DMAs in the order they issued. 1.x kept loads and 
 queues and started a waiting load before a waiting store, so a load could pass a store that issued
 before it.
 
+## From 2.0.0-rc1 to 2.0.0-rc2
+
+2.0.0-rc2 replaces `Gather` with `Offsets`; the version stays 2.0.0, so a TOG built against rc1 is
+not refused at load and **must be rebuilt**: `togsim_dma` takes one more argument, `index_buf`.
+
+- `Desc.gather` is gone, and `Gather` with it. An indirect DMA gives `Desc.offsets`, an
+  `Offsets{.index, .values, .at}`, and no `strides`; a dense one gives `strides` and no `offsets`.
+  `strides` now defaults to none, and a `Desc` with both or neither is refused.
+- The record names each element's whole position instead of an offset added to a strided place.
+  An rc1 gather with strides s, `scale` c and attribute A becomes the record
+  V[at, e(i)] = sum over k of s_k x i_k + g(i), g(i) = c x A[at, i_axis] (`axis` >= 0) or
+  c x A[at, i] (`axis` -1), of shape `at` extents followed by the tile's dims
+  ([the formula](tog-api.md#where-a-dma-element-is)). Every element is at the same position, so
+  the same bytes, requests and cycles.
+- `Offsets.index`, which has no default, names the spad buffer holding the index the positions were
+  made from. The DMA reads it: a load that fills it needs a full wait before the gather or scatter,
+  as before a compute that reads it, and a load whose index is its own buffer is refused.
+- `togsim_dma` takes a trailing `int64_t index_buf` (-1: none), refused on a DMA with no element
+  offsets. A raw-ABI TOG passes -1 on every dense DMA.
+
 ## From the integer ABIs to 1.0.0
 
 Before 1.0.0 the C ABI had an integer version of its own, 1 to 17. 1.0.0 is the first version

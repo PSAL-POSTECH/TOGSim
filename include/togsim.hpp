@@ -92,25 +92,27 @@ struct Attribute {
   int32_t rank;
 };
 
-// A gather (Load.src) or scatter (Store.dst): element e of the tile also moves by scale * A[at..., i_axis(e)]
-// (`axis` >= 0: one entry per position on that dim), or by scale * A[at..., e's indices] (`axis` -1). Gather() is none.
-struct Gather {
-  Attribute attribute = {-1, 0};
+// The positions of an indirect DMA (a gather from Load.src, a scatter to Store.dst), one per tile element: `values`
+// is recorded by the functional run, and its row `at` (leading coordinates, e.g. Dims(j) for the j-th call of a loop)
+// holds a position for each element of the tile, row-major over `dims`. `index` is the spad buffer holding the index
+// those positions were made from: the DMA reads it, so a load that fills it needs a full wait before this DMA.
+struct Offsets {
+  Buf index;
+  Attribute values;
   Dims at = Dims();
-  int32_t axis = -1;
-  int64_t scale = 1;
 };
 
-// What a DMA moves: `dims` elements of kernel argument `ptr` (its line of tog_tensor_bytes.txt), of type `type`,
-// `strides` elements apart, from `offset` elements into it, each element further moved by `gather` when it names an
-// attribute.
+// What a DMA moves: `dims` elements of kernel argument `ptr` (its line of tog_tensor_bytes.txt), of type `type`, from
+// `offset` elements into it. Exactly one of the two places them: `strides` (dense, one per dim: element i at
+// offset + sum_k strides_k * i_k) or `offsets` (indirect: element i at offset + V[at, e(i)], e(i) its row-major
+// number in the tile and V the record of `offsets->values`).
 struct Desc {
   int32_t ptr;
   Elem type;
   int64_t offset;
   Dims dims;
-  Dims strides;
-  Gather gather = {};
+  Dims strides = Dims();
+  std::optional<Offsets> offsets = {};
 };
 
 // Compute node `id` of `count`: the tile id gem5 names its samples with, and how many there are. A compute takes
@@ -297,53 +299,50 @@ inline int64_t extent(Item& w, const Attribute& a, int64_t d) {
   return extents[d];
 }
 
-// One element offset per element of `d`'s tile, row-major: its gather's row times its scale.
-inline std::vector<int64_t> element_offsets_(Item& w, const Desc& d) {
-  const Gather& g = d.gather;
+// The position of each element of `d`'s tile, row-major: the row `at` of its offsets' record, as is. The record
+// is of rank at.n + dims.n, `at` within its leading extents and its trailing extents the tile's dims.
+inline std::vector<int64_t> positions_(Item& w, const Desc& d) {
+  const Offsets& o = *d.offsets;
+  const int32_t id = o.values.id;
   const int64_t* extents = nullptr;
-  const int64_t* values = record_(w, g.attribute, &extents);
-  const int32_t row_rank = g.axis >= 0 ? 1 : d.dims.n;
-  if (g.axis < -1 || g.axis >= d.dims.n)
-    failf_("a gather on attribute %d on axis %d of a %d-dim tile", (int)g.attribute.id, (int)g.axis, (int)d.dims.n);
-  if (g.at.n + row_rank != g.attribute.rank)
-    failf_("a gather on attribute %d of rank %d: %d indices at and a row of %d dims on axis %d", (int)g.attribute.id,
-           (int)g.attribute.rank, (int)g.at.n, (int)row_rank, (int)g.axis);
-  const std::string at = list_(g.at.v, g.at.n);
+  const int64_t* values = record_(w, o.values, &extents);
+  if (o.at.n + d.dims.n != o.values.rank)
+    failf_("offsets on attribute %d of rank %d: %d indices at and a %d-dim tile", (int)id, (int)o.values.rank,
+           (int)o.at.n, (int)d.dims.n);
+  const std::string at = list_(o.at.v, o.at.n);
   int64_t row = 0;
-  for (int32_t k = 0; k < g.at.n; ++k) {
-    if (g.at.v[k] < 0 || g.at.v[k] >= extents[k])
-      failf_("a gather on attribute %d at %s: index %lld on dim %d outside its extent %lld", (int)g.attribute.id,
-             at.c_str(), (long long)g.at.v[k], (int)k, (long long)extents[k]);
-    row = row * extents[k] + g.at.v[k];
+  for (int32_t k = 0; k < o.at.n; ++k) {
+    if (o.at.v[k] < 0 || o.at.v[k] >= extents[k])
+      failf_("offsets on attribute %d at %s: index %lld on dim %d outside its extent %lld", (int)id, at.c_str(),
+             (long long)o.at.v[k], (int)k, (long long)extents[k]);
+    row = row * extents[k] + o.at.v[k];
   }
-  const int64_t* shape = extents + g.at.n;
-  const bool fits = g.axis >= 0 ? shape[0] == d.dims.v[g.axis]
-                                : std::equal(shape, shape + d.dims.n, d.dims.v);
-  if (!fits && g.axis >= 0)
-    failf_("a gather on attribute %d at %s: its row holds %lld entries for %lld tile elements on axis %d",
-           (int)g.attribute.id, at.c_str(), (long long)shape[0], (long long)d.dims.v[g.axis], (int)g.axis);
-  if (!fits)
-    failf_("a gather on attribute %d at %s: its row holds %s entries for %s tile elements on axis -1",
-           (int)g.attribute.id, at.c_str(), list_(shape, d.dims.n).c_str(), list_(d.dims.v, d.dims.n).c_str());
+  const int64_t* shape = extents + o.at.n;
+  if (!std::equal(shape, shape + d.dims.n, d.dims.v))
+    failf_("offsets on attribute %d at %s: its row holds %s positions for a %s tile", (int)id, at.c_str(),
+           list_(shape, d.dims.n).c_str(), list_(d.dims.v, d.dims.n).c_str());
   const int64_t n = elements_(d.dims);
-  const int64_t* entries = values + row * (g.axis >= 0 ? shape[0] : n);
-  int64_t inner = 1;
-  for (int32_t k = g.axis + 1; g.axis >= 0 && k < d.dims.n; ++k) inner *= d.dims.v[k];
-  std::vector<int64_t> offsets(n);
-  for (int64_t e = 0; e < n; ++e)
-    offsets[e] = g.scale * entries[g.axis >= 0 ? e / inner % d.dims.v[g.axis] : e];
-  return offsets;
+  return std::vector<int64_t>(values + row * n, values + (row + 1) * n);
 }
 
 inline void dma_(Item& w, int32_t dir, const Desc& at, uint64_t sem, Buf buf) {
   const int64_t id = ids_({buf})[0];
   if (at.dims.n < 1) fail_("a DMA with no dims");
-  if (at.strides.n != at.dims.n) fail_("a DMA gives another count of strides than of dims");
+  if (at.offsets && at.strides.n != 0) fail_("a DMA gives both strides and offsets");
+  if (!at.offsets && at.strides.n == 0) fail_("a DMA gives neither strides nor offsets");
+  if (!at.offsets && at.strides.n != at.dims.n) fail_("a DMA gives another count of strides than of dims");
   if (at.type.bits < 8 || at.type.bits % 8) fail_("a DMA's descriptor has no byte-sized element type");
-  const bool gathers = at.gather.attribute.id != -1 || at.gather.attribute.rank != 0;
-  const std::vector<int64_t> offsets = gathers ? element_offsets_(w, at) : std::vector<int64_t>{};
-  togsim_dma(Ops_::ctx(w), dir, at.ptr, (uint64_t)at.offset, at.dims.n, at.dims.v, at.strides.v, at.type.bits,
-             sem, id, gathers ? offsets.data() : nullptr, gathers ? (int64_t)offsets.size() : 0);
+  if (!at.offsets) {
+    togsim_dma(Ops_::ctx(w), dir, at.ptr, (uint64_t)at.offset, at.dims.n, at.dims.v, at.strides.v, at.type.bits,
+               sem, id, nullptr, 0, -1);
+    return;
+  }
+  // Indirect: every stride 0, each element's position its offset past `offset`.
+  const int64_t index = ids_({at.offsets->index})[0];
+  const std::vector<int64_t> positions = positions_(w, at);
+  const int64_t zeros[4] = {};
+  togsim_dma(Ops_::ctx(w), dir, at.ptr, (uint64_t)at.offset, at.dims.n, at.dims.v, zeros, at.type.bits, sem, id,
+             positions.data(), (int64_t)positions.size(), index);
 }
 
 // A new semaphore, at 0: load(w, {..., .sem = s}) adds its bytes to it, wait(w, {.sem = s}) waits for them.

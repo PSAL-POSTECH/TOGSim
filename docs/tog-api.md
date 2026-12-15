@@ -36,9 +36,9 @@ buffers{...}`, an optional `static constexpr std::array attributes{...}` and a
 | `Elem` | `.bits`, `.kind` | An element type: `u8 i8 i16 f16 bf16 i32 f32 i64 f64`. The ABI sees only `bits`; `kind` tells f16 from bf16 and i32 from f32. `f32(64, 64)` is the bytes of 64 x 64 of them. |
 | `Buf` | `.id` | A buffer: an id below 1024 that a call fills, drains, reads or writes. It orders nothing (call order does) and has no size. A list of buffers is written `{A, B}`. |
 | `Dims` | | One to four extents or strides: `{64, 64}`, or `Dims(64, 64)`, the form generated code builds. |
-| `Desc` | `.ptr`, `.type`, `.offset`, `.dims`, `.strides`, `.gather` | A DMA descriptor: `dims` elements of `type` from kernel argument `ptr` (its line of `tog_tensor_bytes.txt`), `strides` elements apart, from `offset` elements in. `gather` (default none) makes it a gather or scatter. |
+| `Desc` | `.ptr`, `.type`, `.offset`, `.dims`, `.strides`, `.offsets` | A DMA descriptor: `dims` elements of `type` from kernel argument `ptr` (its line of `tog_tensor_bytes.txt`), from `offset` elements in, placed by exactly one of `strides` (a dense tile, one stride per dim) and `offsets` (a gather or scatter); both default to none. [Where each element is](#where-a-dma-element-is). |
 | `Attribute` | `.id`, `.rank` | A [runtime attribute](#runtime-attributes): an `int64_t` scalar (`rank` 0) or array the functional run recorded per work-item key. Its extents are in each record, not here. |
-| `Gather` | `.attribute`, `.at`, `.axis`, `.scale` | Where each element of a gather or scatter moves: by `scale` times an entry of `attribute`'s row `at` (a `Dims` of leading indices, default none); `axis` 0 or above: one entry per position on that dim of the tile, `-1` (the default): one per element. `Gather()` names no attribute: a dense tile. |
+| `Offsets` | `.index`, `.values`, `.at` | The positions of a gather or scatter, one per tile element: `values` is the [runtime attribute](#runtime-attributes) the functional run recorded them in, `at` (default none) the leading coordinates of the row this DMA takes, e.g. `Dims(j)` for the `j`-th call in a loop. `index` (no default) is the spad buffer holding the index the positions were made from: the DMA reads it, so a load that fills it needs a full wait before the DMA. |
 | `Node` | `.id`, `.count` | A compute node: node `id` of the kernel's `count`. |
 | `Semaphore` | | A byte counter, owned by the `Item` that made it: its loads add their bytes as their data arrives, its waits take bytes from it. It starts at 0. Only `semaphore(w)` makes one. |
 | `Args` | your own | A work-item's arguments: a struct of `int64_t` fields only, copied into the ABI's `iv`. |
@@ -67,6 +67,34 @@ buffers{...}`, an optional `static constexpr std::array attributes{...}` and a
 | `int64_t n = extent(w, A, d)` | `togsim_runtime_attribute` | Extent `d` (`0 <= d < rank`) of `A` as `w`'s record has it. |
 | `static const bool tog = register_tog<entry>({A, B})` | | Generated code only, in place of `Tog<X>`: registers the free function `void entry(Kernel&)` and checks the buffer list. `register_tog<entry>({A, B}, {ATTR0, ATTR1})` registers an attribute list too. |
 
+## Where a DMA element is
+
+A tile has dims D = (D_0, ..., D_{n-1}). Its element with coordinates i = (i_0, ..., i_{n-1}),
+0 <= i_k < D_k, has the row-major number e(i) = sum over k of i_k x (D_{k+1} x ... x D_{n-1}), and
+its position pos(i), in elements of `type` from the start of tensor `ptr`, is:
+
+- dense (`strides` s, one per dim): pos(i) = `offset` + sum over k of s_k x i_k;
+- indirect (`offsets`): pos(i) = `offset` + V[at, e(i)], where V is the record of `offsets.values`
+  for the work-item's key and V[at, e] its entry at the leading coordinates `at` and element e of
+  the row there.
+
+The element is at byte floor(pos(i) x bits / 8) of the tensor ([DMAs](tog-abi.md#dmas)).
+For `offsets` the record has rank `at.n + dims.n`, each `at` coordinate is within its extent, and the
+trailing `dims.n` extents are the tile's dims exactly; a record of any other shape is refused.
+
+An embedding lookup gathers rows `ids[0..127]` of a `[vocab, 64]` f32 table: a 128 x 64 tile, the
+functional run recording V[64 r + c] = 64 ids[r] + c (a `[128, 64]` record), the ids loaded into
+the spad as `IDS` and fully waited before the gather:
+
+```text
+static constexpr Attribute ROWS{.id = 0, .rank = 2};
+    load(w, {.src = {.ptr = 1, .type = i32, .offset = 0, .dims = {128}, .strides = {1}}, .dst = IDS, .sem = s});
+    wait(w, {.sem = s});
+    load(w, {.src = {.ptr = 0, .type = f32, .offset = 0, .dims = {128, 64},
+                     .offsets = Offsets{.index = IDS, .values = ROWS}},
+             .dst = TABLE_ROWS, .sem = s});
+```
+
 ## Rows: Node and variant
 
 Variant 0 is the node's ordinary row. Hand-written kernels use the others for short last tiles, one
@@ -76,7 +104,7 @@ gem5's calls: call `c` of node `t` is row `t + count * c`.
 ## Loads and waits
 
 A semaphore counts bytes. A load of `n` elements of `type` moves `togsim_bytes(n, type.bits)` =
-ceil(n x bits / 8) bytes, rounded once per load (a gather's `n` is its element count), and adds them
+ceil(n x bits / 8) bytes, rounded once per load (a gather's `n` is its tile's element count), and adds them
 to its semaphore as its data arrives: each DRAM response adds the bytes of its elements, and the
 load's responses add exactly its bytes. `wait(w, {.sem = s})` is the full wait: it waits for
 every byte loaded on `s` and not yet consumed and consumes them, so a load right before its own
@@ -84,7 +112,8 @@ wait has its data before the next call, and loads that share one wait are in fli
 Later loads may add to `s` again ([example](tutorial.md#2-loads-and-a-wait)).
 
 - **A buffer a load fills is read only after a full wait** on that load's semaphore, called after
-  the load: a wait whose `.bytes` are every byte loaded on the semaphore and not yet consumed.
+  the load: a wait whose `.bytes` are every byte loaded on the semaphore and not yet consumed. A
+  gather or scatter reads its `offsets.index`, as a compute reads its `.reads`.
 - **A partial wait**, `.bytes` less than that, holds the work-item only until that many bytes have
   arrived. It is allowed on a semaphore whose loads all fill one buffer, and that buffer is read
   only after a later full wait.
@@ -112,9 +141,9 @@ loads them before it simulates ([files and checks](tog-abi.md#runtime-attributes
 - Read them with `scalar`, `element` and `extent`, which are free functions because generated code
   cannot call methods. A record of extent 0 is present and has no element; a loop to its extent
   runs no trip.
-- A gather or scatter puts the attribute in `Desc.gather`: element `e` of the tile moves by
-  `scale * A[at..., i_axis(e)]` (`axis` >= 0), or by `scale * A[at..., e's indices]` (`axis` -1).
-  The row `at` names must have `dims[axis]` entries (resp. the tile's dims).
+- A gather or scatter names the attribute in `Desc.offsets.values`: the record holds each tile
+  element's position ([where a DMA element is](#where-a-dma-element-is)), and its row `at` has the
+  tile's dims.
 - Reads are pure: a body that reads a record calls the same calls every time.
 
 The array walk of `tests/runtime_attribute/array_loop_tog.cpp`, a trip count and a block table per
@@ -154,7 +183,7 @@ static const togsim::Attribute ATTR0 = {.id = 0, .rank = 0};
   togsim::wait(v1, togsim::Wait(v30));
   togsim::compute(v1, {.node = NODE1, .variant = 1, .reads = {BUF0, BUF1}, .writes = {BUF0}});
   int64_t v12 = togsim::scalar(v1, ATTR0);
-  togsim::Desc v40 = togsim::Desc(1, togsim::f32, v38, v32, v33, togsim::Gather(ATTR1, togsim::Dims(v20), 0, 64));
+  togsim::Desc v40 = togsim::Desc(1, togsim::f32, v38, v32, togsim::Dims(), togsim::Offsets(BUF2, ATTR1, togsim::Dims(v20)));
 static const bool tog = togsim::register_tog<tog_entry>({BUF0, BUF1}, {ATTR0, ATTR1});
 ```
 
@@ -175,10 +204,11 @@ At run time a broken rule prints `togsim.hpp: <message>` on stderr (`kernel <nam
 | `element(w, a, i...) of attribute <id>: <k> indices for rank <r>` | Another count of indices than the rank. |
 | `element(w, a, i...) of attribute <id>: index <v> on dim <d> outside its extent <x>` | An index past the record's extent. |
 | `extent(w, a, d) of attribute <id>: dim <d> outside rank <r>` | |
-| `a gather on attribute <id> on axis <axis> of a <n>-dim tile` | `axis` is not -1 nor a dim of the tile. |
-| `a gather on attribute <id> of rank <r>: <k> indices at and a row of <m> dims on axis <axis>` | `at` and the row do not make up the rank: the row is 1 dim (`axis` >= 0) or the tile's dims (-1). |
-| `a gather on attribute <id> at [<at>]: index <v> on dim <d> outside its extent <x>` | `at` past the record's extent. |
-| `a gather on attribute <id> at [<at>]: its row holds <x> entries for <y> tile elements on axis <axis>` | The record's row and the tile disagree (with `axis` -1 both are shapes, `[8, 4]`). |
+| `a DMA gives both strides and offsets`, `a DMA gives neither strides nor offsets` | A `Desc` gives `strides` and `offsets`, or neither. |
+| `a DMA gives another count of strides than of dims` | |
+| `offsets on attribute <id> of rank <r>: <k> indices at and a <n>-dim tile` | `at` and the tile do not make up the record's rank. |
+| `offsets on attribute <id> at [<at>]: index <v> on dim <d> outside its extent <x>` | `at` past the record's extent. |
+| `offsets on attribute <id> at [<at>]: its row holds [<x>] positions for a [<y>] tile` | The record's row and the tile have other shapes. |
 
 A rule broken at compile time stops the build; these messages need a word:
 

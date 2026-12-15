@@ -34,14 +34,14 @@ static void tile(EmitCtx* ctx, int64_t* iv, int32_t n_iv) {
 #define WAIT_BYTES ((INT4 + 1) / 2)
 #endif
   const int64_t dims[2] = {1, INT4}, strides[2] = {INT4, 1};
-  togsim_dma(ctx, 0, 0, 0, 2, dims, strides, 4, 7, buf[0], nullptr, 0);
+  togsim_dma(ctx, 0, 0, 0, 2, dims, strides, 4, 7, buf[0], nullptr, 0, -1);
   togsim_memory_barrier(ctx, 7, WAIT_BYTES, WAIT_BYTES);
   togsim_compute(ctx, 0, 0, 0, nullptr, buf, 1, out, 1);
 #else
   const int64_t big[2] = {ROWS, 16}, small[2] = {1, 16};
   const int64_t big_st[2] = {ROW_STRIDE, 1}, small_st[2] = {16, 1};
-  togsim_dma(ctx, 0, 0, 0, 2, big, big_st, 32, 7, buf[0], nullptr, 0);
-  togsim_dma(ctx, 0, 1, 0, 2, small, small_st, 32, 7, SMALL_BUF, nullptr, 0);
+  togsim_dma(ctx, 0, 0, 0, 2, big, big_st, 32, 7, buf[0], nullptr, 0, -1);
+  togsim_dma(ctx, 0, 1, 0, 2, small, small_st, 32, 7, SMALL_BUF, nullptr, 0, -1);
 #if defined(NEVER_REACHED)
   togsim_memory_barrier(ctx, 7, FULL + 1, FULL + 1);
 #elif defined(UNLOADED_SEM)
@@ -50,7 +50,7 @@ static void tile(EmitCtx* ctx, int64_t* iv, int32_t n_iv) {
   togsim_compute(ctx, 0, 0, 0, nullptr, buf, 1, out, 1);
   togsim_memory_barrier(ctx, 7, FULL, FULL);
 #elif defined(STORE_FIRST)
-  togsim_dma(ctx, 1, 1, 0, 2, small, small_st, 32, 0, buf[0], nullptr, 0);
+  togsim_dma(ctx, 1, 1, 0, 2, small, small_st, 32, 0, buf[0], nullptr, 0, -1);
   togsim_memory_barrier(ctx, 7, FULL, FULL);
 #elif defined(PARTIAL_READ)
   togsim_memory_barrier(ctx, 7, SMALL, SMALL);

@@ -20,7 +20,7 @@ static void tile(EmitCtx* ctx, int64_t* iv, int32_t n_iv) {
   uint64_t at = (uint64_t)i << 24;
   auto dma = [&](int32_t dir, int64_t b) {
     const int64_t bytes[1] = {moved[b]}, contiguous[1] = {1};
-    togsim_dma(ctx, dir, dir, at, 1, bytes, contiguous, 8, dir == TOGSIM_DMA_LOAD, b, nullptr, 0);
+    togsim_dma(ctx, dir, dir, at, 1, bytes, contiguous, 8, dir == TOGSIM_DMA_LOAD, b, nullptr, 0, -1);
     if (dir == TOGSIM_DMA_LOAD) togsim_memory_barrier(ctx, 1, bytes[0], bytes[0]);
     at += (uint64_t)bytes[0];
   };

@@ -10,11 +10,11 @@
 static const int64_t dims[2] = {64, 64}, strides[2] = {64, 1};
 
 static void load(EmitCtx* ctx, int32_t tensor, int64_t buf) {
-  togsim_dma(ctx, 0, tensor, 0, 2, dims, strides, 32, 1, buf, nullptr, 0);
+  togsim_dma(ctx, 0, tensor, 0, 2, dims, strides, 32, 1, buf, nullptr, 0, -1);
 }
 
 static void store(EmitCtx* ctx, int32_t tensor, int64_t buf) {
-  togsim_dma(ctx, 1, tensor, 0, 2, dims, strides, 32, 0, buf, nullptr, 0);
+  togsim_dma(ctx, 1, tensor, 0, 2, dims, strides, 32, 0, buf, nullptr, 0, -1);
 }
 
 static void tile(EmitCtx* ctx, int64_t* iv, int32_t n_iv) {
