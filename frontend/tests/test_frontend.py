@@ -266,7 +266,7 @@ def test_the_array_unit_is_systolic_array_unit(tmp_path):
     assert bare.array_unit is None
     assert {row[1] for row in acs_cycles.build_units(lookup("gemm"), {"rows": 8}, bare)} == {"Vpu"}
     assert read_hardware(str(paths.root() / "configs" / "tpuv4.yml")).array_unit == "TPUV4_MXU.rows"
-    assert read_hardware(str(paths.root() / "configs" / "tpuv6e.yml")).array_unit is None
+    assert read_hardware(str(paths.root() / "configs" / "tpuv6e.yml")).array_unit == "TPUV6E_MXU.rows"
     for unit in ("", 3, ["TPUV3_MXU"]):
         with pytest.raises(ValueError, match="is not a name"):
             array_unit({"systolic_array_unit": unit})

@@ -113,8 +113,8 @@ that needs more sets `num_cores` (and `partition`) over one of them. All 7 use
   TensorCore as libtpu drives it, two 256x256 arrays (timed together by its coprocessor model, `tpu_mxu_units: 2`),
   128 lanes of 1024 KB (VMEM 128 MB) and 256-bit vectors (8 sublanes x 32 bit); the examples' unit tables name
   its array unit `TPUV6E_MXU.rows`. It prints statistics every 200 cycles; the others every 10000.
-- Every shipped config states `isa`, `cp`, `address_map` and `num_systolic_array_per_core`, and all but
-  tpuv6e `systolic_array_unit`: `TPUV3_MXU` on the `tpuv3` ones, `TPUV4_MXU` on the `tpuv4` ones. `tpuv3` states its model's (Coprocessor `libtpuv3.so`) keys,
+- Every shipped config states `isa`, `cp`, `address_map`, `num_systolic_array_per_core` and
+  `systolic_array_unit`: `TPUV3_MXU` on the `tpuv3` ones, `TPUV4_MXU` on the `tpuv4` ones, `TPUV6E_MXU` on tpuv6e. `tpuv3` states its model's (Coprocessor `libtpuv3.so`) keys,
   each tpuv6e's value, none measured on a v3 (its comments say which); the other `tpuv3` ones and `tpuv4` (no
   `pytorchsim_tpuv4` model yet) have `cp: {}`.
 - `tpuv3_half` is `tpuv3` with half the DRAM channels.
