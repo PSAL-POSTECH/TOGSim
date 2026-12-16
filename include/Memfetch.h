@@ -16,7 +16,7 @@ enum mem_access_type {
 static const char* mem_access_type_str[] = {
     "GLOBAL_ACC_R", "GLOBAL_ACC_W",  
     "L2_CACHE_WA", "L2_CACHE_WB"};
-enum mf_type { READ_REQUEST = 0, WRITE_REQUEST, READ_REPLY, WRITE_ACK };
+enum mf_type { READ_REQUEST = 0, WRITE_REQUEST, READ_REPLY, WRITE_ACK, CORE_WRITE, CORE_ACK };
 
 static unsigned long long unique_uid = 0;
 
@@ -33,6 +33,12 @@ class mem_fetch {
   mem_fetch(std::deque<mem_fetch*> mfs);  // for wrapping multiple mfs into one
   /* Src & Des */
   void set_core_id(int core_id) {m_core_id = core_id;}
+  void set_dst_core(int core) { m_dst_core = core; }
+  int get_dst_core() const { return m_dst_core; }
+  void set_port(int port) { m_port = port; }
+  void set_copies(int n) { m_copies = n; }
+  bool last_copy() { return --m_copies == 0; }
+  int get_port() const { return m_port; }
   int get_core_id() { return m_core_id; }
   void set_channel(unsigned channel) { m_channel = channel; }
   unsigned get_channel() { return m_channel; }
@@ -111,6 +117,9 @@ class mem_fetch {
   uint64_t m_start_cycle = 0ULL;
   bool m_cacheable = true;
   bool m_barrier = false;
+  int m_dst_core = -1;
+  int m_port = 0;
+  int m_copies = 1;
 };
 
 #endif

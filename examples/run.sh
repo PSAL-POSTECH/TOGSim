@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Build and run the example TOGs against a built tree: examples/run.sh [hello|async_barrier|tiles|gemm|session|mistakes]...
+# Build and run the example TOGs against a built tree: examples/run.sh [hello|async_barrier|tiles|gemm|session|mistakes|send]...
 # Each command is echoed after "+"; under it come the lines of its log that carry the result, without their
 # timestamp, and "exit N" when the Simulator did not exit 0. Every <name>/expected.txt is this output for <name>.
 set -u
 cd -P "$(dirname "$0")/.."
 SIM=build/bin/Simulator
 V6E=configs/tpuv6e.yml
-EXAMPLES="hello async_barrier tiles gemm session mistakes"
+EXAMPLES="hello async_barrier tiles gemm session mistakes send"
 ulimit -c 0
 
 # tog <g++ arguments>: compile a TOG against include/togsim.hpp (TOGSim API v2.0.0). It links against nothing.
@@ -158,6 +158,17 @@ mistakes() {
   for broken in TENSOR_PAST_LIST CONSUMER_FIRST; do
     tog -D$broken $dir/silent_tog.cpp -o $dir/$broken.so
     sim unrefused --config $V6E --tog_so $dir/$broken.so $tables --log_level trace
+  done
+}
+
+# Core 0 sends one slice to cores 1-3; then every core sends its slice to the other three, once as one multicast
+# send and once as three unicast sends. Each runs on a simple interconnect and on a booksim line of four routers.
+send() {
+  local dir=examples/send variant
+  for variant in BROADCAST GATHER_MULTICAST GATHER_UNICAST; do
+    tog -D$variant $dir/send_tog.cpp -o $dir/$variant.so
+    sim computes --config $dir/four.yml --tog_so $dir/$variant.so --cycle_table $dir/tog_tile_cycles.tsv --log_level trace
+    sim computes --config $dir/four_booksim.yml --tog_so $dir/$variant.so --cycle_table $dir/tog_tile_cycles.tsv --log_level trace
   done
 }
 

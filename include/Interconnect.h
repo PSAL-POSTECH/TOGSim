@@ -20,6 +20,10 @@ class Interconnect {
   virtual mem_fetch* top(uint32_t nid) = 0;
   virtual void pop(uint32_t nid) = 0;
   virtual void print_stats() = 0;
+  virtual void push_multicast(uint32_t src, const std::vector<uint32_t>& dests, mem_fetch* request) {
+    for (size_t i = 0; i < dests.size(); i++)
+      push(src, dests[i], i + 1 == dests.size() ? request : new mem_fetch(*request));
+  }
 
  protected:
   SimulationConfig _config;
@@ -71,6 +75,7 @@ class Booksim2Interconnect : public Interconnect {
   virtual mem_fetch* top(uint32_t nid) override;
   virtual void pop(uint32_t nid) override;
   virtual void print_stats() override;
+  virtual void push_multicast(uint32_t src, const std::vector<uint32_t>& dests, mem_fetch* request) override;
   void print_config(std::string config_path);
 
  private:

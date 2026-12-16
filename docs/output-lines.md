@@ -48,9 +48,9 @@ icnt_latency_cycles: 1
 [2026-10-12 13:22:43.516] [info] [Config/Interconnect] interconnect_freq_mhz: 1000
 [2026-10-12 13:22:43.516] [info] [Config/Interconnect] Simple interconnect selected
 [2026-10-12 13:22:43.516] [info] ======Start Simulation=====
-[2026-10-12 13:22:43.516] [info] [Scheduler 0] Kernel 0 has completed - TOG path: kernel operation: kernel finished at cycle 1644
-[2026-10-12 13:22:43.516] [info] [Scheduler 0] Kernel 0 execution summary - Started at: 1 cycles, Total compute time: 1643 cycles
-[2026-10-12 13:22:43.517] [info] [TOGSim] Total cycles: 1658
+[2026-10-12 13:22:43.516] [info] [Scheduler 0] Kernel 0 has completed - TOG path: kernel operation: kernel finished at cycle 1643
+[2026-10-12 13:22:43.516] [info] [Scheduler 0] Kernel 0 execution summary - Started at: 0 cycles, Total compute time: 1643 cycles
+[2026-10-12 13:22:43.517] [info] [TOGSim] Total cycles: 1657
 [2026-10-12 13:22:43.517] [info] Simulation finished
 [2026-10-12 13:22:43.517] [info] ===== Instructions count =====
 [2026-10-12 13:22:43.517] [info] Core [0] : MOVIN    inst_count: 1
@@ -58,11 +58,11 @@ icnt_latency_cycles: 1
 [2026-10-12 13:22:43.517] [info] Core [0] : COMP     inst_count: 1
 [2026-10-12 13:22:43.517] [info] Core [0] : MEMORY_BAR inst_count: 1
 [2026-10-12 13:22:43.517] [info] ========= Core stat =========
-[2026-10-12 13:22:43.517] [info] Core [0] : DMA active_cycles: 1024, DMA idle_cycles: 634, DRAM BW: 19.000 GB/s (1024 responses)
-[2026-10-12 13:22:43.517] [info] Core [0] : Vector unit utilization(%): 36.19, active cycle: 600, idle_cycle: 1058
+[2026-10-12 13:22:43.517] [info] Core [0] : DMA active_cycles: 1024, DMA idle_cycles: 633, DRAM BW: 19.000 GB/s (1024 responses)
+[2026-10-12 13:22:43.517] [info] Core [0] : Vector unit utilization(%): 36.21, active cycle: 600, idle_cycle: 1057
 [2026-10-12 13:22:43.517] [info] Core [0] : NUMA local memory: 1024 requests, remote memory: 0 requests
-[2026-10-12 13:22:43.517] [info] Core [0] : Total_cycles: 1658
-[2026-10-12 13:22:43.517] [info] Total execution cycles: 1658
+[2026-10-12 13:22:43.517] [info] Core [0] : Total_cycles: 1657
+[2026-10-12 13:22:43.517] [info] Total execution cycles: 1657
 ```
 
 | Lines | What they are |
@@ -71,7 +71,7 @@ icnt_latency_cycles: 1
 | `[LoadConfig] ...`, `PyTorchSim config:` and the `key: value` lines | The machine config as TOGSim parsed it. |
 | `[Config/Core]`, `[Config/DRAM]`, `[Config/L2Cache]`, `[Config/Interconnect]` | One summary per component: each core's partition and clock, the DRAM clock, channels and request size, the cache, the interconnect. With Ramulator2 the whole Ramulator2 file is echoed after `[Config/DRAM] Ramulator2 configuration :`. |
 | `======Start Simulation=====` | Printed by a `--tog_so` run before the first cycle. |
-| `[Scheduler p] Kernel k has completed ... finished at cycle N` and the `execution summary` line | Printed by the scheduler of partition `p`. `N` is the cycle the kernel ended: its last work-item had finished and its last write had left the interconnect into a memory partition. Here 1644; the run ends at 1658, once that write is answered. The next kernel of the partition starts after it. |
+| `[Scheduler p] Kernel k has completed ... finished at cycle N` and the `execution summary` line | Printed by the scheduler of partition `p`. `N` is the cycle the kernel ended: its last work-item had finished and its last write had left the interconnect into a memory partition. Here 1643; the run ends at 1657, once that write is answered. The next kernel of the partition starts after it. |
 | `[TOGSim] Total cycles: N` | The result, printed by a `--tog_so` run. |
 | `Simulation finished` | The end of the simulation; the final statistics follow. |
 | `===== Instructions count =====` and the `inst_count` lines | Per core: the loads (`MOVIN`), stores (`MOVOUT`), computes (`COMP`) and barriers (`MEMORY_BAR`) it ran. A compute of zero cycles is reported as `skipped inst_count`. |
@@ -157,12 +157,12 @@ bytes); `examples/run.sh hello` prints these three lines above the final statist
 [info] [DRAM] Per-channel average bandwidth
 [info] [DRAM] channel 0 | 1.35 GB/s avg., 2.63% of utilization | 16 reads, 16 writes
 ...
-[info] [DRAM] channels 0..31 combined | 43.11 GB/s aggregate, 2.63% of utilization (avg. per channel) | 512 reads, 512 writes
+[info] [DRAM] channels 0..31 combined | 43.13 GB/s aggregate, 2.63% of utilization (avg. per channel) | 512 reads, 512 writes
 ```
 
 **Why a log is long.** The log of that run is 2,102 lines. 1,857 of them are the
 `=== DRAM statistics ===` dump (58 lines for each of the 32 channels and the heading), and 84 are
-the periodic statistics of a run of 2436 cycles on a config that prints every 200. On a long run
+the periodic statistics of a run of 2435 cycles on a config that prints every 200. On a long run
 the periodic blocks dominate, and `core_stats_print_period_cycles: 0` and
 `dram_stats_print_period_cycles: 0` remove them; nothing removes the dump, so read a log through
 `grep` or `tail`.
@@ -179,7 +179,7 @@ have no `INST_ID`.
 
 | Tag | Printed when | Fields worth reading |
 |---|---|---|
-| `TILE_SCHEDULED` | A work-item is handed to a core. | `spad`, the bytes per lane its dispatch states; `max_dispatch`, the work-items that core keeps in flight (1 or 2). |
+| `TILE_SCHEDULED` | A work-item is handed to a core. | `spad`, the bytes per lane its dispatch states; `max_dispatch`, the work-items that core keeps in flight: the kernel's inflight, or 1 or 2 when it states none. |
 | `INST_ISSUED` | An instruction starts. | For a DMA: `dram` (its address), `size`, `stride`, `elem_bits`, `indirect`. For `COMP`: `compute_cycle` (the cycle table's), `tile` (the work-item index, not the `tile_id`). |
 | `INST_FINISHED` | An instruction is done. | |
 | `ASYNC_DMA_ISSUE` | A load has sent all its requests. | |

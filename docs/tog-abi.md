@@ -13,7 +13,7 @@ the calls, `togsim_runtime_attribute` among them.
 
 1. TOGSim opens `tog.so`, checks the version, reads the attribute table and calls
    `togsim_kernel` **once**. Each `dispatch` only registers a work-item (its function, a copy of
-   its arguments, its key, its spad) and binds it to a core: round-robin, in dispatch order, over the cores
+   its arguments, its key, its spad, its kernel's [inflight](#buffers-and-the-scratchpad)) and binds it to a core: round-robin, in dispatch order, over the cores
    of the kernel's partition. Then it loads and checks the
    [runtime attribute records](#runtime-attributes).
 2. TOGSim then calls each work-item's body to record its instructions. It calls each body **twice**
@@ -42,14 +42,18 @@ Two rules follow, and nothing checks them:
   before the instruction of cycle `t` is chosen.
 - Loads and stores are asynchronous: each issues and the work-item goes on. A load's data is read
   only after a full wait on its semaphore; TOGSim refuses a read of a loaded buffer before it.
-- The two work-items a core keeps in flight take turns: one instruction issues per core per cycle,
+- The work-items a core keeps in flight (up to its kernel's
+  [inflight](#buffers-and-the-scratchpad)) take turns: one instruction issues per core per cycle,
   from the first work-item whose next instruction can issue, starting after the work-item that
-  issued last. They share the core's one compute unit, so a compute waits for the other
-  work-item's compute to finish; a blocked work-item does not hold up the other one's loads,
+  issued last. They share the core's one compute unit, so a compute waits for another
+  work-item's compute to finish; a blocked work-item does not hold up the others' loads,
   stores and waits.
 - A work-item ends in the cycle its last instruction finishes, whether or not another instruction
   issued in that cycle; the next work-item dispatched to the core enters in that cycle
   (`TILE_SCHEDULED`) and its first instruction can issue in the next.
+- Each core admits at most one work-item per cycle, in its dispatch order, and every core may
+  admit one in the same cycle: a core that has room takes its next work-item in the cycle that
+  work-item is its turn, whatever the other cores do.
 
 ## DMAs
 
@@ -129,6 +133,47 @@ TOGSim checks each work-item's semaphores as it builds the work-item, and refuse
 A semaphore that is never waited is not refused: its loads run, and a `[warning]` line says so
 once per TOG and semaphore id.
 
+## Sends
+
+A send moves bytes from one core's scratchpad to the scratchpads of other cores of the partition,
+named by core number: 0 to `togsim_cores(ctx) - 1`, the partition's cores in order. Each core has
+its own semaphores, **core semaphores**, separate from the semaphores of its work-items: a byte
+counter per id, at 0 when the kernel starts, that the sends to that core add to and the recvs on
+that core take from. They belong to the kernel: another kernel's core semaphore of the same id is
+another counter.
+
+`togsim_dispatch_on(ctx, core, fn, iv, n_iv, key, spad)` is `togsim_dispatch` on the given core
+instead of the next one.
+
+`togsim_send(ctx, dst_cores, n_dst, bytes, buf, core_sem, sem)` (`SEND` in the log) reads `bytes`
+from buffer `buf` and sends them to every core of `dst_cores`. It issues like a load: it goes into
+the core's DMA queue in call order and does not hold the work-item. Its data leaves as
+`dram_req_size`-byte packets; one packet goes to all its destinations at once: on booksim the
+routers replicate a single-flit packet along the routes to them, and a packet longer than a
+flit, or any packet on the simple interconnect, is sent once per destination. Each packet adds its
+bytes to core semaphore `core_sem` of each destination as it arrives. With `buf` -1 the send is a
+**signal**: it reads no buffer, and one control-size packet adds `bytes` to `core_sem`. Each
+destination returns one acknowledgement per send, once all `bytes` of it have arrived there, and
+that acknowledgement adds `bytes` to the sender's semaphore `sem`, so `sem` gets `bytes x n_dst`,
+`bytes` at a time; the waits on `sem` follow [Waits](#waits). Sends are not ordered: two sends to
+one core may arrive in either order, and `buf` may be written again only after a wait on `sem`.
+
+`togsim_recv(ctx, core_sem, bytes, consume, into_bufs, n_into)` (`MEMORY_BAR` in the log) holds
+the work-item's next instruction until core semaphore `core_sem` of the core it runs on counts
+`bytes`, then takes `consume` from it. `into_bufs` are the buffers the sends fill: the work-item
+reads them only after this recv.
+
+TOGSim refuses, while the TOG is loaded:
+
+- a send of fewer than 1 byte, to no core, to a core twice or to a core outside the partition;
+- a recv for fewer than 1 byte or with a `consume` outside 0 to `bytes`;
+- two work-items of a kernel that recv one core semaphore of one core;
+- a recv that waits for more than the kernel sends to its core semaphore, less what the recvs
+  before it consume;
+- a core semaphore whose recvs do not consume every byte the kernel sends to it;
+- a read of an `into_bufs` buffer before the work-item's recv that names it;
+- a kernel that sends or recvs and does not state its [inflight](#buffers-and-the-scratchpad).
+
 ## Buffers and the scratchpad
 
 Buffer ids name what a call fills, drains, reads or writes; TOGSim uses them only to refuse a read
@@ -143,10 +188,15 @@ of a loaded buffer before its full wait, and a partial wait on a semaphore of mo
 - The machine's `vpu_spad_size_kb_per_lane` is the spad of one lane. A dispatch whose `.spad` is
   more, or negative, is [refused](#what-gets-a-run-refused) while the TOG is loaded, before
   anything is simulated. Without the key the spad is unlimited.
-- A work-item enters a core while its `.spad` fits beside the `.spad` of the work-items in
-  flight there; it takes it when it enters and gives it back when it ends. A core keeps two
-  work-items in flight when twice the `.spad` fits a lane, else one (`max_dispatch` on the
-  `TILE_SCHEDULED` line). No instruction waits for spad.
+- **A kernel may state its inflight**, how many of its work-items one core holds at once:
+  `togsim_inflight(ctx, n)` in `togsim_kernel` before its first dispatch (`inflight(k, n)` in
+  togsim.hpp). A call after a dispatch, a second call and an `n` below 1 are
+  [refused](#what-gets-a-run-refused) while the TOG is loaded, and so is an `n` whose `n x .spad`
+  is more than a lane's spad. A kernel that does not call it, and neither sends nor recvs, keeps the
+  rule of before: two, or one when twice the `.spad` does not fit a lane.
+- A work-item enters a core while fewer than its inflight are in flight there and its `.spad`
+  fits beside the `.spad` of those; it takes it when it enters and gives it back when it ends
+  (`max_dispatch` on the `TILE_SCHEDULED` line is the inflight). No instruction waits for spad.
 
 ## Runtime attributes
 
@@ -335,7 +385,7 @@ kernel.
 TOGSim has more refusals than a first TOG runs into; all exit 1. Its raw C ABI checks (version
 symbol, `ndim`, a negative `.spad`) are ones a TOG built on togsim.hpp cannot fail
 ([its refusals](tog-api.md#refusals)), except a `.so` built against another version, the semaphore
-checks and a DMA with a dim of 0 or less:
+checks, the inflight checks and a DMA with a dim of 0 or less:
 
 | Message contains | Cause |
 |---|---|
@@ -347,6 +397,13 @@ checks and a DMA with a dim of 0 or less:
 | `[TOGSim] semaphore not 0 at the end: work-item <n> (key <k>) sem <s> holds <b> bytes its waits did not consume when the work-item ends` | A semaphore the work-item waited holds bytes when it returns: a load after its last wait, or a wait that consumed less than it waited for. |
 | `togsim: refusing TOG <so>: it states no runtime attribute table (togsim_runtime_attribute_count / togsim_runtime_attribute_rank)` | A raw-ABI TOG that does not define the attribute table (togsim.hpp always does). |
 | `[TOGSim] TOG <so>: work-item 0 (key 0) computes tile id 0 with compute_type 1: only 0 is accepted (1, 2 and 3 were the typed grouping, removed)` | A raw-ABI `togsim_compute` passes a `compute_type` other than 0 (togsim.hpp always passes 0). |
+| `[TOGSim] TOG <so>: togsim_inflight after a dispatch: ...`, `[TOGSim] TOG <so>: a second togsim_inflight: ...`, `[TOGSim] TOG <so>: togsim_inflight <n>: a core holds at least 1 work-item` | A kernel states its [inflight](#buffers-and-the-scratchpad) after a dispatch, twice, or below 1. |
+| `[TOGSim] TOG <so>: work-item <n> (key <k>) states inflight <i> and <s> bytes per lane of spad, and a lane's spad holds <b> (...)` | `<i>` work-items of `<s>` bytes per lane do not fit a lane's spad. |
+| `[TOGSim] TOG <so>: work-item <n> (key <k>) sends <b> bytes to cores [...]: ...`, `... sends to core <c>, and the partition has cores 0 to <m>` | A send of fewer than 1 byte, to no core, to a core twice, or outside the partition ([Sends](#sends)). |
+| `[TOGSim] TOG <so>: core sem <s> on core <c> is sent <b> bytes and its recvs consume <r>: ...`, `[TOGSim] TOG <so>: a recv on core <c> waits for <b> bytes of core sem <s>, ...` | The kernel's sends and recvs on a core semaphore do not match. |
+| `[TOGSim] TOG <so>: work-items <a> and <b> both recv core sem <s> on core <c>: ...` | Two work-items recv one core semaphore of one core. |
+| `[TOGSim] TOG <so>: work-item <n> (key <k>) reads buffer <b> before the recv that fills it` | A read of a recv's `.into` buffer before the recv. |
+| `[TOGSim] TOG <so>: work-item <n> (key <k>) sends or recvs and its kernel states no inflight` | A kernel that sends or recvs states its inflight. |
 | `[TOGSim] TOG <so>: work-item 0 (key 0) DMA 0, a load of arg_id 0, has dims [0, 64]: a DMA moves at least one element on every dim` | A load, store or gather/scatter has a dim of 0 or less (DMA `<n>` counts the work-item's DMAs from 0 in call order). It would move nothing, and a wait on it would never finish. A loop that runs past its axis gives togsim.hpp's `extent()` such a dim: check the loop bounds. |
 | `[TOGSim] TOG <so>: ...` of [the runtime attribute checks](#what-togsim-checks) | A record that is missing, malformed, stale or not the TOG's. |
 | `[Simulator] simulation wedged at cycle <n>: work remains but nothing is in flight` | Work remains and nothing will move it. |

@@ -11,7 +11,7 @@ GEMM512_CYCLES = [183, 16, 6, 14, 51, 1589]
 GEMM512_UNITS = read_table(HERE / "gemm512_units.tsv")
 GOLDEN = {
     "two_async_loads_and_a_barrier": dict(
-        total=900, tog="semaphore/barrier_waits_both_loads_tog.cpp", cycles=[200],
+        total=899, tog="semaphore/barrier_waits_both_loads_tog.cpp", cycles=[200],
         machine=dict()),
     "piecewise_loads_and_stores": dict(
         total=2052, tog="cycles/piecewise_fill_tog.cpp", cycles=[200], machine=dict()),
@@ -19,7 +19,7 @@ GOLDEN = {
         total=647, tog="cycles/indirect_store_tog.cpp", cycles=[200],
         machine=dict(), records={(key, 0): [[64 * r + c for c in range(64)] for r in range(64)] for key in (0, 1)}),
     "computes_take_their_table_cycles": dict(
-        total=5044, tog="cycles/state_stored_each_trip_tog.cpp", cycles=[600], compute=600,
+        total=5043, tog="cycles/state_stored_each_trip_tog.cpp", cycles=[600], compute=600,
         units=[(0, "TPUV6E_MXU.rows", "rows", 1, 512), (0, "Vpu", "cycles", 1, 50)], machine=dict()),
 }
 

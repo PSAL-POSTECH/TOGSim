@@ -5,6 +5,7 @@
 #include <map>
 #include <set>
 #include <stdexcept>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -46,6 +47,15 @@ std::shared_ptr<Instruction> make_dma(const togsim::TraceRec& t, int64_t uniq) {
       /*accum_tag_idx_list=*/std::vector<int64_t>{});
   inst->set_addr_bit(t.addr_bit);
   inst->set_element_offsets(t.element_offsets);
+  inst->set_addr_name("tag" + std::to_string(uniq), uniq);
+  inst->prepare_tag_key();
+  return inst;
+}
+
+std::shared_ptr<Instruction> make_send(const togsim::TraceRec& t, int64_t uniq) {
+  auto inst = std::make_shared<Instruction>(
+      Opcode::SEND, 0, 0, std::vector<size_t>{(size_t)t.bytes}, std::vector<int>{1}, 8,
+      std::vector<int64_t>{0}, std::vector<int64_t>{1}, std::vector<int64_t>{});
   inst->set_addr_name("tag" + std::to_string(uniq), uniq);
   inst->prepare_tag_key();
   return inst;
@@ -108,6 +118,12 @@ struct BuildState {
     std::shared_ptr<Instruction> last;                  // its last load
   };
   std::map<uint64_t, Sem> sems;
+  std::map<std::pair<int32_t, uint64_t>, std::shared_ptr<Semaphore>> core_sems;
+  std::shared_ptr<Semaphore>& core_sem(int32_t core, uint64_t id) {
+    auto& s = core_sems[{core, id}];
+    if (!s) s = std::make_shared<Semaphore>();
+    return s;
+  }
   std::string so_path;
   int64_t next_tag = 0;
   int cur_tile_group = -1;
@@ -136,6 +152,19 @@ struct BuildState {
       return false;
     std::set<uint64_t> unitless, fitted;
     std::set<int64_t> stray_args;
+    std::map<std::pair<int32_t, uint64_t>, int64_t> sent;
+    std::map<std::pair<int32_t, uint64_t>, size_t> receiver;
+    std::map<std::pair<int32_t, uint64_t>, std::vector<std::pair<int64_t, int64_t>>> recvs;
+    const std::vector<int32_t> part(partition_cores, partition_cores + std::max(n_partition_cores, 0));
+    auto local = [&](auto cores) {
+      auto one = [&](int32_t c) { return (int32_t)(std::find(part.begin(), part.end(), c) - part.begin()); };
+      if constexpr (std::is_same_v<decltype(cores), int32_t>) return one(cores);
+      else {
+        std::vector<int32_t> out;
+        for (int32_t c : cores) out.push_back(one(c));
+        return out;
+      }
+    };
     for (size_t i = 0; i < tog.num_items(); i++) {
       const int64_t spad = tog.item_spad(i);
       if (spad < 0)
@@ -145,8 +174,24 @@ struct BuildState {
         throw std::runtime_error(fmt::format(
             "[TOGSim] TOG {}: work-item {} (key {}) states {} bytes per lane of spad, and a lane's spad holds {} "
             "(vpu_spad_size_kb_per_lane: {})", so_path, i, tog.item_key(i), spad, spad_per_lane, spad_per_lane / 1024));
+      const int32_t inflight = tog.item_inflight(i);
+      if (inflight && spad_per_lane && (uint64_t)inflight * (uint64_t)spad > spad_per_lane)
+        throw std::runtime_error(fmt::format(
+            "[TOGSim] TOG {}: work-item {} (key {}) states inflight {} and {} bytes per lane of spad, and a lane's "
+            "spad holds {} (vpu_spad_size_kb_per_lane: {}): {} x {} bytes do not fit", so_path, i, tog.item_key(i),
+            inflight, spad, spad_per_lane, spad_per_lane / 1024, inflight, spad));
       int64_t dma = 0;   // the work-item's DMAs, counted from 0 in call order
-      for (const TraceRec& t : tog.run_item(i)) {
+      const std::vector<TraceRec>& recs = tog.run_item(i);
+      std::set<int64_t> into, received;
+      for (const TraceRec& t : recs)
+        if (t.kind == TraceRec::RECV) into.insert(t.write_bufs.begin(), t.write_bufs.end());
+      bool talks = false;
+      for (const TraceRec& t : recs) {
+        for (int64_t b : t.read_bufs)
+          if (into.count(b) && !received.count(b))
+            throw std::runtime_error(fmt::format(
+                "[TOGSim] TOG {}: work-item {} (key {}) reads buffer {} before the recv that fills it", so_path, i,
+                tog.item_key(i), b));
         if (t.kind == TraceRec::DMA && std::any_of(t.dims.begin(), t.dims.end(), [](int64_t d) { return d <= 0; }))
           throw std::runtime_error(fmt::format(
               "[TOGSim] TOG {}: work-item {} (key {}) DMA {}, a {} of arg_id {}, has dims [{}]: a DMA moves at least "
@@ -173,7 +218,54 @@ struct BuildState {
               "(1, 2 and 3 were the typed grouping, removed)", so_path, i, tog.item_key(i), t.tile_id,
               t.compute_type));
         if (t.kind == TraceRec::DMA && (t.arg_id < 0 || t.arg_id >= n_tensors)) stray_args.insert(t.arg_id);
+        if (t.kind == TraceRec::SEND) {
+          const std::set<int32_t> dst(t.dst_cores.begin(), t.dst_cores.end());
+          if (t.bytes < 1 || dst.empty() || dst.size() != t.dst_cores.size())
+            throw std::runtime_error(fmt::format(
+                "[TOGSim] TOG {}: work-item {} (key {}) sends {} bytes to cores [{}]: a send moves 1 byte or more to "
+                "distinct cores", so_path, i, tog.item_key(i), t.bytes, fmt::join(local(t.dst_cores), ", ")));
+          for (int32_t d : dst) sent[{d, t.core_sem}] += t.bytes;
+          talks = true;
+        }
+        if (t.kind == TraceRec::RECV) {
+          if (t.bytes < 1 || t.consume < 0 || t.consume > t.bytes)
+            throw std::runtime_error(fmt::format(
+                "[TOGSim] TOG {}: work-item {} (key {}) recvs {} bytes of core sem {} and consumes {}: a recv waits "
+                "for 1 byte or more and consumes 0 to what it waits for", so_path, i, tog.item_key(i), t.bytes,
+                t.core_sem, t.consume));
+          const auto at = std::make_pair(t.core, t.core_sem);
+          const auto [first, fresh] = receiver.emplace(at, i);
+          if (first->second != i)
+            throw std::runtime_error(fmt::format(
+                "[TOGSim] TOG {}: work-items {} and {} both recv core sem {} on core {}: one work-item of a kernel "
+                "recvs a core sem", so_path, first->second, i, t.core_sem, local(t.core)));
+          recvs[at].push_back({t.bytes, t.consume});
+          received.insert(t.write_bufs.begin(), t.write_bufs.end());
+          talks = true;
+        }
       }
+      if (talks && !tog.item_inflight(i))
+        throw std::runtime_error(fmt::format(
+            "[TOGSim] TOG {}: work-item {} (key {}) sends or recvs and its kernel states no inflight", so_path, i,
+            tog.item_key(i)));
+    }
+    std::set<std::pair<int32_t, uint64_t>> ats;
+    for (const auto& [at, n] : sent) ats.insert(at);
+    for (const auto& [at, r] : recvs) ats.insert(at);
+    for (const auto& at : ats) {
+      const int64_t total = sent.count(at) ? sent.at(at) : 0;
+      int64_t taken = 0;
+      for (const auto& [bytes, consume] : recvs[at]) {
+        if (taken + bytes > total)
+          throw std::runtime_error(fmt::format(
+              "[TOGSim] TOG {}: a recv on core {} waits for {} bytes of core sem {}, and the kernel sends it {} that "
+              "the recvs before consume {} of", so_path, local(at.first), bytes, at.second, total, taken));
+        taken += consume;
+      }
+      if (taken != total)
+        throw std::runtime_error(fmt::format(
+            "[TOGSim] TOG {}: core sem {} on core {} is sent {} bytes and its recvs consume {}: a kernel's recvs "
+            "consume every byte sent", so_path, at.second, local(at.first), total, taken));
     }
     if (!unitless.empty())
       warn_once(fmt::format("[TOGSim] TOG {}: the unit table has no rows for tile ids {}, which its computes "
@@ -204,12 +296,13 @@ struct BuildState {
         sem_error("semaphore not 0 at the end", id,
                   fmt::format("holds {} bytes its waits did not consume when the work-item ends", sem.held));
       if (!sem.waited)
-        warn_once(fmt::format("[TOGSim] TOG {}: loads on sem {} that no wait is on: a work-item ends without waiting "
+        warn_once(fmt::format("[TOGSim] TOG {}: loads or sends on sem {} that no wait is on: a work-item ends without waiting "
                               "for them", so_path, id));
     }
     sems.clear();
     if (sg && tile) {
       tile->set_spad(tog.item_spad(item));
+      tile->set_inflight(tog.item_inflight(item));
       sg->add_tile(tile);
       tile->set_owner(sg);
       sg_out = sg;   // hand this tile to the consumer
@@ -298,6 +391,29 @@ struct BuildState {
       sem.waited = true;
       sem.held -= t.consume;
       sem.unsent.clear();
+    } else if (t.kind == TraceRec::SEND) {
+      auto inst = make_send(t, next_tag++);
+      std::vector<std::shared_ptr<Semaphore>> at;
+      for (int32_t d : t.dst_cores) at.push_back(core_sem(d, t.core_sem));
+      inst->set_send(t.dst_cores, std::move(at), t.signal);
+      inst->set_tile_group(cur_tile_group);
+      append(inst, t.read_bufs);
+      Sem& sem = sems[t.sem];
+      inst->set_semaphore(sem.count);
+      sem.held += t.bytes * (int64_t)t.dst_cores.size();
+      sem.unsent.push_back(inst);
+      sem.last = inst;
+    } else if (t.kind == TraceRec::RECV) {
+      auto bar = std::make_shared<Instruction>(
+          Opcode::MEMORY_BAR, 0, 0, std::vector<size_t>{}, std::vector<int>{}, 0,
+          std::vector<int64_t>{0}, std::vector<int64_t>{1}, std::vector<int64_t>{});
+      const int64_t uniq = next_tag++;
+      bar->set_addr_name("core_sem" + std::to_string(t.core_sem), uniq);
+      bar->prepare_tag_key();
+      bar->set_semaphore(core_sem(t.core, t.core_sem));
+      bar->set_wait(t.bytes, t.consume);
+      bar->set_tile_group(cur_tile_group);
+      tile->append_instuction(bar);
     } else if (t.kind == TraceRec::COMPUTE) {
       auto inst = make_compute(t);
       inst->set_tile_id(unit_tile_base + (int64_t)t.tile_id);

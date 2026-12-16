@@ -21,4 +21,4 @@
 | partition | A set of cores with its own queue of kernels. A kernel runs on the cores of one partition. |
 | session, command stream | A run of several kernels, launched by the lines of the file given to `--models_list`. |
 | trace | The per-instruction log of a run, printed at `--log_level trace`. |
-| `max_dispatch` | On a `TILE_SCHEDULED` line: how many work-items that core keeps in flight, 1 or 2. |
+| `max_dispatch` | On a `TILE_SCHEDULED` line: how many work-items that core keeps in flight: the kernel's inflight, or 1 or 2 when it states none. |

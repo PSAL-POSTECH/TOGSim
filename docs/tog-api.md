@@ -22,7 +22,7 @@ buffers{...}`, an optional `static constexpr std::array attributes{...}` and a
   `void f(Item&) const` or `void f(Item&, const Args&) const`, or, in generated code, a free
   function `void f(Item&)` or `void f(Item&, Args)`. Members run on a fresh `X{}`, so a member
   holds nothing across calls.
-- A `Kernel` can only shape and dispatch. An `Item` can load, store, compute and wait, and read
+- A `Kernel` can only shape, state its inflight and dispatch. An `Item` can load, store, compute and wait, and read
   the runtime attributes the functional run recorded for its key; nothing else reaches it.
 - One TOG per `.so`, in one `.cpp`: the header defines the ABI's symbols, so a second `.cpp` that
   includes it does not link.
@@ -44,7 +44,7 @@ buffers{...}`, an optional `static constexpr std::array attributes{...}` and a
 | `Args` | your own | A work-item's arguments: a struct of `int64_t` fields only, copied into the ABI's `iv`. |
 | `Counted<Args>` | `.spad`, `.args` | A dispatch under the kernel's next key, 0, 1, ... `.spad` is the most bytes per lane its work-item holds in the [scratchpad](tog-abi.md#buffers-and-the-scratchpad) at once. `Counted<void>` has `.spad` only. |
 | `Keyed<Args>` | `.key`, `.spad`, `.args` | A dispatch that names its own key. The key names the work-item in messages and selects its [runtime attribute records](tog-abi.md#runtime-attributes); it does not choose a core. `Keyed<void>` has `.key` and `.spad`. A TOG with attributes dispatches only so. `.key` and `.spad` have no default: a dispatch without either does not compile. |
-| `Kernel` | | What `entry` gets; `shape` and `dispatch` take it. Not copyable. |
+| `Kernel` | | What `entry` gets; `shape`, `inflight` and `dispatch` take it. Not copyable. |
 | `Item` | | One run of one work-item body. Not copyable. |
 
 ## Calls
@@ -52,12 +52,17 @@ buffers{...}`, an optional `static constexpr std::array attributes{...}` and a
 | Call | Lowers to | What it does |
 |---|---|---|
 | `load(w, {.src, .dst, .sem})` | `togsim_dma` | DRAM to spad: `src` into buffer `dst`, adding its [bytes](#loads-and-waits) to `.sem` (no default) as its data arrives. It issues and the work-item goes on: the next call issues while its data is on the way. `dst` is read only after a full wait on `.sem`. |
+| `send(w, {.src, .bytes, .to, .at, .sem})` | `togsim_send` | spad to the spads of the cores `.to` (core numbers 0 to `cores(k) - 1`): `.bytes` of buffer `src` (without `.src`, a signal of `.bytes`), adding them to core semaphore `.at` (a `CoreSem{.id}`) of each core in `.to` as they arrive, and `.bytes` x the number of cores to `.sem` as they are acknowledged. It issues like a load. ([Sends](tog-abi.md#sends)) |
+| `recv(w, {.sem, .bytes, .consume, .into})` | `togsim_recv` | Holds the work-item until core semaphore `.sem` of its core counts `.bytes`, then takes `.consume` (default `.bytes`). The buffers `.into` (default `{}`) are read only after it. |
+| `cores(k)`, `cores(w)` | `togsim_cores` | The number of cores of the partition. |
+| `dispatch<F>(k, core, {.spad, .args})`, `dispatch<F>(k, core, {.key, .spad, .args})` | `togsim_dispatch_on` | `dispatch<F>(k, {...})` on core `core` of the partition. |
 | `Semaphore s = semaphore(w)` | | A new semaphore at 0, ABI sem id 1, 2, ... in the work-item's creation order. |
 | `wait(w, {.sem, .bytes, .consume})` | `togsim_memory_barrier` | Blocks the work-item until `.sem` counts `.bytes`, then takes `.consume` from it. `.bytes` defaults to every byte loaded on `.sem` and not yet consumed (the full wait), `.consume` to `.bytes`. |
 | `compute(w, {.node, .variant, .reads, .writes})` | `togsim_compute` | One compute at [row](#rows-node-and-variant) `node.id + node.count * variant` of the cycle and unit tables. `.variant` defaults to 0, `.reads` and `.writes` to `{}`. It blocks the work-item: the next call issues once it has finished. |
 | `store(w, {.src, .dst})` | `togsim_dma` | Spad to DRAM: buffer `src` into `dst`. It issues and the work-item goes on; a compute called before it has finished by then. |
 | `dispatch<&X::f>(k, {.spad = n, .args = Args{...}})`, `{.spad = n}` | `togsim_dispatch` | One work-item stating `n` bytes per lane of spad, under the next key: 0, 1, ... A negative `n` is refused. |
 | `dispatch<&X::f>(k, {.key = key, .spad = n, .args = Args{...}})`, `{.key = key, .spad = n}` | `togsim_dispatch` | One work-item under `key`. A kernel uses keyed or counted dispatch, not both. |
+| `inflight(k, n)` | `togsim_inflight` | The kernel's inflight: one core holds at most `n` of its work-items at once. Called in `entry` before the first dispatch, at most once; `n` is at least 1 and `n x .spad` fits a lane's spad, else TOGSim refuses the TOG. Without it a core holds two, or one when twice the `.spad` does not fit ([the scratchpad](tog-abi.md#buffers-and-the-scratchpad)). |
 | `per_lane(bytes, lanes)` | | `bytes` spread over `lanes` lanes, rounded up: a `.spad` from a byte count. |
 | `shape<N>(k, {.kernel, .names, .example, .extents})` | | The kernel's `N` shape arguments from `tog_shape_args.txt`, else `example`, as a `std::array<int64_t, N>`. The first `.extents` (default `N`) must be at least 1, the rest at least 0. `.kernel` and `.names` name them in messages. |
 | `extent({.dim, .at, .tile})` | | What is left of a `tile`-long step at `at` on an axis `dim` long. |

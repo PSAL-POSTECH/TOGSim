@@ -109,6 +109,13 @@ void Booksim2Interconnect::push(uint32_t src, uint32_t dest, mem_fetch* request)
   _booksim->push(request, 0, 0, size, type, src, dest);
 }
 
+void Booksim2Interconnect::push_multicast(uint32_t src, const std::vector<uint32_t>& dests, mem_fetch* request) {
+  uint32_t size = get_packet_size(request);
+  if (dests.size() < 2 || size > _booksim->get_flit_size()) return Interconnect::push_multicast(src, dests, request);
+  request->set_copies((int)dests.size());
+  _booksim->push(request, 0, 0, size, get_booksim_type(request), src, std::vector<int>(dests.begin(), dests.end()));
+}
+
 bool Booksim2Interconnect::is_full(uint32_t nid, mem_fetch* request) {
   uint32_t size = get_packet_size(request);
   return _booksim->is_full(nid, 0, size);
@@ -143,9 +150,11 @@ booksim2::Interconnect::Type Booksim2Interconnect::get_booksim_type(mem_fetch* a
     type = booksim2::Interconnect::Type::READ_REPLY;
     break;
   case mf_type::WRITE_REQUEST:
+  case mf_type::CORE_WRITE:
     type = booksim2::Interconnect::Type::WRITE;
     break;
   case mf_type::WRITE_ACK:
+  case mf_type::CORE_ACK:
     type = booksim2::Interconnect::Type::WRITE_REPLY;
     break;
   default:
@@ -161,11 +170,15 @@ uint32_t Booksim2Interconnect::get_packet_size(mem_fetch* access) {
   {
   case mf_type::READ_REQUEST:
   case mf_type::WRITE_ACK:
+  case mf_type::CORE_ACK:
     size = _ctrl_size;
     break;
   case mf_type::READ_REPLY:
   case mf_type::WRITE_REQUEST:
     size = access->get_data_size();
+    break;
+  case mf_type::CORE_WRITE:
+    size = access->get_data_size() ? access->get_data_size() : _ctrl_size;
     break;
   default:
     spdlog::error("[Interconenct] Unexpected memory type...");

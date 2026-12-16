@@ -71,7 +71,7 @@ def partial_wait_then_the_rest(t):
 
 def semaphore_never_waited_warns(t):
     """Loads that no wait is on still run, and TOGSim says so once."""
-    replay(t, "NO_WAIT").expect_warned_once("loads on sem 7 that no wait is on: a work-item ends without waiting")
+    replay(t, "NO_WAIT").expect_warned_once("loads or sends on sem 7 that no wait is on: a work-item ends without waiting")
 
 
 def int4(t, elements, wait_bytes=None):

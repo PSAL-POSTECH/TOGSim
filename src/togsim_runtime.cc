@@ -30,6 +30,7 @@ struct EmitCtx {
   std::vector<int32_t> cores{0};   // the partition's core ids; dispatch round-robins over these
   // mutable run state
   int32_t  rr = 0;            // round-robin cursor into `cores`
+  int32_t  inflight = 0;
   int32_t  cur_core = -1;     // core of the work-item being replayed
   int64_t  cur_key = 0;       // key of the work-item being replayed
   size_t   cur_item = 0;      // its index in `items`
@@ -78,7 +79,55 @@ void togsim_dispatch(EmitCtx* ctx, togsim_tile_fn fn, int64_t* iv, int32_t n_iv,
   if (iv && n_iv > 0) w.iv.assign(iv, iv + n_iv);
   w.key = key;
   w.spad = spad_bytes_per_lane;
+  w.inflight = ctx->inflight;
   ctx->items.push_back(std::move(w));
+}
+
+int32_t togsim_cores(EmitCtx* ctx) { return (int32_t)ctx->cores.size(); }
+
+void togsim_dispatch_on(EmitCtx* ctx, int32_t core, togsim_tile_fn fn, int64_t* iv, int32_t n_iv,
+                        int64_t key, int64_t spad_bytes_per_lane) {
+  if (core < 0 || core >= (int32_t)ctx->cores.size())
+    refuse(ctx->so_path, "a dispatch on core " + std::to_string(core) + ", and the partition has cores 0 to " +
+                             std::to_string(ctx->cores.size() - 1));
+  togsim::WorkItem w;
+  w.fn = (void*)fn;
+  w.core = ctx->cores[core];
+  if (iv && n_iv > 0) w.iv.assign(iv, iv + n_iv);
+  w.key = key;
+  w.spad = spad_bytes_per_lane;
+  w.inflight = ctx->inflight;
+  ctx->items.push_back(std::move(w));
+}
+
+void togsim_inflight(EmitCtx* ctx, int32_t n) {
+  if (!ctx->items.empty()) refuse(ctx->so_path, "togsim_inflight after a dispatch: a kernel states it before its first");
+  if (ctx->inflight) refuse(ctx->so_path, "a second togsim_inflight: a kernel states it once");
+  if (n < 1) refuse(ctx->so_path, "togsim_inflight " + std::to_string(n) + ": a core holds at least 1 work-item");
+  ctx->inflight = n;
+}
+
+void togsim_send(EmitCtx* ctx, const int32_t* dst_cores, int32_t n_dst, int64_t bytes, int64_t buf,
+                 uint64_t core_sem, uint64_t sem) {
+  togsim::TraceRec r = blank(togsim::TraceRec::SEND, ctx->cur_core);
+  for (int32_t i = 0; dst_cores && i < n_dst; ++i) {
+    if (dst_cores[i] < 0 || dst_cores[i] >= (int32_t)ctx->cores.size())
+      refuse(ctx->so_path, item_name(ctx) + " sends to core " + std::to_string(dst_cores[i]) +
+                               ", and the partition has cores 0 to " + std::to_string(ctx->cores.size() - 1));
+    r.dst_cores.push_back(ctx->cores[dst_cores[i]]);
+  }
+  r.bytes = bytes; r.core_sem = core_sem; r.sem = sem; r.elem_bits = 8;
+  if (buf >= 0) r.read_bufs.push_back(buf);
+  r.signal = buf < 0;
+  emit_rec(ctx, r);
+}
+
+void togsim_recv(EmitCtx* ctx, uint64_t core_sem, int64_t bytes, int64_t consume,
+                 const int64_t* into_bufs, int32_t n_into) {
+  togsim::TraceRec r = blank(togsim::TraceRec::RECV, ctx->cur_core);
+  r.core_sem = core_sem; r.bytes = bytes; r.consume = consume;
+  if (into_bufs && n_into > 0) r.write_bufs.assign(into_bufs, into_bufs + n_into);
+  emit_rec(ctx, r);
 }
 
 // An arg_id tog_tensor_bytes.txt does not list is addressed from base 0: the bridge names it in a warning when it
@@ -399,6 +448,7 @@ size_t LazyTog::num_items() const { return _ctx->items.size(); }
 uint64_t LazyTog::num_tile_ids() const { return _ctx->n_tiles > 0 ? (uint64_t)_ctx->n_tiles : 0; }
 int64_t LazyTog::item_key(size_t i) const { return _ctx->items.at(i).key; }
 int64_t LazyTog::item_spad(size_t i) const { return _ctx->items.at(i).spad; }
+int32_t LazyTog::item_inflight(size_t i) const { return _ctx->items.at(i).inflight; }
 
 const std::vector<TraceRec>& LazyTog::run_item(size_t i) {
   _ctx->trace.clear();

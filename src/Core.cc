@@ -50,8 +50,10 @@ void Core::process_due_events() {
   }
 }
 
-// Two work-items in flight when twice the spad `op` states fits a lane's spad, else one.
+// The inflight `op`'s kernel states; when it states none, two work-items in flight when twice the spad `op` states
+// fits a lane's spad, else one.
 int Core::max_dispatch(const std::shared_ptr<Tile>& op) const {
+  if (op->get_inflight()) return op->get_inflight();
   if (!_spad_capacity) return 2;
   return 2 * op->get_spad() > _spad_capacity ? 1 : 2;
 }
@@ -162,7 +164,7 @@ void Core::dma_cycle() {
                               DueAction{DueAction::StoreDrained, nullptr});
         }
         finish_instruction(finished_inst);
-      } else if (finished_inst->is_dma_read()) {
+      } else if (finished_inst->is_dma_read() || finished_inst->is_send()) {
         /* A load is done once its requests are sent; see TraceLogTag::kAsyncDmaAllRequestsIssued */
         finish_instruction(finished_inst, InstFinishTraceTag::DmaIssueComplete);
       } else {
@@ -230,6 +232,14 @@ bool Core::issue_head(Tile& tile) {
                                                      *inst));
         _dma_queue.push(inst);
         break;
+      case Opcode::SEND:
+        if (core_trace_log::trace_enabled()) core_trace_log::trace_instruction_line(_core_cycle,
+                                                 _id,
+                                                 TraceLogTag::pad15(TraceLogTag::kInstructionIssued),
+                                                 inst->get_global_inst_id(),
+                                                 core_trace_log::format_instruction_detail_line(*inst));
+        _dma_queue.push(inst);
+        break;
       case Opcode::COMP: {
         if (inst->get_compute_cycle() > 0 && _computing) return false;
         inst->finish_cycle = _core_cycle + inst->get_compute_cycle();
@@ -254,7 +264,10 @@ bool Core::issue_head(Tile& tile) {
         if (!inst->waited_loads_sent()) return false;
         Semaphore& sem = inst->semaphore();
         if (sem.bytes >= inst->get_wait_bytes()) release_wait(inst);
-        else sem.waiter = inst;
+        else if (sem.waiter) {
+          spdlog::error("[Core {}] two waits held on one semaphore at once", _id);
+          exit(EXIT_FAILURE);
+        } else sem.waiter = inst;
         if (core_trace_log::trace_enabled()) core_trace_log::trace_instruction_line(_core_cycle,
                                                  _id,
                                                  TraceLogTag::pad15(TraceLogTag::kInstructionIssued),
@@ -401,6 +414,26 @@ void Core::pop_memory_request() {
 }
 
 void Core::push_memory_response(mem_fetch* response) {
+  if (response->get_type() == mf_type::CORE_WRITE) {
+    Instruction* send = static_cast<Instruction*>(response->get_custom_data());
+    std::shared_ptr<Semaphore> sem = send->dst_sem(_id);
+    sem->bytes += response->get_elements();
+    if (sem->waiter && sem->bytes >= sem->waiter->get_wait_bytes())
+      _due_events.emplace(_core_cycle, DueAction{DueAction::WakeBar, std::move(sem->waiter)});
+    int64_t& got = _send_rx[send];
+    got += response->get_elements();
+    if (got == (int64_t)send->get_tile_size()[0]) {
+      mem_fetch* ack = new mem_fetch(*response);
+      ack->set_copies(1);
+      ack->set_type(mf_type::CORE_ACK);
+      ack->set_dst_core(response->get_core_id());
+      ack->set_elements(got);
+      _request_queue.push(ack);
+      _send_rx.erase(send);
+    }
+    if (response->last_copy()) delete response;
+    return;
+  }
   Instruction* owner_inst = static_cast<Instruction*>(response->get_custom_data());
   assert(owner_inst->get_waiting_request());
 
@@ -411,7 +444,9 @@ void Core::push_memory_response(mem_fetch* response) {
         owner_inst->get_global_inst_id(),
         core_trace_log::format_instruction_detail_line(*owner_inst));
   }
-  if (owner_inst->is_dma_read()) {   // its elements count on its semaphore after the load's ready latency
+  if (owner_inst->is_send()) {
+    _delivered.push_back({owner_inst->shared_from_this(), response->get_elements()});
+  } else if (owner_inst->is_dma_read()) {   // its elements count on its semaphore after the load's ready latency
     std::shared_ptr<Instruction> load = owner_inst->shared_from_this();
     if (_config.dma_load_ready_cycles) {
       _dma_ready_pending++;
@@ -450,6 +485,7 @@ void Core::print_stats() {
     auto inst = _stat_inst_count.at(i);
     auto skipped = _stat_tot_skipped_inst.at(i);
     auto name = opcode_to_string(opcode);
+    if (opcode == Opcode::SEND && inst == 0) continue;
 
     if (skipped)
       spdlog::info("Core [{}] : {:8} inst_count: {}, skipped inst_count: {}", _id, name, inst, skipped);

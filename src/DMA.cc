@@ -28,6 +28,21 @@ std::shared_ptr<std::vector<mem_fetch*>> DMA::get_memory_access(cycle_type core_
     return std::make_shared<std::vector<mem_fetch*>>();
   }
 
+  if (!_generated_once && _current_inst->is_send()) {
+    const int64_t bytes = (int64_t)_current_inst->get_tile_size()[0];
+    const int64_t step = _current_inst->is_signal() ? bytes : _dram_req_size;
+    for (int64_t off = 0; off < bytes; off += step) {
+      const int64_t n = std::min<int64_t>(step, bytes - off);
+      mem_fetch* access = new mem_fetch(0, mem_access_type::GLOBAL_ACC_W, mf_type::CORE_WRITE,
+                                        _current_inst->is_signal() ? 0 : n, -1,
+                                        static_cast<void*>(_current_inst.get()));
+      access->set_elements(n);
+      _pending_accesses.push(access);
+    }
+    for (size_t d = 0; d < _current_inst->get_dst_cores().size(); d++) _current_inst->inc_waiting_request();
+    _generated_once = true;
+  }
+
   if (!_generated_once) {
     std::shared_ptr<std::map<addr_type, int64_t>> addr_set =
       _current_inst->get_dram_address(_dram_req_size);
