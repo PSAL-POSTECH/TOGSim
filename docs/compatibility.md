@@ -46,6 +46,15 @@ and the binary `$TOGSIM_DIR/build/bin/Simulator`. TOGSim itself reads one enviro
 The binary finds `build/lib/libramulator.so` by an absolute path recorded at link time. Run it from
 the build tree it was built in; a build tree moved to another path does not start.
 
+## Changes since 2.0.0
+
+- `num_systolic_array_per_core` is retired: a core's arrays are the coprocessor model's `coprocessor.tpu_mxu_units`
+  (2 on the `tpuv3` configs and tpuv6e, 4 on tpuv4).
+- A key TOGSim does not read is named by the one warning, `is not read by TOGSim`; the `is no longer read by TOGSim
+  (removed in 2.0.0)` line for `sa_weight_buffer_depth` and `systolic_array_split` is gone.
+- The coprocessor model's block is `coprocessor` (was `cp`); its XLU keys are Coprocessor's names (`tpu_xlu_fold_latency_cycles`, `tpu_xlu_input_entries`,
+  `tpu_xlu_issue_width`, `tpu_xlu_bytes_per_cycle`, ...).
+
 ## Changes in 2.0.0
 
 2.0.0 states how a work-item runs: its instructions issue in call order; a compute and a wait

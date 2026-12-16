@@ -150,7 +150,7 @@ A run that ends with a message: look the message up in the
 | The total is too small | A consumer called before its producer, or null `strides` ([tutorial step 6](tutorial.md#6-mistakes-what-togsim-refuses-and-what-it-does-not)). |
 | A unit's utilization is lower than expected | The unit table has no rows for that `tile_id`. Look for the `[warning]` line that says so. |
 | The second kernel of a session behaves like the first | Its body function is not `static`. |
-| A changed config key has no effect | A key TOGSim does not read is ignored after a `[warning]` line: `is not read by TOGSim` for a misspelled one, `is no longer read by TOGSim (removed in 2.0.0)` for `systolic_array_split` or `sa_weight_buffer_depth`. Compare with the echo at the top of the log. |
+| A changed config key has no effect | A key TOGSim does not read is ignored after a `[warning]` line: `is not read by TOGSim`. Compare with the echo at the top of the log. |
 | A DMA goes to a wrong address | `offset` is in elements, not bytes; an `arg_id` past `tog_tensor_bytes.txt` is placed at address 0, with a `[warning]` line. Read `dram=` on its trace line. |
 | The log is thousands of lines | Read it through `tail -n 1` or `grep`. Most of a short log is Ramulator2's dump per DRAM channel, which no key turns off ([why](output-lines.md#periodic-and-final-statistics)). |
 | The binary does not start after the build tree was moved | It finds `build/lib/libramulator.so` by an absolute path. Build where you run. |

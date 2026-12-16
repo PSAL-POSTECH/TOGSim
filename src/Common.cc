@@ -52,15 +52,11 @@ static uint64_t spad_bytes_per_lane(ConfigReader& config) {
 }
 
 // Keys of a machine config that other tools read and TOGSim does not: isa (the compiler's, and the frontend's vector
-// length), cp, address_map, compiler, num_systolic_array_per_core and systolic_array_unit (the compiler's and the
-// power model's; systolic_array_unit is also the frontend's array unit), and vpu_num_lanes (the frontend's; TOGSim
-// reads it only to check a core_spad_size_kb). Any other key nothing in initialize_config looks up is named in a
-// warning.
-static const std::set<std::string> kReadElsewhere = {"isa", "cp", "address_map", "compiler",
-                                                     "num_systolic_array_per_core", "systolic_array_unit",
-                                                     "vpu_num_lanes"};
-// Keys 2.0.0 removed: an old config that still states one runs, and each is named once as no longer read.
-static const std::set<std::string> kRemoved = {"sa_weight_buffer_depth", "systolic_array_split"};
+// length), coprocessor, gem5 (the machine gem5 times a tile on), address_map, compiler, systolic_array_unit (the compiler's and the power model's, and the frontend's
+// array unit), and vpu_num_lanes (the frontend's; TOGSim reads it only to check a core_spad_size_kb). Any other key
+// nothing in initialize_config looks up is named in a warning.
+static const std::set<std::string> kReadElsewhere = {"isa", "coprocessor", "gem5", "address_map", "compiler",
+                                                     "systolic_array_unit", "vpu_num_lanes"};
 
 SimulationConfig initialize_config(const YAML::Node& yaml,
                                      const std::string& config_file_path) {
@@ -206,9 +202,7 @@ SimulationConfig initialize_config(const YAML::Node& yaml,
   }
   for (const auto& entry : yaml) {
     const std::string key = entry.first.as<std::string>();
-    if (kRemoved.count(key))
-      spdlog::warn("[TOGSim] config {}: key {} is no longer read by TOGSim (removed in 2.0.0)", config_file_path, key);
-    else if (!config.read().count(key) && !kReadElsewhere.count(key))
+    if (!config.read().count(key) && !kReadElsewhere.count(key))
       spdlog::warn("[TOGSim] config {}: key {} is not read by TOGSim", config_file_path, key);
   }
   return parsed_config;

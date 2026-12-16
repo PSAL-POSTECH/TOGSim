@@ -7,7 +7,6 @@ CYCLES = [300] * 5
 NO_ROWS = "the unit table has no rows for tile ids"
 STRAY_ARG = "its DMAs name arg_id"
 UNREAD_KEY = "is not read by TOGSim"
-REMOVED_KEY = "is no longer read by TOGSim (removed in 2.0.0)"
 
 
 def rows(*tile_ids):
@@ -127,8 +126,8 @@ def misspelled_key_warned_once(t):
 
 
 def keys_other_tools_read_are_quiet(t):
-    """tpuv6e as shipped carries isa (the compiler's, and the frontend's vector length), cp, address_map and
-    num_systolic_array_per_core: none of them is named."""
+    """tpuv6e as shipped carries isa (the compiler's, and the frontend's vector length), coprocessor, gem5, address_map and
+    systolic_array_unit: none of them is named."""
     replay(t, None).expect_no_warning(UNREAD_KEY)
 
 
@@ -140,43 +139,14 @@ def vector_length_key_warned_once(t):
 
 
 def array_keys_are_quiet(t):
-    """num_systolic_array_per_core and systolic_array_unit are the compiler's and the power model's: a config that
-    states them is named in no warning line, and runs to the total of the config without them."""
-    config = t.machine(num_systolic_array_per_core=4, systolic_array_unit="TPUV6E_MXU")
+    """systolic_array_unit is the compiler's and the power model's: a config that states it is named in no warning
+    line, and runs to the total of the config without it."""
+    config = t.machine(systolic_array_unit="TPUV6E_MXU")
     run = t.simulate(t.tog(TOG, (), tensors=(MIB, MIB)), config, CYCLES, None)
     run.expect_no_warning(UNREAD_KEY)
-    run.expect_no_warning(REMOVED_KEY)
     bare = t.simulate(t.tog(TOG, (), tensors=(MIB, MIB)), t.machine(), CYCLES, None)
     if run.total_cycles() != bare.total_cycles():
         run.fail(f"expected the total without the array keys, {bare.total_cycles()}, got {run.total_cycles()}")
-
-
-REMOVED_KEYS = dict(sa_weight_buffer_depth=2, systolic_array_split="round_robin")
-
-
-def removed_key_warned_once(key, value):
-    """A key TOGSim does not read and no other tool owns any more (sa_weight_buffer_depth, systolic_array_split): a
-    config that states it runs, to the total of the config without it, and is told once that the key is no longer
-    read."""
-    def case(t):
-        config = t.machine(**{key: value})
-        run = t.simulate(t.tog(TOG, (), tensors=(MIB, MIB)), config, CYCLES, None)
-        run.expect_warned_once(f"[TOGSim] config {config}: key {key} {REMOVED_KEY}")
-        bare = t.simulate(t.tog(TOG, (), tensors=(MIB, MIB)), t.machine(), CYCLES, None)
-        if run.total_cycles() != bare.total_cycles():
-            run.fail(f"expected the total without {key}, {bare.total_cycles()}, got {run.total_cycles()}")
-    return case
-
-
-def every_removed_key_warned_once_each(t):
-    """A config that states both removed keys runs and prints one warning line for each, and no other."""
-    config = t.machine(**REMOVED_KEYS)
-    run = t.simulate(t.tog(TOG, (), tensors=(MIB, MIB)), config, CYCLES, None)
-    for key in REMOVED_KEYS:
-        run.expect_warned_once(f"[TOGSim] config {config}: key {key} {REMOVED_KEY}")
-    if len(run.warned(REMOVED_KEY)) != len(REMOVED_KEYS) or run.warned(UNREAD_KEY):
-        run.fail(f"expected exactly {len(REMOVED_KEYS)} removed-key lines, got {run.warned(REMOVED_KEY)} "
-                 f"and {run.warned(UNREAD_KEY)}")
 
 
 CASES = [
@@ -197,7 +167,4 @@ CASES = [
     Case("config_key.read_by_other_tools_is_quiet", keys_other_tools_read_are_quiet),
     Case("config_key.vector_length_bits_warned_once", vector_length_key_warned_once),
     Case("config_key.array_keys_are_quiet", array_keys_are_quiet),
-    *[Case(f"config_key.removed.{key}_warned_once", removed_key_warned_once(key, value))
-      for key, value in REMOVED_KEYS.items()],
-    Case("config_key.removed.both_warned_once_each", every_removed_key_warned_once_each),
 ]

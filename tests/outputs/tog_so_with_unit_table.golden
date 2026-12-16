@@ -5,7 +5,6 @@
 num_cores: N
 core_freq_mhz: N
 core_stats_print_period_cycles: N
-num_systolic_array_per_core: N
 systolic_array_unit: TPUV6E_MXU
 dma_load_latency_cycles: N
 dma_load_ready_cycles: N
@@ -14,7 +13,75 @@ dma_store_ready_cycles: N
 vpu_num_lanes: N
 vpu_spad_size_kb_per_lane: N
 isa: [m, a, f, d, c, v, zvfh, zvfbfmin, zvfp8, zvl256b, pytorchsim_tpuv6e, spad-vector-memory]
-cp: {tpu_mxu_queue_entries: N, tpu_mxu_delay_cycles: N, tpu_mxu_registers: N, tpu_mxu_issue_slots: N, tpu_mxu_word_a_cycle: N, tpu_mxu_int8_macs_per_pe: N, tpu_mxu_units: N, tpu_xlu_queue_entries: N, tpu_xlu_latency_cycles: N, tpu_xlu_move_latency_cycles: N, tpu_xlu_elements_per_cycle: N, tpu_xlu_issue_per_cycle: N, tpu_sfu_latency_cycles: N, tpu_sfu_queue_registers: N}
+coprocessor:
+  tpu_mxu_queue_entries: N
+  tpu_mxu_delay_cycles: N
+  tpu_mxu_registers: N
+  tpu_mxu_issue_slots: N
+  tpu_mxu_word_a_cycle: N
+  tpu_mxu_int8_macs_per_pe: N
+  tpu_mxu_units: N
+  tpu_xlu_input_entries: N
+  tpu_xlu_fold_latency_cycles: N
+  tpu_xlu_move_latency_cycles: N
+  tpu_xlu_issue_width: N
+  tpu_xlu_units: N
+  tpu_xlu_bytes_per_cycle: N
+  tpu_xlu_exchange_32bit_latency_cycles: N
+  tpu_xlu_exchange_16bit_latency_cycles: N
+  tpu_xlu_output_entries: N
+  tpu_sfu_latency_cycles: N
+  tpu_sfu_queue_registers: N
+  tpu_misc_issue_width: N
+gem5:
+  vpu_bus_clock_mhz: N
+  vpu_bus_width_bytes: N
+  vpu_bus_header_latency_cycles: N
+  vpu_bus_frontend_latency_cycles: N
+  vpu_bus_forward_latency_cycles: N
+  vpu_bus_response_latency_cycles: N
+  vpu_cache_line_bytes: N
+  vpu_memory_size_gb: N
+  vpu_icache_size_kb: N
+  vpu_icache_ways: N
+  vpu_icache_tag_latency_cycles: N
+  vpu_icache_data_latency_cycles: N
+  vpu_icache_response_latency_cycles: N
+  vpu_icache_mshr_entries: N
+  vpu_icache_targets_per_mshr: N
+  vpu_fetch_lines_in_flight: N
+  vpu_fetch_backward_delay_cycles: N
+  vpu_fetch_buffer_entries: N
+  vpu_decode_buffer_entries: N
+  vpu_decode_width: N
+  vpu_execute_buffer_entries: N
+  vpu_execute_width: N
+  vpu_issue_width: N
+  vpu_commit_width: N
+  vpu_memory_issue_width: N
+  vpu_memory_commit_width: N
+  vpu_memory_accesses_in_flight: N
+  vpu_lsq_request_entries: N
+  vpu_store_buffer_entries: N
+  vpu_store_buffer_stores_per_cycle: N
+  vpu_lsq_transfer_entries: N
+  vpu_scalar_units: N
+  vpu_extra_int_units: N
+  vpu_scalar_fp_latency_cycles: N
+  vpu_scalar_int_latency_cycles: N
+  vpu_scalar_int_mul_latency_cycles: N
+  vpu_scalar_int_div_latency_cycles: N
+  vpu_scalar_pred_latency_cycles: N
+  vpu_scalar_mem_latency_cycles: N
+  vpu_scalar_misc_latency_cycles: N
+  vpu_vector_config_latency_cycles: N
+  vpu_vector_load_store_latency_cycles: N
+  vpu_valu_slots: N
+  vpu_valu_latency_cycles: N
+  vpu_spad_load_ports: N
+  vpu_spad_store_ports: N
+  vpu_spad_access_ports: N
+  vpu_spad_latency_cycles: N
 address_map: {spad_vaddr: <hex>, dram_base: <hex>, dram_size: N}
 dram_type: ramulator2
 dram_channels: N
