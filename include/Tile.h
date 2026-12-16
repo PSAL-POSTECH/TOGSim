@@ -28,6 +28,8 @@ class Tile : public std::enable_shared_from_this<Tile> {
   // it enters and gives them back when it ends.
   size_t get_spad() const { return _spad; }
   void set_spad(size_t bytes_per_lane) { _spad = bytes_per_lane; }
+  int get_inflight() const { return _inflight; }
+  void set_inflight(int n) { _inflight = n; }
   void append_instuction(std::shared_ptr<Instruction>& inst);
   void append_child(std::shared_ptr<Tile> child);
   std::vector<std::shared_ptr<Tile>>& get_child_tile () { return _child_tiles; }
@@ -54,6 +56,7 @@ class Tile : public std::enable_shared_from_this<Tile> {
   std::shared_ptr<TileSubGraph> _onwer_graph;
   Status _status = Status::EMPTY;
   size_t _spad = 0;
+  int _inflight = 0;
   size_t _ready_counter=0;
   size_t _nr_insts = 0;
   size_t _nr_finished_insts = 0;

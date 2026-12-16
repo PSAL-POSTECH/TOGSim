@@ -15,7 +15,7 @@ namespace togsim {
 
 // One modeled instruction recorded by the runtime callbacks.
 struct TraceRec {
-  enum Kind { TILE_BEGIN, TILE_END, DMA, COMPUTE, MEMORY_BAR } kind;
+  enum Kind { TILE_BEGIN, TILE_END, DMA, COMPUTE, MEMORY_BAR, SEND, RECV } kind;
   int32_t  core;          // work-item -> core binding (set by togsim_dispatch)
   // DMA / MEMORY_BAR
   int32_t  dir;           // togsim_dma_dir
@@ -31,6 +31,9 @@ struct TraceRec {
   std::vector<int64_t> read_bufs;   // SRAM buffer ids read (checked against the loads no full wait covers)
   std::vector<int64_t> write_bufs;  // SRAM buffer ids written
   std::vector<int64_t> element_offsets;  // DMA, a gather or scatter: each element's extra offset (empty: dense)
+  std::vector<int32_t> dst_cores;
+  uint64_t core_sem;
+  bool     signal;
   // COMPUTE
   uint64_t tile_id;
   int32_t  compute_type;  // must be 0: any other value is refused when the TOG is loaded
@@ -47,6 +50,7 @@ struct WorkItem {
   int32_t core = 0;             // round-robin binding, fixed when it is registered
   int64_t key = 0;              // its program's key: the records of its runtime attributes (togsim_dispatch)
   int64_t spad = 0;             // the most bytes per lane it holds in the spad at once (togsim_dispatch)
+  int32_t inflight = 0;
 };
 
 // One record of a runtime attribute: what the functional run stored for one (key, id), row-major.
@@ -79,6 +83,7 @@ class LazyTog {
   uint64_t num_tile_ids() const;
   int64_t item_key(size_t i) const;   // work-item i's togsim_dispatch key
   int64_t item_spad(size_t i) const;  // work-item i's togsim_dispatch spad_bytes_per_lane
+  int32_t item_inflight(size_t i) const;
   // Run work-item `i` and return its record stream (TILE_BEGIN, body,
   // TILE_END). The returned vector is a buffer reused by the next call.
   const std::vector<TraceRec>& run_item(size_t i);

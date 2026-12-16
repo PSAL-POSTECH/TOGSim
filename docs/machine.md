@@ -29,7 +29,7 @@ default, and all 7 configs.
 |---|---|---|
 | How many cores, and how are kernels spread over them? | `num_cores`; `num_partition`, `partition: {core_<i>: <id>}` | A kernel's work-items go round-robin over the cores of its partition. All cores are in partition 0 unless `partition` says otherwise. |
 | How fast is the core clock? | `core_freq_mhz` | Totals are in cycles of this clock. DRAM and the interconnect tick at their own `dram_freq_mhz` and `icnt_freq_mhz`. |
-| How large is the scratchpad? | `vpu_spad_size_kb_per_lane` (none: unlimited) | Refuses a dispatch whose `.spad` is more, and decides whether one or two work-items are in flight. |
+| How large is the scratchpad? | `vpu_spad_size_kb_per_lane` (none: unlimited) | Refuses a dispatch whose `.spad` is more, and a kernel's inflight whose spads do not fit; for a kernel that states no inflight, decides whether one or two work-items are in flight. |
 | Which DRAM model? | `dram_type`: `ramulator2` with `ramulator_config_path`, or `simple` with `dram_latency`; `dram_channels` | Ramulator2 models the device its file describes. `simple` answers every request after a fixed latency, optionally under a bandwidth cap. |
 | Is there an L2 cache in front of DRAM? | `l2d_type`: `nocache` (default) or `datacache` with `l2d_config` | A TOG marks no address cacheable. The totals of the hello, tiles, gemm and async_barrier examples on tpuv6e are the same with either value. |
 | Which interconnect between cores and DRAM? | `icnt_type`: `simple` with `icnt_latency_cycles`, or `booksim2` with `booksim_config_path`; `icnt_injection_ports_per_core` (default 1) | The ports per core are how many DRAM requests a core can send per cycle. |
@@ -58,7 +58,7 @@ build/bin/Simulator --config build/two_cores.yml --tog_so examples/tiles/tog.so 
 ```
 
 ```text
-[2026-10-12 14:29:13.593] [info] Total execution cycles: 4823
+[2026-10-12 14:29:13.593] [info] Total execution cycles: 4815
 ```
 
 The `sed` changes a key the base config has. A key it lacks is appended instead:
@@ -77,18 +77,18 @@ done
 ```
 
 ```text
-num_cores 1 8300
-num_cores 2 4823
-num_cores 4 3085
+num_cores 1 8187
+num_cores 2 4815
+num_cores 4 3080
 ```
 
 Before and after, for the knobs the examples turn (all on tpuv6e, one key changed):
 
 | Example | Key changed | Before | After | What the trace shows |
 |---|---|---|---|---|
-| tiles (8 work-items) | `num_cores: 1` to `2` | 8300 | 4823 | Four work-items per core. |
-| tiles | `num_cores: 1` to `4` | 8300 | 3085 | Two work-items per core. |
-| tiles | `dram_channels: 32` to `16` | 8300 | 8704 | The first two computes start as before, at 1012 and 1612; the third at 2779 instead of 2665. |
+| tiles (8 work-items) | `num_cores: 1` to `2` | 8187 | 4815 | Four work-items per core. |
+| tiles | `num_cores: 1` to `4` | 8187 | 3080 | Two work-items per core. |
+| tiles | `dram_channels: 32` to `16` | 8187 | 8239 | The first two computes start as before, at 1011 and 1611; the third at 2779 instead of 2663. |
 
 `examples/run.sh` makes these copies with its `machine` function and prints one
 `# <copy>: <base> with <key>` line for each.

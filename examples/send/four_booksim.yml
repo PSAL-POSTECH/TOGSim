@@ -1,0 +1,10 @@
+num_cores: 4
+core_freq_mhz: 1000
+core_stats_print_period_cycles: 0
+dram_type: simple
+dram_channels: 1
+dram_latency: 10
+dram_stats_print_period_cycles: 0
+icnt_type: booksim2
+icnt_freq_mhz: 1000
+booksim_config_path: line4.icnt

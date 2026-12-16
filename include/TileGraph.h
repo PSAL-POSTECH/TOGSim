@@ -60,21 +60,13 @@ class TileGraph {
     }
 
     auto it = _cpu_graph_map.find(core_id);
-    if (it == _cpu_graph_map.end()) {
-        return true;
-    }
-    for (const auto& pair : it->second) {
-        if (pair.second != nullptr) {
-            return false;
-        }
-    }
-    return true;
+    return it == _cpu_graph_map.end() || it->second == nullptr;
   }
   bool is_finished();
   KernelProgress& progress() { return *_progress; }
-  const std::shared_ptr<Tile> peek_tile(int core_id, int slot_id);
-  std::shared_ptr<Tile> get_tile(int core_id, int slot_id);
-  void allocate_subgraph(int core_id, int slot_id);
+  const std::shared_ptr<Tile> peek_tile(int core_id);
+  std::shared_ptr<Tile> get_tile(int core_id);
+  void allocate_subgraph(int core_id);
   void push_range(std::string loop_idx, std::tuple<int, int, int> range) {
     _loop_index_list.push_back(loop_idx);
     _ranges.push_back(range);
@@ -85,8 +77,9 @@ class TileGraph {
   cycle_type get_arrival_time() { return _arrival_time; }
   void set_kernel_id(unsigned int kernel_id) { _kernel_id = kernel_id; }
   unsigned int get_kernel_id() { return _kernel_id; }
-  void set_start_time(cycle_type start_time) { _start_time = start_time; }
+  void set_start_time(cycle_type start_time) { _start_time = start_time; _started = true; }
   cycle_type get_start_time() { return _start_time; }
+  bool started() { return _started; }
   void init_cache_plan(IntervalTree<unsigned long long, int>::interval_vector it) {
     _cache_plan = std::make_shared<IntervalTree<unsigned long long, int>>(std::move(it));
   }
@@ -156,10 +149,11 @@ class TileGraph {
   std::vector<std::string> _loop_index_list;
   std::vector<std::tuple<int, int, int>> _ranges;
   std::vector<std::shared_ptr<TileSubGraph>> _subgraph_vec;
-  std::map<int, std::map<int, std::shared_ptr<TileSubGraph>>> _cpu_graph_map;
+  std::map<int, std::shared_ptr<TileSubGraph>> _cpu_graph_map;
   std::shared_ptr<IntervalTree<unsigned long long, int>> _cache_plan;
   std::shared_ptr<KernelProgress> _progress = std::make_shared<KernelProgress>();
   cycle_type _arrival_time;
-  cycle_type _start_time = 0;  // First tile issue time, 0 means not started yet
+  cycle_type _start_time = 0;  // First tile issue time
+  bool _started = false;
   static std::shared_ptr<Tile> null_tile;
 };

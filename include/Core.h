@@ -150,5 +150,6 @@ class Core {
   size_t _spad_used = 0;
   size_t _spad_capacity = 0;
   std::multimap<cycle_type, DueAction> _due_events;
+  std::unordered_map<Instruction*, int64_t> _send_rx;
   uint64_t _dma_ready_pending = 0;   // DMAs whose data is done and whose ready latency is still running
 };

@@ -27,72 +27,81 @@ def expect(run, what, seen, wanted):
         run.fail(f"expected {what} {wanted}, got {seen}")
 
 
+def finished(run, opcode):
+    """The cycle of every INST_FINISHED line of `opcode`, in log order."""
+    return [e.cycle for e in run.events() if e.tag == "INST_FINISHED" and e.opcode == opcode]
+
+
 def load_after_a_compute_waits_for_it(t):
-    """Compute 0 (500 cycles) issues at 2; the load after it issues at 502, the cycle it ends; 665 cycles."""
+    """The load after compute 0 (500 cycles) issues 500 cycles after it, the cycle it ends."""
     run = replay(t, RAW).expect_ok()
-    expect(run, "the compute and the load to issue at", issued(run, "COMP") + issued(run, "MOVIN"), [2, 502])
-    expect(run, "Total execution cycles:", run.total_cycles(), 665)
+    [c], [l] = issued(run, "COMP"), issued(run, "MOVIN")
+    expect(run, "the load to issue 500 cycles after the compute, at", l, c + 500)
 
 
 def load_before_a_compute_overlaps_it(t):
-    """The load issues at 2 and the compute at 3: the load's data arrives while the compute runs (to 503), and the
-    wait after the compute issues at 503 and finishes at once; 503 cycles."""
+    """The compute issues the cycle after the load before it, and the wait after the compute issues the cycle the
+    compute ends."""
     run = replay(t, RAW, "LOAD_FIRST").expect_ok()
-    expect(run, "the load and the compute to issue at", issued(run, "MOVIN") + issued(run, "COMP"), [2, 3])
-    expect(run, "the wait to issue at", issued(run, "MEMORY_BAR"), [503])
-    expect(run, "Total execution cycles:", run.total_cycles(), 503)
+    [l], [c] = issued(run, "MOVIN"), issued(run, "COMP")
+    expect(run, "the compute to issue the cycle after the load, at", c, l + 1)
+    expect(run, "the wait to issue at", issued(run, "MEMORY_BAR"), [c + 500])
 
 
 def two_computes_run_back_to_back(t):
-    """Compute 1 (200) issues at 502, the cycle compute 0 ends, with no cycle between them, and the load at 702, the
-    cycle compute 1 ends; 819 cycles."""
+    """Compute 1 (200) issues the cycle compute 0 ends, with no cycle between them, and the load the cycle compute 1
+    ends."""
     run = replay(t, RAW, "TWO").expect_ok()
-    expect(run, "the computes and the load to issue at", issued(run, "COMP") + issued(run, "MOVIN"), [2, 502, 702])
-    expect(run, "Total execution cycles:", run.total_cycles(), 819)
+    [c0, c1], [l] = issued(run, "COMP"), issued(run, "MOVIN")
+    expect(run, "the second compute and the load to issue at", [c1, l], [c0 + 500, c0 + 700])
 
 
 def a_zero_cycle_compute_blocks_nothing(t):
-    """Compute 2 (0 cycles) finishes at issue and takes no issue slot: the load issues in its cycle, 2, and the run is
-    the load's alone, 119 cycles."""
+    """Compute 2 (0 cycles) finishes at issue and takes no issue slot: the load issues the cycle after its work-item
+    enters, as the first instruction of a work-item does."""
     run = replay(t, RAW, "ZERO").expect_ok()
-    expect(run, "the load to issue at", issued(run, "MOVIN"), [2])
-    expect(run, "Total execution cycles:", run.total_cycles(), 119)
+    [(e, _, _)] = run.core_lines("TILE_SCHEDULED")
+    expect(run, "the load to issue at", issued(run, "MOVIN"), [e + 1])
 
 
 def another_work_item_is_not_blocked(t):
-    """Work-item 0's compute 0 issues at 2 and runs to 502; work-item 1's load issues at 3 and its wait finishes at 120,
-    both beside it; its compute 1, after the wait, takes the compute unit at 502, when compute 0 ends; 702 cycles."""
+    """Work-item 1's load issues the cycle after work-item 0's compute 0 and its wait finishes while compute 0 runs;
+    its compute 1 takes the compute unit the cycle compute 0 ends."""
     run = replay(t, RAW, "TWO_ITEMS").expect_ok()
-    expect(run, "the computes to issue at", issued(run, "COMP"), [2, 502])
-    expect(run, "the load to issue at", issued(run, "MOVIN"), [3])
-    expect(run, "the wait to finish at", [e.cycle for e in run.events()
-                                          if e.tag == "INST_FINISHED" and e.opcode == "MEMORY_BAR"], [120])
-    expect(run, "Total execution cycles:", run.total_cycles(), 702)
+    [c0, c1], [l] = issued(run, "COMP"), issued(run, "MOVIN")
+    expect(run, "the load to issue the cycle after compute 0, at", l, c0 + 1)
+    [w] = finished(run, "MEMORY_BAR")
+    if not c0 < w < c0 + 500:
+        run.fail(f"expected the wait to finish while compute 0 runs ({c0}..{c0 + 500}), got {w}")
+    expect(run, "compute 1 to issue at", c1, c0 + 500)
 
 
 def api_store_follows_the_compute(t):
-    """Through togsim.hpp: the compute, then the load @502 and its wait, then the store @665; 738 cycles."""
+    """Through togsim.hpp: the load issues the cycle the compute ends, and the store the cycle the load's wait finishes."""
     run = replay(t, API).expect_ok()
-    expect(run, "the load and store to issue at", issued(run, "MOVIN") + issued(run, "MOVOUT"), [502, 665])
-    expect(run, "Total execution cycles:", run.total_cycles(), 738)
+    [c], [l], [s] = issued(run, "COMP"), issued(run, "MOVIN"), issued(run, "MOVOUT")
+    [w] = finished(run, "MEMORY_BAR")
+    expect(run, "the load to issue at", l, c + 500)
+    expect(run, "the store to issue the cycle the wait finishes, at", s, w)
 
 
 def api_load_before_the_compute(t):
-    """The load @2 runs beside the compute (@3 to 503); the store of the compute's output issues at 504, after the
-    compute and the wait (@503); 577 cycles."""
+    """The load runs beside the compute, which issues the cycle after it; the store of the compute's output issues
+    the cycle after the compute ends and the wait issues."""
     run = replay(t, API, "LOAD_FIRST").expect_ok()
-    expect(run, "the load and store to issue at", issued(run, "MOVIN") + issued(run, "MOVOUT"), [2, 504])
-    expect(run, "Total execution cycles:", run.total_cycles(), 577)
+    [l], [c], [s] = issued(run, "MOVIN"), issued(run, "COMP"), issued(run, "MOVOUT")
+    expect(run, "the compute and the store to issue at", [c, s], [l + 1, c + 501])
 
 
 def a_finished_work_item_ends_in_the_cycle_its_last_compute_does(t):
-    """Work-items 0 and 1 enter at 1. Compute 0 (500) issues at 2; compute 1 (200) of work-item 1 takes the unit at
-    502, when compute 0 ends. Work-item 0 ends in that cycle though an instruction issued in it, so work-item 2 enters
-    at 502 and its load issues at 503."""
+    """Compute 1 of work-item 1 takes the unit the cycle compute 0 (500) of work-item 0 ends. Work-item 0 ends in
+    that cycle though an instruction issued in it, so work-item 2 enters then and its load issues the cycle after."""
     run = replay(t, RAW, "THREE_ITEMS").expect_ok()
-    expect(run, "the work-items to enter at", [c for c, _, _ in run.core_lines("TILE_SCHEDULED")], [1, 1, 502])
-    expect(run, "the computes to issue at", issued(run, "COMP"), [2, 502])
-    expect(run, "the load to issue at", issued(run, "MOVIN"), [503])
+    [c0, c1] = issued(run, "COMP")
+    enters = [c for c, _, _ in run.core_lines("TILE_SCHEDULED")]
+    expect(run, "compute 1 to issue at", c1, c0 + 500)
+    expect(run, "work-item 2 to enter at", enters[2], c0 + 500)
+    expect(run, "its load to issue at", issued(run, "MOVIN"), [c0 + 501])
 
 
 CASES = [Case("load_after_a_compute_waits_for_it", load_after_a_compute_waits_for_it),

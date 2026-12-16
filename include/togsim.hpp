@@ -407,6 +407,36 @@ inline void wait(Item& w, const Wait& x) {
   togsim_memory_barrier(Ops_::ctx(w), Ops_::id(x.sem), bytes, consume);
 }
 
+struct CoreSem {
+  uint64_t id;
+};
+
+struct Send {
+  std::optional<Buf> src;
+  int64_t bytes;
+  std::vector<int32_t> to;
+  CoreSem at;
+  Semaphore sem;
+};
+inline void send(Item& w, const Send& s) {
+  if (s.bytes < 1) fail_("a send of less than 1 byte");
+  if (s.to.empty()) fail_("a send to no core");
+  Ops_::add(w, s.sem, s.bytes * (int64_t)s.to.size());
+  togsim_send(Ops_::ctx(w), s.to.data(), (int32_t)s.to.size(), s.bytes, s.src ? ids_({*s.src})[0] : -1, s.at.id,
+              Ops_::id(s.sem));
+}
+
+struct Recv {
+  CoreSem sem;
+  int64_t bytes;
+  std::optional<int64_t> consume = std::nullopt;
+  std::vector<Buf> into = {};
+};
+inline void recv(Item& w, const Recv& x) {
+  const std::vector<int64_t> into = ids_(x.into);
+  togsim_recv(Ops_::ctx(w), x.sem.id, x.bytes, x.consume.value_or(x.bytes), into.data(), (int32_t)into.size());
+}
+
 // A compute of `node` at row `node.id + node.count * variant` of the cycle and unit tables (a short last tile, or
 // one of gem5's calls); it reads `reads` and writes `writes`. It holds its work-item until it finishes: the next call
 // issues after its cycles. Another work-item's calls go on meanwhile, and its computes wait for this one.
@@ -508,12 +538,15 @@ void work_item_(EmitCtx* c, int64_t* iv, int32_t n) {
 }
 
 template <auto F, class A>
-void dispatch_(Kernel& k, const A* args, bool keyed, int64_t key, int64_t spad) {
+void dispatch_(Kernel& k, const A* args, bool keyed, int64_t key, int64_t spad, int32_t core = -1) {
   if (spad < 0) fail_("a dispatch with a negative .spad");
   int64_t packed[sizeof(A) / sizeof(int64_t) + 1] = {};
   if (args) std::memcpy(packed, args, sizeof(A));
-  togsim_dispatch(Ops_::ctx(k), work_item_<F>, args ? packed : nullptr,
-                  args ? (int32_t)(sizeof(A) / sizeof(int64_t)) : 0, Ops_::key(k, keyed, key), spad);
+  const int32_t n = args ? (int32_t)(sizeof(A) / sizeof(int64_t)) : 0;
+  if (core < 0)
+    togsim_dispatch(Ops_::ctx(k), work_item_<F>, args ? packed : nullptr, n, Ops_::key(k, keyed, key), spad);
+  else
+    togsim_dispatch_on(Ops_::ctx(k), core, work_item_<F>, args ? packed : nullptr, n, Ops_::key(k, keyed, key), spad);
 }
 
 // A dispatch's key and its `.spad`, the most bytes per lane its work-item holds in the spad at once. Neither has a
@@ -566,6 +599,17 @@ void dispatch(Kernel& k, const Counted<args_of_<F>>& d) {
   }
 }
 
+template <auto F>
+void dispatch(Kernel& k, int32_t core, const Counted<args_of_<F>>& d) {
+  if (core < 0) fail_("a dispatch on a negative core");
+  if constexpr (std::is_void_v<args_of_<F>>) {
+    dispatch_<F, int64_t>(k, nullptr, false, 0, d.spad.bytes_per_lane, core);
+  } else {
+    static_assert(int64_fields_<args_of_<F>>(), "a work-item's arguments are a struct of int64_t fields");
+    dispatch_<F, args_of_<F>>(k, &d.args, false, 0, d.spad.bytes_per_lane, core);
+  }
+}
+
 // Runs one work-item under `d.key`.
 template <auto F>
 void dispatch(Kernel& k, const Keyed<args_of_<F>>& d) {
@@ -574,6 +618,21 @@ void dispatch(Kernel& k, const Keyed<args_of_<F>>& d) {
   } else {
     static_assert(int64_fields_<args_of_<F>>(), "a work-item's arguments are a struct of int64_t fields");
     dispatch_<F, args_of_<F>>(k, &d.args, true, d.key.value, d.spad.bytes_per_lane);
+  }
+}
+
+inline void inflight(Kernel& k, int32_t n) { togsim_inflight(Ops_::ctx(k), n); }
+inline int32_t cores(Kernel& k) { return togsim_cores(Ops_::ctx(k)); }
+inline int32_t cores(Item& w) { return togsim_cores(Ops_::ctx(w)); }
+
+template <auto F>
+void dispatch(Kernel& k, int32_t core, const Keyed<args_of_<F>>& d) {
+  if (core < 0) fail_("a dispatch on a negative core");
+  if constexpr (std::is_void_v<args_of_<F>>) {
+    dispatch_<F, int64_t>(k, nullptr, true, d.key.value, d.spad.bytes_per_lane, core);
+  } else {
+    static_assert(int64_fields_<args_of_<F>>(), "a work-item's arguments are a struct of int64_t fields");
+    dispatch_<F, args_of_<F>>(k, &d.args, true, d.key.value, d.spad.bytes_per_lane, core);
   }
 }
 

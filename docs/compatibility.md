@@ -268,6 +268,27 @@ not refused at load and **must be rebuilt**: `togsim_dma` takes one more argumen
 - `togsim_dma` takes a trailing `int64_t index_buf` (-1: none), refused on a DMA with no element
   offsets. A raw-ABI TOG passes -1 on every dense DMA.
 
+## From 2.0.0-rc2 to 2.0.0-rc5
+
+2.0.0-rc5 adds core-to-core sends and a kernel's inflight, and changes when work-items enter
+cores; the version stays 2.0.0. A TOG built against rc2 loads and runs without a rebuild; its
+totals change (below).
+
+- `togsim_cores` is the number of cores of the partition; core numbers are 0 to that minus 1.
+- `togsim_dispatch_on` places a work-item on a given core (`dispatch<F>(k, core, {...})`, counted
+  or keyed).
+- `togsim_send` moves spad bytes to other cores, adding them to a core semaphore of each
+  (`send(w, {...})`); without a source buffer it is a signal. `togsim_recv` waits on a core
+  semaphore of the work-item's core and names the buffers the sends fill (`recv(w, {...})`).
+  Core semaphores belong to the kernel ([Sends](tog-abi.md#sends)).
+- `togsim_inflight` states how many of a kernel's work-items one core holds at once
+  (`inflight(k, n)`), before its first dispatch ([the scratchpad](tog-abi.md#buffers-and-the-scratchpad)).
+  A kernel that sends or recvs states it; one that does not keeps the rule of before: two, or
+  one when twice the `.spad` does not fit a lane.
+- Every core admits up to one work-item per cycle, in its dispatch order. Before, at most two
+  entered per cycle across all cores, the lower core numbers first, and one core could take two
+  in one cycle: the cycles work-items enter, and so the totals, change.
+
 ## From the integer ABIs to 1.0.0
 
 Before 1.0.0 the C ABI had an integer version of its own, 1 to 17. 1.0.0 is the first version

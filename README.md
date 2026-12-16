@@ -64,10 +64,10 @@ build/bin/Simulator --config configs/tpuv6e.yml \
 ```
 
 ```text
-[2026-10-12 14:29:12.768] [info] Total execution cycles: 2436
+[2026-10-12 14:29:12.768] [info] Total execution cycles: 2435
 ```
 
-The kernel took 2436 cycles of the core clock on that machine.
+The kernel took 2435 cycles of the core clock on that machine.
 
 ## A whole TOG
 
@@ -135,11 +135,11 @@ matter; `examples/<name>/expected.txt` is that output.
 
 | Example | What it shows | Total cycles |
 |---|---|---|
-| `hello` | One load, its wait, one compute, one store. | 2436 |
-| `async_barrier` | Two loads and the one wait for both. | 2478 |
-| `tiles` | Eight work-items on one, two and four cores. | 8300, 4823, 3085 |
+| `hello` | One load, its wait, one compute, one store. | 2435 |
+| `async_barrier` | Two loads and the one wait for both. | 2477 |
+| `tiles` | Eight work-items on one, two and four cores. | 8187, 4815, 3080 |
 | `gemm` | Two kinds of compute and the unit table. | 6206 |
-| `session` | Two kernels from a command stream, on one partition and on two. | 5170, 2738 |
+| `session` | Two kernels from a command stream, on one partition and on two. | 5168, 2740 |
 | `mistakes` | What TOGSim refuses, what it warns about, and what it does not notice. | |
 
 ## Running

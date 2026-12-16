@@ -88,6 +88,12 @@ void togsim_compute(EmitCtx* ctx, uint64_t tile_id, int32_t compute_type,
 // is a full wait: a buffer a load fills is read only after a full wait on its semaphore.
 void togsim_memory_barrier(EmitCtx* ctx, uint64_t sem, int64_t bytes, int64_t consume);
 
+int32_t togsim_cores(EmitCtx* ctx);
+void togsim_send(EmitCtx* ctx, const int32_t* dst_cores, int32_t n_dst, int64_t bytes, int64_t buf,
+                 uint64_t core_sem, uint64_t sem);
+void togsim_recv(EmitCtx* ctx, uint64_t core_sem, int64_t bytes, int64_t consume,
+                 const int64_t* into_bufs, int32_t n_into);
+
 // A parallel work-item body, outlined by the compiler: `iv` holds the
 // packed parallel loop indices (e.g. the (m,n) output-tile indices). One uniform
 // signature => one general dispatcher serves every kernel. The runtime only reads iv.
@@ -95,13 +101,16 @@ typedef void (*togsim_tile_fn)(EmitCtx* ctx, int64_t* iv, int32_t n_iv);
 
 // Register one work-item: round-robin it a core of the partition and record `fn`, `iv`, `key` and its spad.
 // Its body is not run here: TOGSim runs `fn` later, when it builds the work-item's instructions, bracketed
-// with TILE_BEGIN/TILE_END, so the work-item scope is that call. Core
-// choice is runtime-owned; the TOG never names num_cores or a core. `key` is
+// with TILE_BEGIN/TILE_END, so the work-item scope is that call. togsim_dispatch_on names the core, 0 to
+// togsim_cores - 1 of the partition. `key` is
 // the work-item's program key in the functional run, under which its runtime attributes are recorded.
 // `spad_bytes_per_lane` is the most bytes per lane the work-item holds in the spad at once: what a core gives it
 // while it runs, and all TOGSim knows of its spad.
 void togsim_dispatch(EmitCtx* ctx, togsim_tile_fn fn,
                      int64_t* iv, int32_t n_iv, int64_t key, int64_t spad_bytes_per_lane);
+void togsim_dispatch_on(EmitCtx* ctx, int32_t core, togsim_tile_fn fn,
+                        int64_t* iv, int32_t n_iv, int64_t key, int64_t spad_bytes_per_lane);
+void togsim_inflight(EmitCtx* ctx, int32_t n);
 
 // Entry point the loader resolves in the TOG `.so`. `shape_args` carries
 // the runtime values for the kernel's symbolic dimensions (in a kernel-specific

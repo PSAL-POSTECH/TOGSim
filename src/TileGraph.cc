@@ -71,53 +71,27 @@ bool TileGraph::is_finished() {
   if (!_subgraph_vec.empty() || (_pull && !_exhausted) || _progress->tiles || _progress->writes)
     return false;
   for (const auto& core_pair: _cpu_graph_map)
-    for (const auto& tile_pair: core_pair.second)
-      if (tile_pair.second != nullptr && !tile_pair.second->is_finished())
-        return false;
+    if (core_pair.second != nullptr && !core_pair.second->is_finished())
+      return false;
   return true;
 }
 
-const std::shared_ptr<Tile> TileGraph::peek_tile(int core_id, int slot_id) {
-  std::shared_ptr<Tile> ret = std::make_unique<Tile>(Tile(Tile::Status::EMPTY));
-  if (_cpu_graph_map.find(core_id) == _cpu_graph_map.end()) {
-    allocate_subgraph(core_id, slot_id);
-    return ret;
-  } else if (_cpu_graph_map[core_id].find(slot_id) == _cpu_graph_map[core_id].end()) {
-    allocate_subgraph(core_id, slot_id);
-    return ret;
-  } else if (_cpu_graph_map[core_id][slot_id] == nullptr) {
-    allocate_subgraph(core_id, slot_id);
-    return ret;
-  }
-
-  if (_cpu_graph_map[core_id][slot_id]->is_finished()){
-    allocate_subgraph(core_id, slot_id);
-    return ret;
-  }
-  return _cpu_graph_map[core_id][slot_id]->peek_tile();
+const std::shared_ptr<Tile> TileGraph::peek_tile(int core_id) {
+  const std::shared_ptr<TileSubGraph>& subgraph = _cpu_graph_map[core_id];
+  if (subgraph == nullptr || subgraph->is_finished()) allocate_subgraph(core_id);
+  if (subgraph == nullptr) return std::make_shared<Tile>(Tile::Status::EMPTY);
+  return subgraph->peek_tile();
 }
 
-std::shared_ptr<Tile> TileGraph::get_tile(int core_id, int slot_id) {
-  std::shared_ptr<Tile> ret = std::make_unique<Tile>(Tile(Tile::Status::EMPTY));
-  if (_cpu_graph_map.find(core_id) == _cpu_graph_map.end()) {
-    allocate_subgraph(core_id, slot_id);
-    return ret;
-  } else if (_cpu_graph_map[core_id].find(slot_id) == _cpu_graph_map[core_id].end()) {
-    allocate_subgraph(core_id, slot_id);
-    return ret;
-  }
-
-  if (_cpu_graph_map[core_id][slot_id]->is_finished()) {
-    allocate_subgraph(core_id, slot_id);
-    return ret;
-  }
-  return _cpu_graph_map[core_id][slot_id]->get_tile();
+std::shared_ptr<Tile> TileGraph::get_tile(int core_id) {
+  const std::shared_ptr<TileSubGraph>& subgraph = _cpu_graph_map[core_id];
+  if (subgraph == nullptr) return std::make_shared<Tile>(Tile::Status::EMPTY);
+  return subgraph->get_tile();
 }
 
-void TileGraph::allocate_subgraph(int core_id, int slot_id) {
+void TileGraph::allocate_subgraph(int core_id) {
   // Drop the finished subgraph: this releases its Instructions.
-  if (_cpu_graph_map[core_id][slot_id] != nullptr)
-    _cpu_graph_map[core_id][slot_id] = nullptr;
+  _cpu_graph_map[core_id] = nullptr;
 
   // Work-items round-robin over the partition's cores, so the next tile for THIS
   // core may be a few dispatches ahead: keep pulling until one turns up.
@@ -125,7 +99,7 @@ void TileGraph::allocate_subgraph(int core_id, int slot_id) {
     for (auto it = _subgraph_vec.begin(); it != _subgraph_vec.end(); ++it) {
       if ((*it)->get_core_id() == -1 || (*it)->get_core_id() == core_id) {
         std::shared_ptr<TileSubGraph> subgraph = *it;
-        _cpu_graph_map[core_id][slot_id] = subgraph;
+        _cpu_graph_map[core_id] = subgraph;
         _subgraph_vec.erase(it);
         return;
       }

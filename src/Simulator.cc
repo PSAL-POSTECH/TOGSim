@@ -17,8 +17,6 @@ Simulator::Simulator(SimulationConfig config, YAML::Node hardware_config_yaml)
   _core_time = 0;
   _dram_time = 0;
   _icnt_time = 0;
-  _slot_id = 0;
-  _max_slot = 2;
   _n_cores = config.num_cores;
   _n_memories = config.dram_channels;
   _memory_req_size = config.dram_req_size;
@@ -84,20 +82,14 @@ void Simulator::run_simulator() {
 }
 
 void Simulator::core_cycle() {
-  for (int i=0; i<_max_slot; i++, _slot_id=(_slot_id + 1) % _max_slot) {
-    // Issue new tile to core
-    for (int core_id = 0; core_id < _n_cores; core_id++) {
-      const std::shared_ptr<Tile> tile = get_partition_scheduler(core_id)->peek_tile(core_id, _slot_id, _config.core_type[core_id]);
-      if (tile->get_status() != Tile::Status::EMPTY && _cores[core_id]->can_issue(tile))  {
-        if (tile->get_status() == Tile::Status::INITIALIZED) {
-          _cores[core_id]->issue(std::move(get_partition_scheduler(core_id)->get_tile(core_id, _slot_id)));
-          break;
-        } else {
-          spdlog::error("[Simulator] issued tile is not valid status...!");
-          exit(EXIT_FAILURE);
-        }
-      }
+  for (int core_id = 0; core_id < _n_cores; core_id++) {
+    const std::shared_ptr<Tile> tile = get_partition_scheduler(core_id)->peek_tile(core_id, _config.core_type[core_id]);
+    if (tile->get_status() == Tile::Status::EMPTY || !_cores[core_id]->can_issue(tile)) continue;
+    if (tile->get_status() != Tile::Status::INITIALIZED) {
+      spdlog::error("[Simulator] issued tile is not valid status...!");
+      exit(EXIT_FAILURE);
     }
+    _cores[core_id]->issue(get_partition_scheduler(core_id)->get_tile(core_id));
   }
   for (int core_id = 0; core_id < _n_cores; core_id++) {
     while (return_finished_tile(core_id)) {}   // every work-item the core ended in the cycle before
@@ -137,7 +129,19 @@ void Simulator::icnt_cycle() {
       if (_cores[core_id]->has_memory_request()) {
         mem_fetch *front = _cores[core_id]->top_memory_request();
         front->set_core_id(core_id);
-        if (!_icnt->is_full(port_id, front)) {
+        if (!_icnt->is_full(port_id, front) && front->get_type() == mf_type::CORE_WRITE) {
+          front->set_port(noc_id);
+          std::vector<uint32_t> dests;
+          for (int32_t d : static_cast<Instruction*>(front->get_custom_data())->get_dst_cores())
+            dests.push_back(d * _noc_node_per_core + noc_id);
+          _icnt->push_multicast(port_id, dests, front);
+          _cores[core_id]->pop_memory_request();
+          _nr_from_core++;
+        } else if (!_icnt->is_full(port_id, front) && front->get_type() == mf_type::CORE_ACK) {
+          _icnt->push(port_id, get_dest_node(front), front);
+          _cores[core_id]->pop_memory_request();
+          _nr_from_core++;
+        } else if (!_icnt->is_full(port_id, front)) {
           int node_id = _dram->get_channel_id(front) / _config.dram_channels_per_partitions;
           if (get_partition_id(core_id) == node_id)
             _cores[core_id]->inc_numa_local_access();
@@ -282,6 +286,8 @@ uint32_t Simulator::get_dest_node(mem_fetch *access) {
   case mf_type::WRITE_ACK:
     return access->get_core_id() * _noc_node_per_core + (_dram->get_channel_id(access) % _noc_node_per_core);
     break;
+  case mf_type::CORE_ACK:
+    return access->get_dst_core() * _noc_node_per_core + access->get_port();
   default:
     spdlog::error("Unexpected memfetc type...");
     return -1;

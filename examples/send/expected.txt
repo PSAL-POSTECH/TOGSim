@@ -1,0 +1,38 @@
+== send
++ g++ -std=c++20 -shared -fPIC -O1 -Iinclude -DBROADCAST examples/send/send_tog.cpp -o examples/send/BROADCAST.so
++ build/bin/Simulator --config examples/send/four.yml --tog_so examples/send/BROADCAST.so --cycle_table examples/send/tog_tile_cycles.tsv --log_level trace
+[trace] [141][Core 1][INST_ISSUED    ][INST_ID=3] COMP (compute_cycle=100 overlapping_cycle=0 tile=1)
+[trace] [141][Core 2][INST_ISSUED    ][INST_ID=5] COMP (compute_cycle=100 overlapping_cycle=0 tile=2)
+[trace] [141][Core 3][INST_ISSUED    ][INST_ID=7] COMP (compute_cycle=100 overlapping_cycle=0 tile=3)
+[info] Total execution cycles: 241
++ build/bin/Simulator --config examples/send/four_booksim.yml --tog_so examples/send/BROADCAST.so --cycle_table examples/send/tog_tile_cycles.tsv --log_level trace
+[trace] [146][Core 1][INST_ISSUED    ][INST_ID=3] COMP (compute_cycle=100 overlapping_cycle=0 tile=1)
+[trace] [151][Core 2][INST_ISSUED    ][INST_ID=5] COMP (compute_cycle=100 overlapping_cycle=0 tile=2)
+[trace] [156][Core 3][INST_ISSUED    ][INST_ID=7] COMP (compute_cycle=100 overlapping_cycle=0 tile=3)
+[info] Total execution cycles: 256
++ g++ -std=c++20 -shared -fPIC -O1 -Iinclude -DGATHER_MULTICAST examples/send/send_tog.cpp -o examples/send/GATHER_MULTICAST.so
++ build/bin/Simulator --config examples/send/four.yml --tog_so examples/send/GATHER_MULTICAST.so --cycle_table examples/send/tog_tile_cycles.tsv --log_level trace
+[trace] [408][Core 0][INST_ISSUED    ][INST_ID=3] COMP (compute_cycle=100 overlapping_cycle=0 tile=0)
+[trace] [409][Core 1][INST_ISSUED    ][INST_ID=7] COMP (compute_cycle=100 overlapping_cycle=0 tile=1)
+[trace] [410][Core 2][INST_ISSUED    ][INST_ID=11] COMP (compute_cycle=100 overlapping_cycle=0 tile=2)
+[trace] [411][Core 3][INST_ISSUED    ][INST_ID=15] COMP (compute_cycle=100 overlapping_cycle=0 tile=3)
+[info] Total execution cycles: 511
++ build/bin/Simulator --config examples/send/four_booksim.yml --tog_so examples/send/GATHER_MULTICAST.so --cycle_table examples/send/tog_tile_cycles.tsv --log_level trace
+[trace] [493][Core 2][INST_ISSUED    ][INST_ID=11] COMP (compute_cycle=100 overlapping_cycle=0 tile=2)
+[trace] [494][Core 0][INST_ISSUED    ][INST_ID=3] COMP (compute_cycle=100 overlapping_cycle=0 tile=0)
+[trace] [505][Core 3][INST_ISSUED    ][INST_ID=15] COMP (compute_cycle=100 overlapping_cycle=0 tile=3)
+[trace] [507][Core 1][INST_ISSUED    ][INST_ID=7] COMP (compute_cycle=100 overlapping_cycle=0 tile=1)
+[info] Total execution cycles: 607
++ g++ -std=c++20 -shared -fPIC -O1 -Iinclude -DGATHER_UNICAST examples/send/send_tog.cpp -o examples/send/GATHER_UNICAST.so
++ build/bin/Simulator --config examples/send/four.yml --tog_so examples/send/GATHER_UNICAST.so --cycle_table examples/send/tog_tile_cycles.tsv --log_level trace
+[trace] [656][Core 3][INST_ISSUED    ][INST_ID=23] COMP (compute_cycle=100 overlapping_cycle=0 tile=3)
+[trace] [663][Core 0][INST_ISSUED    ][INST_ID=5] COMP (compute_cycle=100 overlapping_cycle=0 tile=0)
+[trace] [664][Core 1][INST_ISSUED    ][INST_ID=11] COMP (compute_cycle=100 overlapping_cycle=0 tile=1)
+[trace] [665][Core 2][INST_ISSUED    ][INST_ID=17] COMP (compute_cycle=100 overlapping_cycle=0 tile=2)
+[info] Total execution cycles: 765
++ build/bin/Simulator --config examples/send/four_booksim.yml --tog_so examples/send/GATHER_UNICAST.so --cycle_table examples/send/tog_tile_cycles.tsv --log_level trace
+[trace] [670][Core 0][INST_ISSUED    ][INST_ID=5] COMP (compute_cycle=100 overlapping_cycle=0 tile=0)
+[trace] [790][Core 2][INST_ISSUED    ][INST_ID=17] COMP (compute_cycle=100 overlapping_cycle=0 tile=2)
+[trace] [805][Core 3][INST_ISSUED    ][INST_ID=23] COMP (compute_cycle=100 overlapping_cycle=0 tile=3)
+[trace] [823][Core 1][INST_ISSUED    ][INST_ID=11] COMP (compute_cycle=100 overlapping_cycle=0 tile=1)
+[info] Total execution cycles: 923

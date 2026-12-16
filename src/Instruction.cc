@@ -28,6 +28,7 @@ std::string opcode_to_string(Opcode opcode) {
         case Opcode::MOVOUT:       return "MOVOUT";
         case Opcode::COMP:         return "COMP";
         case Opcode::MEMORY_BAR:   return "MEMORY_BAR";
+        case Opcode::SEND:         return "SEND";
         default:                   return "Unknown";
     }
 }
