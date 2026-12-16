@@ -213,7 +213,7 @@ the split on, took 2719 cycles there (its computes of 600 cycles and 512 rows on
 344) and takes 6206 in 2.0.0, which also counts the in-order issue of 2.0.0.
 tpuv6e shipped `systolic_array_split: none`, so its totals do not move; tpuv3 (2 arrays) and tpuv4
 (4 arrays) shipped the split on, so a tile of theirs with more rows than lanes now takes its
-table's cycles. Bake the arrays into the cycle table: that is what tpuv6e's gem5 does (`vcix`
+table's cycles. Bake the arrays into the cycle table: that is what tpuv6e's gem5 does (`cp`
 `tpu_mxu_units: 2`).
 
 `systolic_array_split` is gone from every shipped config. A config that still states it runs as
