@@ -40,8 +40,8 @@ A key TOGSim does not read is named in a `[warning]` line.
 **The array is not a key.** TOGSim models no systolic array: what a compute costs comes from the
 cycle table, and what its units did from the unit table. `vpu_num_lanes` is read by the frontend,
 which takes it as `SA`; TOGSim only checks `core_spad_size_kb` against it. To model another array,
-supply the two tables for it. `num_systolic_array_per_core` and `systolic_array_unit` are read by
-the compiler and the power model, not by TOGSim ([config-keys.md](config-keys.md#read-by-the-compiler-not-by-togsim)).
+supply the two tables for it. The arrays are the coprocessor model's `coprocessor.tpu_mxu_units`, and
+`systolic_array_unit` is read by the compiler and the power model, not by TOGSim ([config-keys.md](config-keys.md#read-by-the-compiler-not-by-togsim)).
 
 ## Changing the machine
 

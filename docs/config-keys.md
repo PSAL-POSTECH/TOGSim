@@ -8,9 +8,6 @@ what changing one does; this page is the full list.
 - A key that is not in this list is named in a `[warning]` line and otherwise ignored. The keys
   [read by the compiler](#read-by-the-compiler-not-by-togsim) are in this list: TOGSim does not read
   them and says nothing of them.
-- `sa_weight_buffer_depth` and `systolic_array_split` are not read: a config that states one runs as
-  without it, and each one it states is named in one line:
-  `[warning] [TOGSim] config <path>: key <key> is no longer read by TOGSim (removed in 2.0.0)`.
 - The config is echoed at the top of the log, so a run shows which values it used.
 
 ## Cores
@@ -85,9 +82,9 @@ TOGSim accepts these keys without a warning and does not read them.
 | Key | Required | Default | Meaning |
 |---|---|---|---|
 | `isa` | no | | The ISA the compiler targets, with the accelerator `pytorchsim_<model>`. Read by the compiler and the [frontend](frontend.md) (`zvl<N>b` for the vector length), not by TOGSim. |
-| `num_systolic_array_per_core` | no | | The systolic arrays of a core. Read by the compiler and the power model, not by TOGSim: a compute takes its cycle table's cycles. |
 | `systolic_array_unit` | no | | The name of the array's unit (`TPUV3_MXU`). Read by the compiler, the power model and the [frontend](frontend.md) (its unit table's array unit is `<name>.rows`; none without the key), not by TOGSim. |
-| `cp` | no | | The coprocessor model's own keys, passed to it as they are. Read by the compiler, not by TOGSim. |
+| `coprocessor` | no | | The coprocessor model's own keys, passed to it as they are. Read by the compiler, not by TOGSim. |
+| `gem5` | no | | The keys of the gem5 machine a tile is timed on (Coprocessor's `examples/<model>/gem5/machine.py`), passed to it as they are with `core_freq_mhz`. Read by the compiler, not by TOGSim. |
 | `address_map` | no | | Where the spad and DRAM sit in the address space. Read by the compiler, not by TOGSim. |
 | `compiler` | no | | The compiler's own settings (tpuv6e: `spad_scoped_kb_per_lane`, the scratchpad kept for the kernels beside a resident operand). Read by the compiler, not by TOGSim. |
 
@@ -113,10 +110,12 @@ that needs more sets `num_cores` (and `partition`) over one of them. All 7 use
   TensorCore as libtpu drives it, two 256x256 arrays (timed together by its coprocessor model, `tpu_mxu_units: 2`),
   128 lanes of 1024 KB (VMEM 128 MB) and 256-bit vectors (8 sublanes x 32 bit); the examples' unit tables name
   its array unit `TPUV6E_MXU.rows`. It prints statistics every 200 cycles; the others every 10000.
-- Every shipped config states `isa`, `cp`, `address_map`, `num_systolic_array_per_core` and
-  `systolic_array_unit`: `TPUV3_MXU` on the `tpuv3` ones, `TPUV4_MXU` on the `tpuv4` ones, `TPUV6E_MXU` on tpuv6e. `tpuv3` states its model's (Coprocessor `libtpuv3.so`) keys,
-  each tpuv6e's value, none measured on a v3 (its comments say which); the other `tpuv3` ones and `tpuv4` (no
-  `pytorchsim_tpuv4` model yet) have `cp: {}`.
+- `coprocessor` states the matrix unit's arrays, `tpu_mxu_units`: 2 on the `tpuv3` ones and tpuv6e, 4 on `tpuv4`.
+- Every shipped config states `isa`, `coprocessor`, `address_map` and `systolic_array_unit`: `TPUV3_MXU` on the `tpuv3` ones, `TPUV4_MXU` on the `tpuv4` ones, `TPUV6E_MXU` on tpuv6e.
+  `coprocessor` and `gem5` state every key their model and gem5 machine require: tpuv6e and `tpuv3` with the values their
+  comments give sources for (`tpuv3`'s are tpuv6e's, none measured on a v3); the other `tpuv3` ones with the values
+  the model gave before it required them. `tpuv4` (no `pytorchsim_tpuv4` model yet) states only `tpu_mxu_units`, its
+  delay and its int8 rate, and no `gem5`.
 - `tpuv3_half` is `tpuv3` with half the DRAM channels.
 - `examples/minimal.yml` is not one of the 7: it is a `dram_type: simple` machine that needs no
   other file.

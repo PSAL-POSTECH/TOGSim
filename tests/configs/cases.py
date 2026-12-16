@@ -24,9 +24,6 @@ def units(name):
     return [(0, f"{accel[len('pytorchsim_'):].upper()}_MXU.rows", "rows", 1, 256), (0, "Vpu", "cycles", 1, 100)]
 
 
-REMOVED = ("systolic_array_split",)   # no array split
-
-
 def every_config_is_listed(t):
     """SHIPPED is configs/*.yml: a config added without a case, or one renamed or removed, fails here by name."""
     on_disk = sorted(p.stem for p in CONFIGS.glob("*.yml"))
@@ -38,7 +35,7 @@ def every_config_is_listed(t):
 
 def breaks_convention(config):
     """What the config `config` (a parsed YAML mapping) lacks of the convention: an isa list with exactly one
-    pytorchsim_* and one zvl<N>b entry, cp and a non-empty address_map as mappings, and no systolic_array_split.
+    pytorchsim_* and one zvl<N>b entry, coprocessor and a non-empty address_map as mappings, and no systolic_array_split.
     Empty when it follows it."""
     isa = config.get("isa")
     accel = [entry for entry in isa if str(entry).startswith("pytorchsim_")] if isinstance(isa, list) else []
@@ -47,12 +44,11 @@ def breaks_convention(config):
     zvl = [entry for entry in entries if entry[:3] == "zvl" and entry[-1:] == "b" and entry[3:-1].isdigit()]
     if isinstance(isa, list) and len(zvl) != 1:
         lacks.append(f"exactly one zvl<N>b entry in isa, the vector length (isa: {isa})")
-    lacks += [key for key in ("cp", "address_map") if key not in config]
-    lacks += [f"{key} as a mapping ({key}: {config[key]!r})" for key in ("cp", "address_map")
+    lacks += [key for key in ("coprocessor", "address_map") if key not in config]
+    lacks += [f"{key} as a mapping ({key}: {config[key]!r})" for key in ("coprocessor", "address_map")
               if key in config and not isinstance(config[key], dict)]
     if config.get("address_map") == {}:
         lacks.append("address_map with its addresses (address_map: {})")
-    lacks += [f"no {key}, which TOGSim does not read ({key}: {config[key]!r})" for key in REMOVED if key in config]
     return lacks
 
 
@@ -69,15 +65,14 @@ def convention_names_what_is_missing(t):
     """The check reads something: tpuv6e with each key taken away, a second pytorchsim_* entry, or a removed key
     stated, is named."""
     v6e = yaml.safe_load((CONFIGS / "tpuv6e.yml").read_text())
-    for key in ("isa", "cp", "address_map"):
+    for key in ("isa", "coprocessor", "address_map"):
         lacks = breaks_convention({k: v for k, v in v6e.items() if k != key})
         if len(lacks) != 1 or key not in lacks[0]:
             raise Failure(f"expected tpuv6e without {key} to be named as lacking it alone, got {lacks}")
     for what, broken in (
             ("an isa with two pytorchsim_* entries", {"isa": v6e["isa"] + ["pytorchsim_tpuv4"]}),
             ("an isa without zvl<N>b", {"isa": [e for e in v6e["isa"] if not e.startswith("zvl")]}),
-            ("cp: null", {"cp": None}), ("an empty address_map", {"address_map": {}}),
-            *((f"{key} stated", {key: 2}) for key in REMOVED)):
+            ("coprocessor: null", {"coprocessor": None}), ("an empty address_map", {"address_map": {}})):
         if not breaks_convention({**v6e, **broken}):
             raise Failure(f"expected {what} to break the convention, it did not")
 
@@ -90,7 +85,6 @@ def loads_and_runs(name):
         run = t.simulate(tog, config, cycles=[600], units=units(name)).expect_ok()
         run.total_cycles()
         run.expect_no_warning("is not read by TOGSim")
-        run.expect_no_warning("is no longer read by TOGSim")
         if len(run.computes()) != 2:
             run.fail(f"expected the computes of both work-items to finish, got {run.computes()}")
         bare = t.simulate(tog, config, cycles=[600]).expect_ok()

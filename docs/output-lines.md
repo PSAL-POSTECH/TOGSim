@@ -136,7 +136,6 @@ per TOG, while the TOG is loaded, or per config key, and the run exits 0. They a
 | `[TOGSim] TOG <so>: the unit table has no rows for tile ids <ids>, which its computes name: those computes add nothing to the units` | Those computes count for no unit's utilization. `<ids>` folds consecutive ids (`1, 3 to 5`). A run without a unit table says nothing. |
 | `[TOGSim] TOG <so>: its DMAs name arg_id <ids>, and tog_tensor_bytes.txt lists <n> tensor(s): those DMAs are addressed from base 0` | Those DMAs go to address 0 plus their offset, on top of tensor 0. |
 | `[TOGSim] config <path>: key <key> is not read by TOGSim` | A key of the config that TOGSim does not read and no [other tool](config-keys.md) owns: a misspelling, most often. |
-| `[TOGSim] config <path>: key <key> is no longer read by TOGSim (removed in 2.0.0)` | `sa_weight_buffer_depth` or `systolic_array_split`, which TOGSim does not read: the run goes on as without it. One line per such key. |
 
 `examples/run.sh mistakes` shows the first two.
 

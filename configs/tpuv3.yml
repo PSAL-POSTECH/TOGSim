@@ -2,7 +2,6 @@
 num_cores: 1
 core_freq_mhz: 940
 core_stats_print_period_cycles: 10000
-num_systolic_array_per_core: 2
 systolic_array_unit: TPUV3_MXU
 # tpuv6e's DMA keys, measured on a v6e.
 dma_load_latency_cycles: 27
@@ -18,12 +17,79 @@ isa: [m, a, f, d, c, v, zvfh, zvfbfmin, zvfp8, zvl256b, pytorchsim_tpuv3, spad-v
 # model puts a v3 vmatmul's first vpop 105 cycles after it (128x128), and on libtpuv3.so at 128 lanes a vpop of 8
 # rows issues the delay + 8 cycles after its vmatmul on gem5. No v3 hardware measurement backs it.
 # No v3 measurement backs the other keys; each is tpuv6e.yml's: the XLU's latency is a v6e measurement (archive
-# 3aad8c9), its 8 elements and 1 instruction a cycle half the v6e's, one XLU for the v6e's two; the queues and the
+# 3aad8c9), its 512 bytes and 1 instruction a cycle half the v6e's, one XLU for the v6e's two; the queues and the
 # SFU's latency are the model's defaults there (512 unsourced), not measurements.
 # The matrix unit's shape: an operand of 1 register (128 x 128), 1 issue slot, a row a cycle, as Coprocessor's
 # tpuv3.cc Shape has it; the compiler builds the stream for it, the model reads it. An int8 row a cycle too
 # (tpu_mxu_int8_macs_per_pe 1): no source gives the v3 an int8 rate above its bfloat16 one.
-cp: {tpu_mxu_queue_entries: 512, tpu_mxu_delay_cycles: 97, tpu_mxu_registers: 1, tpu_mxu_issue_slots: 1, tpu_mxu_word_a_cycle: 0, tpu_mxu_int8_macs_per_pe: 1, tpu_xlu_queue_entries: 256, tpu_xlu_latency_cycles: 137, tpu_xlu_elements_per_cycle: 8, tpu_xlu_issue_per_cycle: 1, tpu_sfu_latency_cycles: 10, tpu_sfu_queue_registers: 16}
+coprocessor:
+  tpu_mxu_queue_entries: 512
+  tpu_mxu_delay_cycles: 97
+  tpu_mxu_registers: 1
+  tpu_mxu_issue_slots: 1
+  tpu_mxu_word_a_cycle: 0
+  tpu_mxu_int8_macs_per_pe: 1
+  tpu_mxu_units: 2
+  tpu_xlu_input_entries: 256
+  tpu_xlu_fold_latency_cycles: 137
+  tpu_xlu_move_latency_cycles: 137
+  tpu_xlu_exchange_32bit_latency_cycles: 137
+  tpu_xlu_exchange_16bit_latency_cycles: 137
+  tpu_xlu_output_entries: 65535
+  tpu_xlu_bytes_per_cycle: 512
+  tpu_xlu_issue_width: 1
+  tpu_sfu_latency_cycles: 10
+  tpu_sfu_queue_registers: 16
+  tpu_misc_issue_width: 2
+gem5:
+  vpu_bus_clock_mhz: 8000
+  vpu_bus_width_bytes: 64
+  vpu_bus_header_latency_cycles: 0
+  vpu_bus_frontend_latency_cycles: 0
+  vpu_bus_forward_latency_cycles: 0
+  vpu_bus_response_latency_cycles: 0
+  vpu_cache_line_bytes: 64
+  vpu_memory_size_gb: 16
+  vpu_icache_size_kb: 8192
+  vpu_icache_ways: 8
+  vpu_icache_tag_latency_cycles: 0
+  vpu_icache_data_latency_cycles: 0
+  vpu_icache_response_latency_cycles: 0
+  vpu_icache_mshr_entries: 16
+  vpu_icache_targets_per_mshr: 20
+  vpu_fetch_lines_in_flight: 8
+  vpu_fetch_backward_delay_cycles: 0
+  vpu_fetch_buffer_entries: 8
+  vpu_decode_buffer_entries: 8
+  vpu_decode_width: 8
+  vpu_execute_buffer_entries: 128
+  vpu_execute_width: 12
+  vpu_issue_width: 12
+  vpu_commit_width: 12
+  vpu_memory_issue_width: 8
+  vpu_memory_commit_width: 8
+  vpu_memory_accesses_in_flight: 8
+  vpu_lsq_request_entries: 2
+  vpu_store_buffer_entries: 8
+  vpu_store_buffer_stores_per_cycle: 8
+  vpu_lsq_transfer_entries: 8
+  vpu_scalar_units: 2
+  vpu_extra_int_units: 2
+  vpu_scalar_fp_latency_cycles: 1
+  vpu_scalar_int_latency_cycles: 1
+  vpu_scalar_int_mul_latency_cycles: 1
+  vpu_scalar_int_div_latency_cycles: 1
+  vpu_scalar_pred_latency_cycles: 1
+  vpu_scalar_mem_latency_cycles: 1
+  vpu_scalar_misc_latency_cycles: 1
+  vpu_vector_config_latency_cycles: 1
+  vpu_vector_load_store_latency_cycles: 1
+  vpu_valu_slots: 2
+  vpu_valu_latency_cycles: 1
+  vpu_spad_load_ports: 1
+  vpu_spad_store_ports: 1
+  vpu_spad_access_ports: 2
+  vpu_spad_latency_cycles: 1
 address_map: {spad_vaddr: 0x40000000, dram_base: 0x80000000, dram_size: 17179869184}
 
 dram_type: ramulator2
