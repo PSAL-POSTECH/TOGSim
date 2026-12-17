@@ -65,6 +65,7 @@ gem5:
   vpu_store_buffer_entries: N
   vpu_store_buffer_stores_per_cycle: N
   vpu_lsq_transfer_entries: N
+  vpu_vset_stall_cycles: N
   vpu_scalar_units: N
   vpu_extra_int_units: N
   vpu_scalar_fp_latency_cycles: N
