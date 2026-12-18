@@ -12,11 +12,12 @@ systolic_array_unit: TPUV6E_MXU
 #   ready 869 = 998 cycles one load - 129 cycles one load here
 dma_load_latency_cycles: 0
 dma_load_ready_cycles: 869
-# A store's, from the same file (4 KiB f32 stores): one is 462 ns (809 cycles), and stores started together grow
-# 15.8 ns (27.7 cycles) a store (par_store 462..699 ns). The two keys were fitted on this simulator, since its own
-# charge does not add to them: at 24 and 784 the par_store points and a 64 KiB store are within -2.5% .. +0.8%.
-dma_store_latency_cycles: 24
-dma_store_ready_cycles: 784
+# A store's, from the same file (4 KiB f32 stores): one is 462 ns (809 cycles), all of it a wait, as a load's.
+# runs/v6e/dma_store: N 4 KiB stores started together take 0.1..2.6 ns more than one store of the same bytes, for N 2
+# to 64; the 15.7 ns a store of the table's par_store kernel is its bounds and semaphore checks, not the DMA.
+#   ready 808 = 24 + 784, the two keys before: one store is unchanged (814 cycles here, 465 ns; the table 462 ns)
+dma_store_latency_cycles: 0
+dma_store_ready_cycles: 808
 
 vpu_num_lanes: 128
 vpu_spad_size_kb_per_lane: 1024

@@ -6,8 +6,8 @@ systolic_array_unit: TPUV3_MXU
 # tpuv6e's DMA keys, measured on a v6e.
 dma_load_latency_cycles: 0
 dma_load_ready_cycles: 869
-dma_store_latency_cycles: 24
-dma_store_ready_cycles: 784
+dma_store_latency_cycles: 0
+dma_store_ready_cycles: 808
 
 vpu_num_lanes: 128
 vpu_spad_size_kb_per_lane: 128
