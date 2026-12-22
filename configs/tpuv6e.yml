@@ -9,9 +9,9 @@ systolic_array_unit: TPUV6E_MXU
 # (998 cycles), all of it a wait loads in flight pay together, none of it a hold of the engine. runs/v6e/dma_par:
 # 4 KiB loads started together with the kernel's bounds and semaphore checks off grow 4.1..8.4 ns a load (64 of them
 # 894 ns, one 256 KiB load 851 ns); the 17.8 ns a load of the table's par kernel is those checks, not the DMA.
-#   ready 869 = 998 cycles one load - 129 cycles one load here
+#   ready 890 = 998 cycles one load - 108 cycles one load here
 dma_load_latency_cycles: 0
-dma_load_ready_cycles: 869
+dma_load_ready_cycles: 890
 # A store's, from the same file (4 KiB f32 stores): one is 462 ns (809 cycles), all of it a wait, as a load's.
 # runs/v6e/dma_store: N 4 KiB stores started together take 0.1..2.6 ns more than one store of the same bytes, for N 2
 # to 64; the 15.7 ns a store of the table's par_store kernel is its bounds and semaphore checks, not the DMA.
