@@ -12,7 +12,7 @@ dma_store_latency_cycles: N
 dma_store_ready_cycles: N
 vpu_num_lanes: N
 vpu_spad_size_kb_per_lane: N
-isa: [m, a, f, d, c, v, zvfh, zvfbfmin, zvfp8, zvl256b, pytorchsim_tpuv6e, spad-vector-memory]
+isa: [m, a, f, d, c, v, zvfh, zvfbfmin, zvfofp8min, zvl256b, pytorchsim_tpuv6e, spad-vector-memory]
 coprocessor:
   tpu_mxu_queue_entries: N
   tpu_mxu_delay_cycles: N
