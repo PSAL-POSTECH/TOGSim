@@ -3,39 +3,38 @@
 + build/bin/Simulator --config configs/tpuv6e.yml --tog_so examples/hello/tog.so --cycle_table examples/hello/tog_tile_cycles.tsv --unit_table examples/hello/tog_unit_table.tsv --log_level trace
 [trace] [1][Core 0][TILE_SCHEDULED ] spad=256 max_dispatch=2
 [trace] [2][Core 0][INST_ISSUED    ][INST_ID=0] MOVIN (addr_name=tag0 dram=0x0000000000000000 rank=2 size=[64,64] stride=[64,1] elem_bits=32 indirect=false tag_id=[0x0000000000000000,0x0000000000000000])
-[trace] [45][Core 0][ASYNC_DMA_ISSUE][INST_ID=0] MOVIN (subgraph_id=0 addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
-[trace] [46][Core 0][INST_ISSUED    ][INST_ID=1] MEMORY_BAR (addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
-[trace] [1011][Core 0][DRAM_RESP_DONE ][INST_ID=0] MOVIN (subgraph_id=0 addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
-[trace] [1012][Core 0][INST_FINISHED  ][INST_ID=1] MEMORY_BAR (addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
-[trace] [1012][Core 0][INST_ISSUED    ][INST_ID=2] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
-[trace] [1612][Core 0][INST_FINISHED  ][INST_ID=2] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
-[trace] [1612][Core 0][INST_ISSUED    ][INST_ID=3] MOVOUT (addr_name=tag1 dram=0x0000000000004000 rank=2 elem_bits=32 indirect=false tag=0x0000000000000000 stride=[64,1] size=[64,64] tag_idx=[0] tile=0)
-[trace] [1652][Core 0][INST_FINISHED  ][INST_ID=3] MOVOUT (addr_name=tag1 tile=0)
-[info] Total execution cycles: 2436
+[trace] [18][Core 0][ASYNC_DMA_ISSUE][INST_ID=0] MOVIN (subgraph_id=0 addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
+[trace] [19][Core 0][INST_ISSUED    ][INST_ID=1] MEMORY_BAR (addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
+[trace] [1010][Core 0][DRAM_RESP_DONE ][INST_ID=0] MOVIN (subgraph_id=0 addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
+[trace] [1011][Core 0][INST_FINISHED  ][INST_ID=1] MEMORY_BAR (addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
+[trace] [1011][Core 0][INST_ISSUED    ][INST_ID=2] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
+[trace] [1611][Core 0][INST_FINISHED  ][INST_ID=2] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
+[trace] [1611][Core 0][INST_ISSUED    ][INST_ID=3] MOVOUT (addr_name=tag1 dram=0x0000000000004000 rank=2 elem_bits=32 indirect=false tag=0x0000000000000000 stride=[64,1] size=[64,64] tag_idx=[0] tile=0)
+[trace] [1627][Core 0][INST_FINISHED  ][INST_ID=3] MOVOUT (addr_name=tag1 tile=0)
+[info] Total execution cycles: 2435
 + build/bin/Simulator --config configs/tpuv6e.yml --tog_so examples/hello/tog.so --cycle_table examples/hello/tog_tile_cycles.tsv --unit_table examples/hello/tog_unit_table.tsv --log_level trace
 [trace] [2][Core 0][INST_ISSUED    ][INST_ID=0] MOVIN (addr_name=tag0 dram=0x0000000000000000 rank=2 size=[64,64] stride=[64,1] elem_bits=32 indirect=false tag_id=[0x0000000000000000,0x0000000000000000])
-[trace] [2][Core 0][DMA_LATENCY    ][INST_ID=0] MOVIN (cycles=27 addr_name=tag0 tile=0)
-[trace] [29][Core 0][L2CACHE_STAT   ][INST_ID=0] dram=0x0000000000000000 cacheable=false
-[trace] [29][Core 0][DRAM_NUMA      ][INST_ID=0] core_id=0 subgraph_id=0 numa_id=0 addr_name=tag0 is_write=false
-[trace] [45][Core 0][ASYNC_DMA_ISSUE][INST_ID=0] MOVIN (subgraph_id=0 addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
-[trace] [114][Core 0][DRAM_RESP_FIRST][INST_ID=0] MOVIN (subgraph_id=0 addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
-[trace] [1011][Core 0][DRAM_RESP_DONE ][INST_ID=0] MOVIN (subgraph_id=0 addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
+[trace] [2][Core 0][L2CACHE_STAT   ][INST_ID=0] dram=0x0000000000000000 cacheable=false
+[trace] [2][Core 0][DRAM_NUMA      ][INST_ID=0] core_id=0 subgraph_id=0 numa_id=0 addr_name=tag0 is_write=false
+[trace] [18][Core 0][ASYNC_DMA_ISSUE][INST_ID=0] MOVIN (subgraph_id=0 addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
+[trace] [87][Core 0][DRAM_RESP_FIRST][INST_ID=0] MOVIN (subgraph_id=0 addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
+[trace] [1010][Core 0][DRAM_RESP_DONE ][INST_ID=0] MOVIN (subgraph_id=0 addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
 + build/bin/Simulator --config configs/tpuv6e.yml --tog_so examples/hello/tog.so --cycle_table examples/hello/tog_tile_cycles.tsv --unit_table examples/hello/tog_unit_table.tsv
 [info] [DRAM] Per-channel average bandwidth
 [info] [DRAM] channel 0 | 1.35 GB/s avg., 2.63% of utilization | 16 reads, 16 writes
-[info] [DRAM] channels 0..31 combined | 43.11 GB/s aggregate, 2.63% of utilization (avg. per channel) | 512 reads, 512 writes
+[info] [DRAM] channels 0..31 combined | 43.13 GB/s aggregate, 2.63% of utilization (avg. per channel) | 512 reads, 512 writes
 [info] ===== Instructions count =====
 [info] Core [0] : MOVIN    inst_count: 1
 [info] Core [0] : MOVOUT   inst_count: 1
 [info] Core [0] : COMP     inst_count: 1
 [info] Core [0] : MEMORY_BAR inst_count: 1
 [info] ========= Core stat =========
-[info] Core [0] : TPUV6E_MXU.rows utilization(%): 5.25, active_cycles: 128, idle_cycles: 2308
-[info] Core [0] : Vpu utilization(%): 4.11, active_cycles: 100, idle_cycles: 2336
-[info] Core [0] : DMA active_cycles: 32, DMA idle_cycles: 2404, DRAM BW: 23.000 GB/s (1024 responses)
+[info] Core [0] : TPUV6E_MXU.rows utilization(%): 5.26, active_cycles: 128, idle_cycles: 2307
+[info] Core [0] : Vpu utilization(%): 4.11, active_cycles: 100, idle_cycles: 2335
+[info] Core [0] : DMA active_cycles: 32, DMA idle_cycles: 2403, DRAM BW: 23.000 GB/s (1024 responses)
 [info] Core [0] : NUMA local memory: 1024 requests, remote memory: 0 requests
-[info] Core [0] : Total_cycles: 2436
-[info] Total execution cycles: 2436
+[info] Core [0] : Total_cycles: 2435
+[info] Total execution cycles: 2435
 + build/bin/Simulator --config examples/minimal.yml --tog_so examples/hello/tog.so --cycle_table examples/hello/tog_tile_cycles.tsv
 [info] [TOGSim] Command line: build/bin/Simulator --config examples/minimal.yml --tog_so examples/hello/tog.so --cycle_table examples/hello/tog_tile_cycles.tsv
 [info] [LoadConfig] Loaded configuration file "examples/minimal.yml"

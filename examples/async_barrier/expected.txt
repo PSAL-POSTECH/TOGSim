@@ -4,40 +4,40 @@
 [trace] [1][Core 0][TILE_SCHEDULED ] spad=512 max_dispatch=2
 [trace] [2][Core 0][INST_ISSUED    ][INST_ID=0] MOVIN (addr_name=tag0 dram=0x0000000000000000 rank=2 size=[64,64] stride=[64,1] elem_bits=32 indirect=false tag_id=[0x0000000000000000,0x0000000000000000])
 [trace] [3][Core 0][INST_ISSUED    ][INST_ID=1] MOVIN (addr_name=tag1 dram=0x0000000000004000 rank=2 size=[64,64] stride=[64,1] elem_bits=32 indirect=false tag_id=[0x0000000000000001,0x0000000000000000])
-[trace] [45][Core 0][ASYNC_DMA_ISSUE][INST_ID=0] MOVIN (subgraph_id=0 addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
-[trace] [88][Core 0][ASYNC_DMA_ISSUE][INST_ID=1] MOVIN (subgraph_id=0 addr_name=tag1 tag_id=[0x0000000000000001,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
-[trace] [89][Core 0][INST_ISSUED    ][INST_ID=2] MEMORY_BAR (addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
-[trace] [1011][Core 0][DRAM_RESP_DONE ][INST_ID=0] MOVIN (subgraph_id=0 addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
-[trace] [1053][Core 0][DRAM_RESP_DONE ][INST_ID=1] MOVIN (subgraph_id=0 addr_name=tag1 tag_id=[0x0000000000000001,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
-[trace] [1054][Core 0][INST_FINISHED  ][INST_ID=2] MEMORY_BAR (addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
-[trace] [1054][Core 0][INST_ISSUED    ][INST_ID=3] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
-[trace] [1654][Core 0][INST_FINISHED  ][INST_ID=3] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
-[trace] [1654][Core 0][INST_ISSUED    ][INST_ID=4] MOVOUT (addr_name=tag2 dram=0x0000000000008000 rank=2 elem_bits=32 indirect=false tag=0x0000000000000000 stride=[64,1] size=[64,64] tag_idx=[0] tile=0)
-[trace] [1694][Core 0][INST_FINISHED  ][INST_ID=4] MOVOUT (addr_name=tag2 tile=0)
-[info] Total execution cycles: 2478
+[trace] [18][Core 0][ASYNC_DMA_ISSUE][INST_ID=0] MOVIN (subgraph_id=0 addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
+[trace] [34][Core 0][ASYNC_DMA_ISSUE][INST_ID=1] MOVIN (subgraph_id=0 addr_name=tag1 tag_id=[0x0000000000000001,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
+[trace] [35][Core 0][INST_ISSUED    ][INST_ID=2] MEMORY_BAR (addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
+[trace] [1012][Core 0][DRAM_RESP_DONE ][INST_ID=0] MOVIN (subgraph_id=0 addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
+[trace] [1028][Core 0][DRAM_RESP_DONE ][INST_ID=1] MOVIN (subgraph_id=0 addr_name=tag1 tag_id=[0x0000000000000001,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
+[trace] [1029][Core 0][INST_FINISHED  ][INST_ID=2] MEMORY_BAR (addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
+[trace] [1029][Core 0][INST_ISSUED    ][INST_ID=3] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
+[trace] [1629][Core 0][INST_FINISHED  ][INST_ID=3] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
+[trace] [1629][Core 0][INST_ISSUED    ][INST_ID=4] MOVOUT (addr_name=tag2 dram=0x0000000000008000 rank=2 elem_bits=32 indirect=false tag=0x0000000000000000 stride=[64,1] size=[64,64] tag_idx=[0] tile=0)
+[trace] [1645][Core 0][INST_FINISHED  ][INST_ID=4] MOVOUT (addr_name=tag2 tile=0)
+[info] Total execution cycles: 2453
 + g++ -std=c++20 -shared -fPIC -O1 -Iinclude -DWAIT_EACH examples/async_barrier/async_barrier_tog.cpp -o examples/async_barrier/wait_each.so
 + build/bin/Simulator --config configs/tpuv6e.yml --tog_so examples/async_barrier/wait_each.so --cycle_table examples/async_barrier/tog_tile_cycles.tsv --unit_table examples/async_barrier/tog_unit_table.tsv --log_level trace
 [trace] [1][Core 0][TILE_SCHEDULED ] spad=512 max_dispatch=2
 [trace] [2][Core 0][INST_ISSUED    ][INST_ID=0] MOVIN (addr_name=tag0 dram=0x0000000000000000 rank=2 size=[64,64] stride=[64,1] elem_bits=32 indirect=false tag_id=[0x0000000000000000,0x0000000000000000])
-[trace] [45][Core 0][ASYNC_DMA_ISSUE][INST_ID=0] MOVIN (subgraph_id=0 addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
-[trace] [46][Core 0][INST_ISSUED    ][INST_ID=1] MEMORY_BAR (addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
-[trace] [1011][Core 0][DRAM_RESP_DONE ][INST_ID=0] MOVIN (subgraph_id=0 addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
-[trace] [1012][Core 0][INST_FINISHED  ][INST_ID=1] MEMORY_BAR (addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
-[trace] [1012][Core 0][INST_ISSUED    ][INST_ID=2] MOVIN (addr_name=tag1 dram=0x0000000000004000 rank=2 size=[64,64] stride=[64,1] elem_bits=32 indirect=false tag_id=[0x0000000000000001,0x0000000000000000])
-[trace] [1055][Core 0][ASYNC_DMA_ISSUE][INST_ID=2] MOVIN (subgraph_id=0 addr_name=tag1 tag_id=[0x0000000000000001,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
-[trace] [1056][Core 0][INST_ISSUED    ][INST_ID=3] MEMORY_BAR (addr_name=tag1 tag_id=[0x0000000000000001,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
+[trace] [18][Core 0][ASYNC_DMA_ISSUE][INST_ID=0] MOVIN (subgraph_id=0 addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
+[trace] [19][Core 0][INST_ISSUED    ][INST_ID=1] MEMORY_BAR (addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
+[trace] [1010][Core 0][DRAM_RESP_DONE ][INST_ID=0] MOVIN (subgraph_id=0 addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
+[trace] [1011][Core 0][INST_FINISHED  ][INST_ID=1] MEMORY_BAR (addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
+[trace] [1011][Core 0][INST_ISSUED    ][INST_ID=2] MOVIN (addr_name=tag1 dram=0x0000000000004000 rank=2 size=[64,64] stride=[64,1] elem_bits=32 indirect=false tag_id=[0x0000000000000001,0x0000000000000000])
+[trace] [1027][Core 0][ASYNC_DMA_ISSUE][INST_ID=2] MOVIN (subgraph_id=0 addr_name=tag1 tag_id=[0x0000000000000001,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
+[trace] [1028][Core 0][INST_ISSUED    ][INST_ID=3] MEMORY_BAR (addr_name=tag1 tag_id=[0x0000000000000001,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
 [trace] [2020][Core 0][DRAM_RESP_DONE ][INST_ID=2] MOVIN (subgraph_id=0 addr_name=tag1 tag_id=[0x0000000000000001,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
 [trace] [2021][Core 0][INST_FINISHED  ][INST_ID=3] MEMORY_BAR (addr_name=tag1 tag_id=[0x0000000000000001,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
 [trace] [2021][Core 0][INST_ISSUED    ][INST_ID=4] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
 [trace] [2621][Core 0][INST_FINISHED  ][INST_ID=4] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
 [trace] [2621][Core 0][INST_ISSUED    ][INST_ID=5] MOVOUT (addr_name=tag2 dram=0x0000000000008000 rank=2 elem_bits=32 indirect=false tag=0x0000000000000000 stride=[64,1] size=[64,64] tag_idx=[0] tile=0)
-[trace] [2661][Core 0][INST_FINISHED  ][INST_ID=5] MOVOUT (addr_name=tag2 tile=0)
+[trace] [2637][Core 0][INST_FINISHED  ][INST_ID=5] MOVOUT (addr_name=tag2 tile=0)
 [info] Total execution cycles: 3445
 + g++ -std=c++20 -shared -fPIC -O1 -Iinclude -DTWO_STEPS examples/async_barrier/async_barrier_tog.cpp -o examples/async_barrier/two_steps.so
 + build/bin/Simulator --config configs/tpuv6e.yml --tog_so examples/async_barrier/two_steps.so --cycle_table examples/async_barrier/tog_tile_cycles.tsv --unit_table examples/async_barrier/tog_unit_table.tsv --log_level trace
-[trace] [1054][Core 0][INST_ISSUED    ][INST_ID=3] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
-[trace] [1654][Core 0][INST_ISSUED    ][INST_ID=4] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
-[info] Total execution cycles: 3078
+[trace] [1029][Core 0][INST_ISSUED    ][INST_ID=3] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
+[trace] [1629][Core 0][INST_ISSUED    ][INST_ID=4] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
+[info] Total execution cycles: 3053
 + g++ -std=c++20 -shared -fPIC -O1 -Iinclude -DTWO_STEPS -DWAIT_EACH examples/async_barrier/async_barrier_tog.cpp -o examples/async_barrier/two_steps_wait_each.so
 + build/bin/Simulator --config configs/tpuv6e.yml --tog_so examples/async_barrier/two_steps_wait_each.so --cycle_table examples/async_barrier/tog_tile_cycles.tsv --unit_table examples/async_barrier/tog_unit_table.tsv --log_level trace
 [trace] [2021][Core 0][INST_ISSUED    ][INST_ID=4] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
