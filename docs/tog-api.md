@@ -222,7 +222,7 @@ A rule broken at compile time stops the build; these messages need a word:
 | `non-constant condition for static assertion`, quoting the broken rule's `fail_("...")` line | A `buffers` entry has an id outside 0..1023 or a duplicate id. |
 | `no matching function for call to 'dispatch<...>(togsim::{anonymous}::Kernel&, <brace-enclosed initializer list>)'` | A dispatch without `.spad` (or a keyed one without `.key`). |
 | `a work-item's arguments are a struct of int64_t fields` | `Args` is not an aggregate, or its size or alignment is not that of `int64_t` fields (an `int32_t` field, say). Field types are not checked: a lone `double` passes. |
-| `non-constant condition for static assertion`, quoting `fail_("an attribute id outside 0..63")`, `fail_("attribute ids are not 0..n-1 once each")` or `fail_("an attribute of rank outside 0..8")` | An `attributes` entry breaks a [declaration rule](#runtime-attributes). Through `register_tog` the same rules are checked when the `.so` is loaded, and print `togsim.hpp: <rule>`. |
+| `non-constant condition for static assertion`, quoting `fail_("an attribute id outside 0..127")`, `fail_("attribute ids are not 0..n-1 once each")` or `fail_("an attribute of rank outside 0..8")` | An `attributes` entry breaks a [declaration rule](#runtime-attributes). Through `register_tog` the same rules are checked when the `.so` is loaded, and print `togsim.hpp: <rule>`. |
 
 TOGSim refuses some runs itself: [what gets a run refused](tog-abi.md#what-gets-a-run-refused), and
 [a record that is missing or not the TOG's](tog-abi.md#what-togsim-checks).
