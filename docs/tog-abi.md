@@ -283,8 +283,8 @@ lines and a check.
 
 **Utilization.** A unit's busy cycles are `admitted / capacity_per_cycle`, summed over the
 computes that ran. The final statistics print one line per unit:
-`Core [0] : Vpu utilization(%): 4.03, active_cycles: 250, idle_cycles: 5956` is 2 x 50 + 150 busy
-cycles of 6206. A unit that comes out above 100% ends the run with an error.
+`Core [0] : Vpu utilization(%): 4.02, active_cycles: 250, idle_cycles: 5974` is 2 x 50 + 150 busy
+cycles of 6224. A unit that comes out above 100% ends the run with an error.
 
 **What a tile's cycles hold.** A unit cannot be busy for longer than the compute runs, so every row
 of a compute tile must fit the tile's `cc` cycles:

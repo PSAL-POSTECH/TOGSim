@@ -5,19 +5,19 @@ num_cores: 1
 core_freq_mhz: 1751
 core_stats_print_period_cycles: 200
 systolic_array_unit: TPUV6E_MXU
-# A load's fixed cost, from tpu-perf-archive data/v6e/dma/pallas.csv (one v6e, 4 KiB f32 loads). Loads started
-# together and waited once grow 17.8 ns (31.1 cycles) a load from 1 to 16 (par 572..839 ns), so most of the cost is a
-# wait loads in flight pay together, not a hold of the engine. Each key is that measurement less what this
-# simulator already charges on the same TOG with both keys 0:
-#   hold  27 = 31.1 cycles a par load  -  4.3 cycles a par load here
-#   ready 842 = 998 cycles one load (570 ns) - 129 cycles one load here - the 27 hold
-dma_load_latency_cycles: 27
-dma_load_ready_cycles: 842
-# A store's, from the same file (4 KiB f32 stores): one is 462 ns (809 cycles), and stores started together grow
-# 15.8 ns (27.7 cycles) a store (par_store 462..699 ns). The two keys were fitted on this simulator, since its own
-# charge does not add to them: at 24 and 784 the par_store points and a 64 KiB store are within -2.5% .. +0.8%.
-dma_store_latency_cycles: 24
-dma_store_ready_cycles: 784
+# A load's fixed cost, from tpu-perf-archive data/v6e/dma/pallas.csv (one v6e, 4 KiB f32 loads): one load is 570 ns
+# (998 cycles), all of it a wait loads in flight pay together, none of it a hold of the engine. runs/v6e/dma_par:
+# 4 KiB loads started together with the kernel's bounds and semaphore checks off grow 4.1..8.4 ns a load (64 of them
+# 894 ns, one 256 KiB load 851 ns); the 17.8 ns a load of the table's par kernel is those checks, not the DMA.
+#   ready 869 = 998 cycles one load - 129 cycles one load here
+dma_load_latency_cycles: 0
+dma_load_ready_cycles: 869
+# A store's, from the same file (4 KiB f32 stores): one is 462 ns (809 cycles), all of it a wait, as a load's.
+# runs/v6e/dma_store: N 4 KiB stores started together take 0.1..2.6 ns more than one store of the same bytes, for N 2
+# to 64; the 15.7 ns a store of the table's par_store kernel is its bounds and semaphore checks, not the DMA.
+#   ready 808 = 24 + 784, the two keys before: one store is unchanged (814 cycles here, 465 ns; the table 462 ns)
+dma_store_latency_cycles: 0
+dma_store_ready_cycles: 808
 
 vpu_num_lanes: 128
 vpu_spad_size_kb_per_lane: 1024
