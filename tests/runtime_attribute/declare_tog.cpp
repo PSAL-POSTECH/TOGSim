@@ -1,11 +1,11 @@
-// A TOG whose attribute list breaks a declaration rule, by -D: BAD_ID (id 64), GAP (ids 0 and 2), TWICE (id 0 twice),
+// A TOG whose attribute list breaks a declaration rule, by -D: BAD_ID (id 128), GAP (ids 0 and 2), TWICE (id 0 twice),
 // BAD_RANK (rank 9); -DGENERATED states it through register_tog, as generated code does, so the rule is checked when
 // the .so is loaded, not when it is compiled. Without a -D it is valid and reads nothing.
 #include "togsim.hpp"
 using namespace togsim;
 
 #if defined(BAD_ID)
-#define ATTRIBUTES {.id = 64, .rank = 0}
+#define ATTRIBUTES {.id = 128, .rank = 0}
 #elif defined(GAP)
 #define ATTRIBUTES {.id = 0, .rank = 0}, Attribute{.id = 2, .rank = 0}
 #elif defined(TWICE)

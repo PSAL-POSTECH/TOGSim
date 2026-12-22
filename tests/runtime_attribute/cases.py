@@ -213,7 +213,7 @@ RAW = {
         define="SHORT_OFFSETS", saying="[TOGSim] TOG {tog}: work-item 0 (key 0) gives a DMA 15 element offsets for 16 elements"),
 }
 
-DECLARATIONS = {"BAD_ID": "an attribute id outside 0..63", "GAP": "attribute ids are not 0..n-1 once each",
+DECLARATIONS = {"BAD_ID": "an attribute id outside 0..127", "GAP": "attribute ids are not 0..n-1 once each",
                 "TWICE": "attribute ids are not 0..n-1 once each", "BAD_RANK": "an attribute of rank outside 0..8"}
 
 

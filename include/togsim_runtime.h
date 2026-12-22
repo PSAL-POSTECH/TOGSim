@@ -30,7 +30,7 @@ extern const int32_t togsim_abi_version = TOGSIM_VERSION;
 // at most TOGSIM_MAX_RUNTIME_ATTRIBUTES (0: the TOG reads none). Both symbols are required.
 //   const int32_t togsim_runtime_attribute_count;
 //   const int32_t togsim_runtime_attribute_rank[TOGSIM_MAX_RUNTIME_ATTRIBUTES];
-#define TOGSIM_MAX_RUNTIME_ATTRIBUTES 64
+#define TOGSIM_MAX_RUNTIME_ATTRIBUTES 128
 #define TOGSIM_MAX_ATTRIBUTE_RANK 8
 
 // Opaque per-invocation context owned by TOGSim. Holds the recorded trace of the work-item

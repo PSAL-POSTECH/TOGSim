@@ -593,7 +593,7 @@ constexpr bool buffers_ok_(const Buf* bufs, std::size_t n) {
 // A TOG's attribute list: ids exactly 0..n-1, each once, of rank 0 to MAX_ATTRIBUTE_RANK.
 constexpr bool attributes_ok_(const Attribute* attrs, std::size_t n) {
   for (std::size_t i = 0; i < n; ++i) {
-    if (attrs[i].id < 0 || attrs[i].id >= MAX_RUNTIME_ATTRIBUTES) fail_("an attribute id outside 0..63");
+    if (attrs[i].id < 0 || attrs[i].id >= MAX_RUNTIME_ATTRIBUTES) fail_("an attribute id outside 0..127");
     if (attrs[i].rank < 0 || attrs[i].rank > MAX_ATTRIBUTE_RANK) fail_("an attribute of rank outside 0..8");
     if ((std::size_t)attrs[i].id >= n) fail_("attribute ids are not 0..n-1 once each");
     for (std::size_t j = 0; j < i; ++j)
