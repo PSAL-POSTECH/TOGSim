@@ -171,7 +171,7 @@ void Simulator::icnt_cycle() {
     // Pop response to ICNT from dram
     if (!_dram->is_empty(mem_id) &&
         !_icnt->is_full(core_offset + mem_id, _dram->top(mem_id))) {
-      _icnt->push(core_offset + mem_id, get_dest_node(_dram->top(mem_id)),
+      _icnt->push(core_offset + mem_id, get_reply_node(_dram->top(mem_id), mem_id),
                   _dram->top(mem_id));
       _dram->pop(mem_id);
       _nr_from_mem++;
@@ -271,22 +271,15 @@ void Simulator::set_cycle_mask() {
   }
 }
 
+// The memory node of a request's channel.
 uint32_t Simulator::get_dest_node(mem_fetch *access) {
-  switch (access->get_type())
-  {
-  case mf_type::READ_REQUEST:
-  case mf_type::WRITE_REQUEST:
-    return _config.num_cores * _noc_node_per_core + _dram->get_channel_id(access);
-    break;
-  case mf_type::READ_REPLY:
-  case mf_type::WRITE_ACK:
-    return access->get_core_id() * _noc_node_per_core + (_dram->get_channel_id(access) % _noc_node_per_core);
-    break;
-  default:
-    spdlog::error("Unexpected memfetc type...");
-    return -1;
-    break;
-  }
+  return _config.num_cores * _noc_node_per_core + _dram->get_channel_id(access);
+}
+
+// The core port a reply of channel `mem_id` returns to. The channel is the one that sends it: the reply's address is
+// the one inside its channel, which no longer names it.
+uint32_t Simulator::get_reply_node(mem_fetch *access, uint32_t mem_id) {
+  return access->get_core_id() * _noc_node_per_core + mem_id % _noc_node_per_core;
 }
 
 void Simulator::print_core_stat()
