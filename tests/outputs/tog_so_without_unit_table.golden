@@ -89,6 +89,7 @@ gem5:
 address_map: {spad_vaddr: <hex>, dram_base: <hex>, dram_size: N}
 dram_type: ramulator2
 dram_channels: N
+dram_channel_interleave_bytes: N
 dram_stats_print_period_cycles: N
 ramulator_config_path: <path>
 l2d_type: datacache

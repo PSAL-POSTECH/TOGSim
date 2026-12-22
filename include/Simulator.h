@@ -76,6 +76,7 @@ class Simulator {
   void check_frozen();
   void set_cycle_mask();
   uint32_t get_dest_node(mem_fetch *access);
+  uint32_t get_reply_node(mem_fetch *access, uint32_t mem_id);
   SimulationConfig _config;
   YAML::Node _hardware_config_yaml;
   uint32_t _n_cores;

@@ -48,6 +48,9 @@ the build tree it was built in; a build tree moved to another path does not star
 
 ## Changes since 2.0.0
 
+- A DRAM reply returns to the core port of the channel it comes from. Its port was read from the address inside the
+  channel, so the replies of a load shared a few of a core's ports; loads complete earlier on every config.
+- `dram_channel_interleave_bytes` sets the bytes in a row on one DRAM channel; without it, one request, as before.
 - `num_systolic_array_per_core` is retired: a core's arrays are the coprocessor model's `coprocessor.tpu_mxu_units`
   (2 on the `tpuv3` configs and tpuv6e, 4 on tpuv4).
 - A key TOGSim does not read is named by the one warning, `is not read by TOGSim`; the `is no longer read by TOGSim

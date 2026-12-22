@@ -5,7 +5,7 @@ core_stats_print_period_cycles: 10000
 systolic_array_unit: TPUV3_MXU
 # tpuv6e's DMA keys, measured on a v6e.
 dma_load_latency_cycles: 0
-dma_load_ready_cycles: 869
+dma_load_ready_cycles: 890
 dma_store_latency_cycles: 0
 dma_store_ready_cycles: 808
 

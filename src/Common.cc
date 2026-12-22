@@ -121,6 +121,15 @@ SimulationConfig initialize_config(const YAML::Node& yaml,
     SimpleDRAM::apply_yaml_to_simulation_config(config, parsed_config);
   }
 
+  if (config["dram_channel_interleave_bytes"]) {
+    const uint32_t bytes = config["dram_channel_interleave_bytes"].as<uint32_t>();
+    if (bytes < parsed_config.dram_req_size || (bytes & (bytes - 1)) != 0) {
+      throw std::runtime_error(fmt::format(
+          "[Config] dram_channel_interleave_bytes {} is not a power of two of at least one DRAM request ({} bytes)",
+          bytes, parsed_config.dram_req_size));
+    }
+    parsed_config.dram_channel_interleave = bytes;
+  }
   if (config["dram_stats_print_period_cycles"])
     parsed_config.dram_print_interval = config["dram_stats_print_period_cycles"].as<uint32_t>();
   if (config["dram_num_partitions"]) {

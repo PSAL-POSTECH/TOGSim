@@ -33,6 +33,7 @@ what changing one does; this page is the full list.
 | `dram_type` | yes | | `ramulator2` or `simple`. |
 | `dram_channels` | yes | | The number of DRAM channels. |
 | `dram_stats_print_period_cycles` | no | none: set it | Print a `[DRAM] all N channels combined` line every this many cycles; 0 prints none. |
+| `dram_channel_interleave_bytes` | no | one request | Consecutive bytes one channel holds before the next channel's: a power of two, of at least one DRAM request. The block's channel is hashed (IPOLY), so a stride of blocks does not stay on one channel. |
 | `dram_num_partitions` | no | 1 | Splits the channels into that many equal groups. A request to a channel of the group numbered like the core's partition counts as `NUMA local`, any other as `remote`. Must divide `dram_channels`. |
 | `ramulator_config_path` | with `ramulator2` | | The Ramulator2 file. A relative path is relative to the directory of the config file. |
 | `dram_freq_mhz` | no | see right | With `ramulator2` the DRAM clock comes from the Ramulator2 file, and a stated value that differs aborts. With `simple` it defaults to `core_freq_mhz`. |

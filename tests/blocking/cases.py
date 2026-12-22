@@ -28,10 +28,10 @@ def expect(run, what, seen, wanted):
 
 
 def load_after_a_compute_waits_for_it(t):
-    """Compute 0 (500 cycles) issues at 2; the load after it issues at 502, the cycle it ends; 665 cycles."""
+    """Compute 0 (500 cycles) issues at 2; the load after it issues at 502, the cycle it ends; 647 cycles."""
     run = replay(t, RAW).expect_ok()
     expect(run, "the compute and the load to issue at", issued(run, "COMP") + issued(run, "MOVIN"), [2, 502])
-    expect(run, "Total execution cycles:", run.total_cycles(), 665)
+    expect(run, "Total execution cycles:", run.total_cycles(), 647)
 
 
 def load_before_a_compute_overlaps_it(t):
@@ -45,44 +45,44 @@ def load_before_a_compute_overlaps_it(t):
 
 def two_computes_run_back_to_back(t):
     """Compute 1 (200) issues at 502, the cycle compute 0 ends, with no cycle between them, and the load at 702, the
-    cycle compute 1 ends; 819 cycles."""
+    cycle compute 1 ends; 805 cycles."""
     run = replay(t, RAW, "TWO").expect_ok()
     expect(run, "the computes and the load to issue at", issued(run, "COMP") + issued(run, "MOVIN"), [2, 502, 702])
-    expect(run, "Total execution cycles:", run.total_cycles(), 819)
+    expect(run, "Total execution cycles:", run.total_cycles(), 805)
 
 
 def a_zero_cycle_compute_blocks_nothing(t):
     """Compute 2 (0 cycles) finishes at issue and takes no issue slot: the load issues in its cycle, 2, and the run is
-    the load's alone, 119 cycles."""
+    the load's alone, 105 cycles."""
     run = replay(t, RAW, "ZERO").expect_ok()
     expect(run, "the load to issue at", issued(run, "MOVIN"), [2])
-    expect(run, "Total execution cycles:", run.total_cycles(), 119)
+    expect(run, "Total execution cycles:", run.total_cycles(), 105)
 
 
 def another_work_item_is_not_blocked(t):
-    """Work-item 0's compute 0 issues at 2 and runs to 502; work-item 1's load issues at 3 and its wait finishes at 120,
+    """Work-item 0's compute 0 issues at 2 and runs to 502; work-item 1's load issues at 3 and its wait finishes at 106,
     both beside it; its compute 1, after the wait, takes the compute unit at 502, when compute 0 ends; 702 cycles."""
     run = replay(t, RAW, "TWO_ITEMS").expect_ok()
     expect(run, "the computes to issue at", issued(run, "COMP"), [2, 502])
     expect(run, "the load to issue at", issued(run, "MOVIN"), [3])
     expect(run, "the wait to finish at", [e.cycle for e in run.events()
-                                          if e.tag == "INST_FINISHED" and e.opcode == "MEMORY_BAR"], [120])
+                                          if e.tag == "INST_FINISHED" and e.opcode == "MEMORY_BAR"], [106])
     expect(run, "Total execution cycles:", run.total_cycles(), 702)
 
 
 def api_store_follows_the_compute(t):
-    """Through togsim.hpp: the compute, then the load @502 and its wait, then the store @665; 738 cycles."""
+    """Through togsim.hpp: the compute, then the load @502 and its wait, then the store @647; 706 cycles."""
     run = replay(t, API).expect_ok()
-    expect(run, "the load and store to issue at", issued(run, "MOVIN") + issued(run, "MOVOUT"), [502, 665])
-    expect(run, "Total execution cycles:", run.total_cycles(), 738)
+    expect(run, "the load and store to issue at", issued(run, "MOVIN") + issued(run, "MOVOUT"), [502, 647])
+    expect(run, "Total execution cycles:", run.total_cycles(), 706)
 
 
 def api_load_before_the_compute(t):
     """The load @2 runs beside the compute (@3 to 503); the store of the compute's output issues at 504, after the
-    compute and the wait (@503); 577 cycles."""
+    compute and the wait (@503); 604 cycles."""
     run = replay(t, API, "LOAD_FIRST").expect_ok()
     expect(run, "the load and store to issue at", issued(run, "MOVIN") + issued(run, "MOVOUT"), [2, 504])
-    expect(run, "Total execution cycles:", run.total_cycles(), 577)
+    expect(run, "Total execution cycles:", run.total_cycles(), 604)
 
 
 def a_finished_work_item_ends_in_the_cycle_its_last_compute_does(t):

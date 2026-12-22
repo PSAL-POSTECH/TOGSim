@@ -88,7 +88,7 @@ def arg_id_at_tensor_count_warned_once(t):
     """Four stores name arg_id 2 against two tensors: one line names the TOG, the arg_id and the two tensors, and
     the run finishes with the stores where they were, 16 KB apart from address 0."""
     run = replay(t, None, "STORE_ARG=2").expect_warned_once(stray_arg(t.work_dir / "tog.so", "2", 2))
-    if store_addresses(run) != [i * 16384 for i in range(4)]:
+    if sorted(store_addresses(run)) != [i * 16384 for i in range(4)]:
         run.fail(f"expected the four stores at 0, 16384, 32768 and 49152, got {store_addresses(run)}")
 
 

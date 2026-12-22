@@ -3,14 +3,14 @@
 + g++ -std=c++20 -shared -fPIC -O1 -Iinclude examples/hello/hello_tog.cpp -o examples/session/k1/tog.so
 + build/bin/Simulator --config configs/tpuv6e.yml --models_list examples/session/commands.txt --log_level trace
 [info] [Scheduler 0] Enqueued kernel_id: 0, tog_path: examples/session/k0/tog.so, operation: kernel, request_time_cycles: 0
-[trace] [1011][Core 0][INST_ISSUED    ][INST_ID=2] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
+[trace] [1012][Core 0][INST_ISSUED    ][INST_ID=2] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
 [info] [Scheduler 0] Enqueued kernel_id: 1, tog_path: examples/session/k1/tog.so, operation: kernel, request_time_cycles: 0
-[trace] [3444][Core 0][INST_ISSUED    ][INST_ID=6] COMP (compute_cycle=900 overlapping_cycle=0 tile=0)
-[info] Total execution cycles: 5168
+[trace] [3442][Core 0][INST_ISSUED    ][INST_ID=6] COMP (compute_cycle=900 overlapping_cycle=0 tile=0)
+[info] Total execution cycles: 5166
 # examples/session/two_partitions.gen.yml: configs/tpuv6e.yml with num_cores: 2, num_partition: 2, partition: {core_0: 0, core_1: 1}
 + build/bin/Simulator --config examples/session/two_partitions.gen.yml --models_list examples/session/commands_two_partitions.txt --log_level trace
 [info] [Scheduler 0] Enqueued kernel_id: 0, tog_path: examples/session/k0/tog.so, operation: kernel, request_time_cycles: 0
 [info] [Scheduler 1] Enqueued kernel_id: 1, tog_path: examples/session/k1/tog.so, operation: kernel, request_time_cycles: 0
-[trace] [1014][Core 1][INST_ISSUED    ][INST_ID=6] COMP (compute_cycle=900 overlapping_cycle=0 tile=0)
-[trace] [1016][Core 0][INST_ISSUED    ][INST_ID=2] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
-[info] Total execution cycles: 2738
+[trace] [1028][Core 1][INST_ISSUED    ][INST_ID=6] COMP (compute_cycle=900 overlapping_cycle=0 tile=0)
+[trace] [1035][Core 0][INST_ISSUED    ][INST_ID=2] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
+[info] Total execution cycles: 2752

@@ -1,21 +1,21 @@
 == gemm
 + g++ -std=c++20 -shared -fPIC -O1 -Iinclude examples/gemm/gemm_tog.cpp -o examples/gemm/tog.so
 + build/bin/Simulator --config configs/tpuv6e.yml --tog_so examples/gemm/tog.so --cycle_table examples/gemm/tog_tile_cycles.tsv --log_level trace --unit_table examples/gemm/tog_unit_table.tsv
-[trace] [2005][Core 0][INST_ISSUED    ][INST_ID=4] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
+[trace] [2021][Core 0][INST_ISSUED    ][INST_ID=4] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
 [trace] [4650][Core 0][INST_ISSUED    ][INST_ID=9] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
 [trace] [5250][Core 0][INST_ISSUED    ][INST_ID=10] COMP (compute_cycle=150 overlapping_cycle=0 tile=0)
 [info] Core [0] : TPUV6E_MXU.rows utilization(%): 16.45, active_cycles: 1024, idle_cycles: 5200
 [info] Core [0] : Vpu utilization(%): 4.02, active_cycles: 250, idle_cycles: 5974
 [info] Total execution cycles: 6224
 + build/bin/Simulator --config configs/tpuv6e.yml --tog_so examples/gemm/tog.so --cycle_table examples/gemm/tog_tile_cycles.tsv --log_level trace --unit_table examples/gemm/tog_units_128_rows.tsv
-[trace] [2005][Core 0][INST_ISSUED    ][INST_ID=4] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
+[trace] [2021][Core 0][INST_ISSUED    ][INST_ID=4] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
 [trace] [4650][Core 0][INST_ISSUED    ][INST_ID=9] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
 [trace] [5250][Core 0][INST_ISSUED    ][INST_ID=10] COMP (compute_cycle=150 overlapping_cycle=0 tile=0)
 [info] Core [0] : TPUV6E_MXU.rows utilization(%): 4.11, active_cycles: 256, idle_cycles: 5968
 [info] Core [0] : Vpu utilization(%): 4.02, active_cycles: 250, idle_cycles: 5974
 [info] Total execution cycles: 6224
 + build/bin/Simulator --config configs/tpuv6e.yml --tog_so examples/gemm/tog.so --cycle_table examples/gemm/tog_tile_cycles.tsv --log_level trace
-[trace] [2005][Core 0][INST_ISSUED    ][INST_ID=4] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
+[trace] [2021][Core 0][INST_ISSUED    ][INST_ID=4] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
 [trace] [4650][Core 0][INST_ISSUED    ][INST_ID=9] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
 [trace] [5250][Core 0][INST_ISSUED    ][INST_ID=10] COMP (compute_cycle=150 overlapping_cycle=0 tile=0)
 [info] Core [0] : Vector unit utilization(%): 21.69, active cycle: 1350, idle_cycle: 4874
