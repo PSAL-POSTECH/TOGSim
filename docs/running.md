@@ -72,12 +72,12 @@ line. The final statistics of the hello TOG on tpuv6e (the third run of `example
 [info] Core [0] : COMP     inst_count: 1
 [info] Core [0] : MEMORY_BAR inst_count: 1
 [info] ========= Core stat =========
-[info] Core [0] : TPUV6E_MXU.rows utilization(%): 5.26, active_cycles: 128, idle_cycles: 2307
-[info] Core [0] : Vpu utilization(%): 4.11, active_cycles: 100, idle_cycles: 2335
-[info] Core [0] : DMA active_cycles: 32, DMA idle_cycles: 2403, DRAM BW: 23.000 GB/s (1024 responses)
+[info] Core [0] : TPUV6E_MXU.rows utilization(%): 5.25, active_cycles: 128, idle_cycles: 2308
+[info] Core [0] : Vpu utilization(%): 4.11, active_cycles: 100, idle_cycles: 2336
+[info] Core [0] : DMA active_cycles: 32, DMA idle_cycles: 2404, DRAM BW: 23.000 GB/s (1024 responses)
 [info] Core [0] : NUMA local memory: 1024 requests, remote memory: 0 requests
-[info] Core [0] : Total_cycles: 2435
-[info] Total execution cycles: 2435
+[info] Core [0] : Total_cycles: 2436
+[info] Total execution cycles: 2436
 ```
 
 - **`Total execution cycles`** is the result: the cycles of the core clock (`core_freq_mhz`) until
@@ -87,7 +87,7 @@ line. The final statistics of the hello TOG on tpuv6e (the third run of `example
 - **`Instructions count`** is what each core ran: loads, stores, computes, barriers. A compute of
   zero cycles is not counted; it is reported as `skipped inst_count`.
 - **`<unit> utilization(%)`**: one line per unit of the unit table. 128 rows at 1 per cycle are 128
-  active cycles of 2435, or 5.26%. With more than one core each core prints its block, and a
+  active cycles of 2436, or 5.25%. With more than one core each core prints its block, and a
   `Total : <unit> utilization(%)` line per unit follows.
 - **`DMA active_cycles`** are the cycles the core's DMA engine spent sending requests: 2 DMAs of
   512 requests at 32 per cycle. The cycles it holds a DMA (`dma_load_latency_cycles`, `dma_store_latency_cycles`) count as
@@ -121,7 +121,7 @@ build/bin/Simulator --config configs/tpuv6e.yml \
 [2026-10-12 14:29:13.216] [trace] [2][Core 0][DRAM_NUMA      ][INST_ID=0] core_id=0 subgraph_id=0 numa_id=0 addr_name=tag0 is_write=false
 [2026-10-12 14:29:13.218] [trace] [18][Core 0][ASYNC_DMA_ISSUE][INST_ID=0] MOVIN (subgraph_id=0 addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
 [2026-10-12 14:29:13.219] [trace] [87][Core 0][DRAM_RESP_FIRST][INST_ID=0] MOVIN (subgraph_id=0 addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
-[2026-10-12 14:29:13.221] [trace] [1010][Core 0][DRAM_RESP_DONE ][INST_ID=0] MOVIN (subgraph_id=0 addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
+[2026-10-12 14:29:13.221] [trace] [1011][Core 0][DRAM_RESP_DONE ][INST_ID=0] MOVIN (subgraph_id=0 addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
 ```
 
 | Tag | Meaning |

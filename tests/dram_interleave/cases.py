@@ -39,6 +39,16 @@ def block_stays_on_a_channel(t):
                      f"{len(first)} channels and {len(set(placed))} places")
 
 
+def replies_spread_over_the_core_ports(t):
+    """The 512 replies of the load return over the ports of the channels that send them, whatever the interleave: at
+    1024 bytes (16 channels) the load ends within 100 cycles of the load at one request (32 channels). On one port,
+    one a cycle, they would take 512."""
+    one, wide = (load(t, interleave).expect_ok() for interleave in (32, 1024))
+    if wide.total_cycles() - one.total_cycles() > 100:
+        wide.fail(f"expected at 1024 at most 100 cycles more than at 32, got {wide.total_cycles()} against "
+                  f"{one.total_cycles()}")
+
+
 def refused(interleave):
     def case(t):
         load(t, interleave).expect_refused(f"dram_channel_interleave_bytes {interleave} is not a power of two", exit=134)
@@ -47,6 +57,7 @@ def refused(interleave):
 
 CASES = [
     Case("block_stays_on_a_channel", block_stays_on_a_channel),
+    Case("replies_spread_over_the_core_ports", replies_spread_over_the_core_ports),
     Case("refuses_0", refused(0)),
     Case("refuses_16", refused(16)),
     Case("refuses_300", refused(300)),

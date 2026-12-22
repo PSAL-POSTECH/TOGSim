@@ -1,9 +1,9 @@
 == mistakes
 + g++ -std=c++20 -shared -fPIC -O1 -Iinclude examples/mistakes/refused_tog.cpp -o examples/mistakes/valid.so
 + build/bin/Simulator --config configs/tpuv6e.yml --tog_so examples/mistakes/valid.so --cycle_table examples/mistakes/tog_tile_cycles.tsv --unit_table examples/mistakes/tog_unit_table.tsv
-[info] Core [0] : TPUV6E_MXU.rows utilization(%): 5.26, active_cycles: 128, idle_cycles: 2307
-[info] Core [0] : Vpu utilization(%): 4.11, active_cycles: 100, idle_cycles: 2335
-[info] Total execution cycles: 2435
+[info] Core [0] : TPUV6E_MXU.rows utilization(%): 5.25, active_cycles: 128, idle_cycles: 2308
+[info] Core [0] : Vpu utilization(%): 4.11, active_cycles: 100, idle_cycles: 2336
+[info] Total execution cycles: 2436
 + g++ -std=c++20 -shared -fPIC -O1 -Iinclude -DNOT_A_TOG examples/mistakes/refused_tog.cpp -o examples/mistakes/NOT_A_TOG.so
 + build/bin/Simulator --config configs/tpuv6e.yml --tog_so examples/mistakes/NOT_A_TOG.so --cycle_table examples/mistakes/tog_tile_cycles.tsv --unit_table examples/mistakes/tog_unit_table.tsv
 togsim.hpp: no TOG registered: derive the TOG's struct from togsim::Tog<itself>
@@ -60,29 +60,29 @@ exit 134
 + build/bin/Simulator --config configs/tpuv6e.yml --tog_so examples/mistakes/silent_valid.so --cycle_table examples/mistakes/tog_tile_cycles.tsv --unit_table examples/mistakes/tog_unit_table.tsv --log_level trace
 [trace] [2][Core 0][INST_ISSUED    ][INST_ID=0] MOVIN (addr_name=tag0 dram=0x0000000000000000 rank=2 size=[64,64] stride=[64,1] elem_bits=32 indirect=false tag_id=[0x0000000000000000,0x0000000000000000])
 [trace] [19][Core 0][INST_ISSUED    ][INST_ID=1] MEMORY_BAR (addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
-[trace] [1011][Core 0][INST_ISSUED    ][INST_ID=2] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
-[trace] [1611][Core 0][INST_ISSUED    ][INST_ID=3] MOVOUT (addr_name=tag1 dram=0x0000000000004000 rank=2 elem_bits=32 indirect=false tag=0x0000000000000000 stride=[64,1] size=[64,64] tag_idx=[0] tile=0)
-[info] Core [0] : DMA active_cycles: 32, DMA idle_cycles: 2403, DRAM BW: 23.000 GB/s (1024 responses)
-[info] Total execution cycles: 2435
+[trace] [1012][Core 0][INST_ISSUED    ][INST_ID=2] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
+[trace] [1612][Core 0][INST_ISSUED    ][INST_ID=3] MOVOUT (addr_name=tag1 dram=0x0000000000004000 rank=2 elem_bits=32 indirect=false tag=0x0000000000000000 stride=[64,1] size=[64,64] tag_idx=[0] tile=0)
+[info] Core [0] : DMA active_cycles: 32, DMA idle_cycles: 2404, DRAM BW: 23.000 GB/s (1024 responses)
+[info] Total execution cycles: 2436
 + build/bin/Simulator --config configs/tpuv6e.yml --tog_so examples/mistakes/silent_valid.so --cycle_table examples/mistakes/tog_tile_cycles.tsv --unit_table examples/mistakes/rows_of_tile_1.gen.tsv
 [warning] [TOGSim] TOG examples/mistakes/silent_valid.so: the unit table has no rows for tile ids 0, which its computes name: those computes add nothing to the units
-[info] Core [0] : TPUV6E_MXU.rows utilization(%): 0.00, active_cycles: 0, idle_cycles: 2435
-[info] Core [0] : Vpu utilization(%): 0.00, active_cycles: 0, idle_cycles: 2435
-[info] Total execution cycles: 2435
+[info] Core [0] : TPUV6E_MXU.rows utilization(%): 0.00, active_cycles: 0, idle_cycles: 2436
+[info] Core [0] : Vpu utilization(%): 0.00, active_cycles: 0, idle_cycles: 2436
+[info] Total execution cycles: 2436
 + g++ -std=c++20 -shared -fPIC -O1 -Iinclude -DTENSOR_PAST_LIST examples/mistakes/silent_tog.cpp -o examples/mistakes/TENSOR_PAST_LIST.so
 + build/bin/Simulator --config configs/tpuv6e.yml --tog_so examples/mistakes/TENSOR_PAST_LIST.so --cycle_table examples/mistakes/tog_tile_cycles.tsv --unit_table examples/mistakes/tog_unit_table.tsv --log_level trace
 [warning] [TOGSim] TOG examples/mistakes/TENSOR_PAST_LIST.so: its DMAs name arg_id 2, and tog_tensor_bytes.txt lists 2 tensor(s): those DMAs are addressed from base 0
 [trace] [2][Core 0][INST_ISSUED    ][INST_ID=0] MOVIN (addr_name=tag0 dram=0x0000000000000000 rank=2 size=[64,64] stride=[64,1] elem_bits=32 indirect=false tag_id=[0x0000000000000000,0x0000000000000000])
 [trace] [19][Core 0][INST_ISSUED    ][INST_ID=1] MEMORY_BAR (addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
-[trace] [1011][Core 0][INST_ISSUED    ][INST_ID=2] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
-[trace] [1611][Core 0][INST_ISSUED    ][INST_ID=3] MOVOUT (addr_name=tag1 dram=0x0000000000000000 rank=2 elem_bits=32 indirect=false tag=0x0000000000000000 stride=[64,1] size=[64,64] tag_idx=[0] tile=0)
-[info] Core [0] : DMA active_cycles: 32, DMA idle_cycles: 2403, DRAM BW: 23.000 GB/s (1024 responses)
-[info] Total execution cycles: 2435
+[trace] [1012][Core 0][INST_ISSUED    ][INST_ID=2] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
+[trace] [1612][Core 0][INST_ISSUED    ][INST_ID=3] MOVOUT (addr_name=tag1 dram=0x0000000000000000 rank=2 elem_bits=32 indirect=false tag=0x0000000000000000 stride=[64,1] size=[64,64] tag_idx=[0] tile=0)
+[info] Core [0] : DMA active_cycles: 32, DMA idle_cycles: 2404, DRAM BW: 23.000 GB/s (1024 responses)
+[info] Total execution cycles: 2436
 + g++ -std=c++20 -shared -fPIC -O1 -Iinclude -DCONSUMER_FIRST examples/mistakes/silent_tog.cpp -o examples/mistakes/CONSUMER_FIRST.so
 + build/bin/Simulator --config configs/tpuv6e.yml --tog_so examples/mistakes/CONSUMER_FIRST.so --cycle_table examples/mistakes/tog_tile_cycles.tsv --unit_table examples/mistakes/tog_unit_table.tsv --log_level trace
 [trace] [2][Core 0][INST_ISSUED    ][INST_ID=0] MOVIN (addr_name=tag0 dram=0x0000000000000000 rank=2 size=[64,64] stride=[64,1] elem_bits=32 indirect=false tag_id=[0x0000000000000000,0x0000000000000000])
 [trace] [19][Core 0][INST_ISSUED    ][INST_ID=1] MEMORY_BAR (addr_name=tag0 tag_id=[0x0000000000000000,0x0000000000000000] tag_idx=[0] tag_stride=[1] tile=0)
-[trace] [1011][Core 0][INST_ISSUED    ][INST_ID=2] MOVOUT (addr_name=tag1 dram=0x0000000000004000 rank=2 elem_bits=32 indirect=false tag=0x0000000000000000 stride=[64,1] size=[64,64] tag_idx=[0] tile=0)
-[trace] [1012][Core 0][INST_ISSUED    ][INST_ID=3] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
-[info] Core [0] : DMA active_cycles: 32, DMA idle_cycles: 1803, DRAM BW: 31.000 GB/s (1024 responses)
-[info] Total execution cycles: 1835
+[trace] [1012][Core 0][INST_ISSUED    ][INST_ID=2] MOVOUT (addr_name=tag1 dram=0x0000000000004000 rank=2 elem_bits=32 indirect=false tag=0x0000000000000000 stride=[64,1] size=[64,64] tag_idx=[0] tile=0)
+[trace] [1013][Core 0][INST_ISSUED    ][INST_ID=3] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
+[info] Core [0] : DMA active_cycles: 32, DMA idle_cycles: 1804, DRAM BW: 31.000 GB/s (1024 responses)
+[info] Total execution cycles: 1836

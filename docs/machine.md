@@ -58,7 +58,7 @@ build/bin/Simulator --config build/two_cores.yml --tog_so examples/tiles/tog.so 
 ```
 
 ```text
-[2026-10-12 14:29:13.593] [info] Total execution cycles: 4846
+[2026-10-12 14:29:13.593] [info] Total execution cycles: 4838
 ```
 
 The `sed` changes a key the base config has. A key it lacks is appended instead:
@@ -77,18 +77,18 @@ done
 ```
 
 ```text
-num_cores 1 8327
-num_cores 2 4846
-num_cores 4 3091
+num_cores 1 8282
+num_cores 2 4838
+num_cores 4 3102
 ```
 
 Before and after, for the knobs the examples turn (all on tpuv6e, one key changed):
 
 | Example | Key changed | Before | After | What the trace shows |
 |---|---|---|---|---|
-| tiles (8 work-items) | `num_cores: 1` to `2` | 8327 | 4846 | Four work-items per core. |
-| tiles | `num_cores: 1` to `4` | 8327 | 3091 | Two work-items per core. |
-| tiles | `dram_channels: 32` to `16` | 8327 | 8732 | The first two computes start 3 cycles later, at 1016 and 1616; the third at 2806 instead of 2641. |
+| tiles (8 work-items) | `num_cores: 1` to `2` | 8282 | 4838 | Four work-items per core. |
+| tiles | `num_cores: 1` to `4` | 8282 | 3102 | Two work-items per core. |
+| tiles | `dram_channels: 32` to `16` | 8282 | 8740 | The first two computes start 30 cycles later, at 1035 and 1635; the third at 2809 instead of 2628. |
 
 `examples/run.sh` makes these copies with its `machine` function and prints one
 `# <copy>: <base> with <key>` line for each.
