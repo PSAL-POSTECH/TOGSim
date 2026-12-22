@@ -25,8 +25,6 @@ struct Gemm : Tog<Gemm> {
 #else
   static constexpr int64_t N_LANES = 128;
 #endif
-  static constexpr Buf ACC{.id = 0}, B_TILE{.id = 1}, A_TILE{.id = 2};
-  static constexpr std::array buffers{ACC, B_TILE, A_TILE};
   static constexpr int64_t SPAD = per_lane(f32(TILE_M, TILE_N) + f32(TILE_K, TILE_N) + f32(TILE_M, TILE_K), N_LANES);
   static constexpr Node ACC_INIT{.id = 0, .count = 2}, MATMUL{.id = 1, .count = 2};
   static constexpr int32_t AXIS_M = 0, AXIS_N = 1, AXIS_K = 2;
@@ -50,19 +48,19 @@ struct Gemm : Tog<Gemm> {
                         short_axis({.axis = AXIS_N, .extent = tn, .tile = TILE_N});
 
     const Semaphore a_ready = semaphore(w), b_ready = semaphore(w);
-    compute(w, {.node = ACC_INIT, .variant = out, .writes = {ACC}});
+    compute(w, {.node = ACC_INIT, .variant = out});
     for (int64_t k0 = 0; k0 < a.K; k0 += TILE_K) {
       const int64_t tk = extent({.dim = a.K, .at = k0, .tile = TILE_K});
       const Desc lhs{.ptr = 0, .type = f32, .offset = a.m0 * a.K + k0, .dims = {tm, tk}, .strides = {a.K, 1}};
       const Desc rhs{.ptr = 1, .type = f32, .offset = k0 * a.N + a.n0, .dims = {tk, tn}, .strides = {a.N, 1}};
-      load(w, {.src = lhs, .dst = A_TILE, .sem = a_ready});
-      load(w, {.src = rhs, .dst = B_TILE, .sem = b_ready});
+      load(w, {.src = lhs, .sem = a_ready});
+      load(w, {.src = rhs, .sem = b_ready});
       wait(w, {.sem = b_ready});
       wait(w, {.sem = a_ready});
       const int64_t variant = out | short_axis({.axis = AXIS_K, .extent = tk, .tile = TILE_K});
-      compute(w, {.node = MATMUL, .variant = variant, .reads = {ACC, B_TILE, A_TILE}, .writes = {ACC}});
+      compute(w, {.node = MATMUL, .variant = variant});
     }
     const Desc dst{.ptr = 2, .type = f32, .offset = a.m0 * a.N + a.n0, .dims = {tm, tn}, .strides = {a.N, 1}};
-    store(w, {.src = ACC, .dst = dst});
+    store(w, {.dst = dst});
   }
 };

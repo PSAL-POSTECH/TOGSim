@@ -1,7 +1,7 @@
 # The TOG ABI
 
-`include/togsim_runtime.h`, the C ABI of TOGSim 2.0.0 (`TOGSIM_VERSION`), is what TOGSim loads;
-[togsim.hpp](tog-api.md) lowers every call to it. This page says what the calls model, the buffer
+`include/togsim_runtime.h`, the C ABI of TOGSim 2.1.0 (`TOGSIM_VERSION`), is what TOGSim loads;
+[togsim.hpp](tog-api.md) lowers every call to it. This page says what the calls model, the semaphore
 and scratchpad rules, the files and tables, and the refusals.
 
 togsim.hpp exports the four symbols TOGSim looks up: `togsim_kernel` (the TOG's `entry`),
@@ -22,12 +22,17 @@ the calls, `togsim_runtime_attribute` among them.
 3. The recorded instructions run on the modeled core as [the model](tutorial.md#the-model) says and
    [How a work-item runs](#how-a-work-item-runs) states.
 
-Two rules follow, and nothing checks them:
+Three rules follow, and nothing checks them:
 
 - **A body must be pure.** It may read only its `Item`, its arguments and its runtime attributes,
   and must make the same calls every time. A counter, a static variable or I/O in a body happens twice.
 - **Call order is the program.** A work-item's instructions issue in the order its body calls
-  them, so call a buffer's producer before its consumer.
+  them, so call the producer of a value before its consumer.
+- **Loaded data is used after the wait for it.** A call that uses what a load brings in (a compute, a
+  store, a gather or scatter whose positions were made from a loaded index) comes after a full wait
+  on that load's semaphore. TOGSim knows the call order and each semaphore's bytes, not what a call
+  reads, so whoever makes the TOG guarantees this: a compiler on its own representation of the
+  kernel, a converter on its rows, a person by reading the body.
 
 ## How a work-item runs
 
@@ -40,8 +45,9 @@ Two rules follow, and nothing checks them:
   (for a load's last ones, `DRAM_RESP_DONE`) finish the wait at `t`, and the next instruction can
   issue at `t`: a wait and a compute that finish at `t` release their work-item at the same point,
   before the instruction of cycle `t` is chosen.
-- Loads and stores are asynchronous: each issues and the work-item goes on. A load's data is read
-  only after a full wait on its semaphore; TOGSim refuses a read of a loaded buffer before it.
+- Loads and stores are asynchronous: each issues and the work-item goes on. A load's data has
+  arrived once a full wait on its semaphore has finished; TOGSim does not check that the calls
+  using it come after one.
 - The two work-items a core keeps in flight take turns: one instruction issues per core per cycle,
   from the first work-item whose next instruction can issue, starting after the work-item that
   issued last. They share the core's one compute unit, so a compute waits for the other
@@ -57,9 +63,8 @@ Two rules follow, and nothing checks them:
 void togsim_dma(EmitCtx* ctx, int32_t dir, int32_t arg_id,
                 uint64_t offset, int32_t ndim, const int64_t* dims,
                 const int64_t* strides, int32_t elem_bits,
-                uint64_t sem, int64_t buf,
-                const int64_t* element_offsets, int64_t n_offsets,
-                int64_t index_buf);
+                uint64_t sem,
+                const int64_t* element_offsets, int64_t n_offsets);
 ```
 
 A DMA's `offset` is **in elements**: an element `s` elements past it (by `strides`, plus its element
@@ -67,10 +72,6 @@ offset) is at byte `floor((offset + s) x elem_bits / 8)` of the tensor, rounded 
 element's whole position: 64 int4 elements in a row fill 32 bytes, from an odd `offset` 33.
 `element_offsets` (a gather or scatter; null and 0 for a dense tile) holds one element offset per
 element of the tile, row-major over `dims`, and `n_offsets` is the tile's element count.
-`index_buf` (-1: none) is the spad buffer that holds the index a gather's or scatter's offsets were
-made from: the DMA reads it, as a compute reads its `read_bufs`, so a load that fills it needs a full
-wait before the DMA. TOGSim refuses an `index_buf` on a DMA with no `element_offsets`, and a load
-whose `index_buf` is the `buf` it fills.
 
 `dims` and `strides` describe a data tile inside a larger tensor. A T x T data tile that starts at
 row `r`, column `c` of a matrix with `W` columns has `offset = r * W + c`, `dims = {T, T}` and
@@ -92,10 +93,9 @@ together wait theirs at the same time.
 
 ## Computes
 
-A compute blocks its work-item until it finishes, so the gemm example's accumulate steps run one
-after another because they are called one after another; the buffers order nothing. `.reads` and
-`.writes` are for the check that no buffer a load fills is read before its full wait, and say what a
-compute uses: one buffer in both updates it in place.
+`togsim_compute(ctx, tile_id)` is one compute of the cycle table's row `tile_id`. It blocks its
+work-item until it finishes, so the gemm example's accumulate steps run one after another because
+they are called one after another. A compute does not say what it reads or writes.
 
 ## Waits
 
@@ -117,25 +117,20 @@ runs beside it.
 TOGSim checks each work-item's semaphores as it builds the work-item, and refuses
 ([the messages](#what-gets-a-run-refused)):
 
-- a read (a compute or a store) of a buffer a load fills, before a full wait on that load's
-  semaphore after the load;
-- a **partial wait** (fewer bytes than the full wait) on a semaphore whose loads fill more than one
-  buffer; a read of that buffer after only partial waits is refused too;
 - a wait for more bytes than the loads before it add and no wait consumed (the wait holds the
   work-item's next load, so no more come), a wait for 0 bytes or fewer, and a `consume` outside 0
   to `bytes`;
 - a work-item that ends with bytes on a semaphore it waited at least once.
 
-A semaphore that is never waited is not refused: its loads run, and a `[warning]` line says so
-once per TOG and semaphore id.
+A **partial wait** (fewer bytes than the full wait) finishes once that many bytes have arrived, of
+whichever loads on the semaphore. A semaphore that is never waited is not refused: its loads run,
+and a `[warning]` line says so once per TOG and semaphore id.
 
-## Buffers and the scratchpad
+## The scratchpad
 
-Buffer ids name what a call fills, drains, reads or writes; TOGSim uses them only to refuse a read
-of a loaded buffer before its full wait, and a partial wait on a semaphore of more than one buffer. A buffer has no size, and it orders nothing: call order does.
+TOGSim does not model what the scratchpad holds: no call names a place in it, and no instruction
+waits for an instruction of another work-item.
 
-- **Buffer ids are local to a work-item.** The same id in two work-items is two unrelated
-  buffers: no instruction waits for an instruction of another work-item.
 - **A dispatch states its work-item's spad.** `.spad` is the most bytes per lane the work-item
   holds in the scratchpad at once, whatever it holds: the compiler's measure of it (its ELF's
   `.spad` section), not something TOGSim infers from the DMAs. It is printed on the work-item's
@@ -163,8 +158,8 @@ directory that holds exactly:
 
 | File | Format (native little-endian) |
 |---|---|
-| `programs.bin` | `u32 magic 0x50415354` (`TSAP`), `u32 version` (`TOGSIM_VERSION`, 0x20000), `u64 n`, then `n` `u64` keys, ascending: the programs that ran. |
-| `attr_<key>_<id>.bin` | `u32 magic 0x41525354` (`TSRA`), `u32 version` (`TOGSIM_VERSION`, 0x20000), `i32 id`, `i32 rank`, `u64 key`, `i64 extents[rank]`, then `i64 values[product of extents]`, row-major. `<key>` and `<id>` are decimal, with no sign and no leading zero. |
+| `programs.bin` | `u32 magic 0x50415354` (`TSAP`), `u32 version` (`TOGSIM_VERSION`, 0x20100), `u64 n`, then `n` `u64` keys, ascending: the programs that ran. |
+| `attr_<key>_<id>.bin` | `u32 magic 0x41525354` (`TSRA`), `u32 version` (`TOGSIM_VERSION`, 0x20100), `i32 id`, `i32 rank`, `u64 key`, `i64 extents[rank]`, then `i64 values[product of extents]`, row-major. `<key>` and `<id>` are decimal, with no sign and no leading zero. |
 
 A record of extent 0 is present and holds no value: 0 trips is not a missing record. A record no
 body reads is allowed (a branch the functional run did not take is not taken in the TOG either).
@@ -173,8 +168,7 @@ not run.
 
 A gather or scatter is a DMA with `Desc.offsets`: its record holds each tile element's position
 ([the formula](tog-api.md#where-a-dma-element-is)), and togsim.hpp passes `togsim_dma` every stride 0,
-the tile's corner of the record's row `at` as `element_offsets`, row-major over `dims`, and
-`offsets.index` as `index_buf`.
+and the tile's corner of the record's row `at` as `element_offsets`, row-major over `dims`.
 `tests/cycles/indirect_store_tog.cpp` and `tests/runtime_attribute/gather_tog.cpp` are worked
 examples.
 
@@ -190,7 +184,7 @@ the `LAUNCH_KERNEL`.
 | E1 | `it declares <n> runtime attribute(s) and was launched with no attribute_path` | No path, or `-`, for a TOG with attributes. |
 | E2 | `attribute_path <dir> does not open` | The path is no directory. |
 | E3 | `<dir> has no programs.bin: the functional run recorded no program` | |
-| E4 | `<file>: not a runtime attribute file`, `<file> was recorded at version 1.1.0, TOGSim is version 2.0.0` | Another magic or a file shorter than its header; or a version TOGSim does not accept ([the rule](compatibility.md#version-numbers)), here a file recorded at 1.x: record it again. |
+| E4 | `<file>: not a runtime attribute file`, `<file> was recorded at version 1.1.0, TOGSim is version 2.1.0` | Another magic or a file shorter than its header; or a version TOGSim does not accept ([the rule](compatibility.md#version-numbers)), here a file recorded at 1.x: record it again. |
 | E5 | `work-item key <k> was dispatched and <dir>/programs.bin does not list it`, `<dir>/programs.bin lists key <k>, which no work-item was dispatched under`, `<dir>/programs.bin lists key <k> out of ascending order or twice` | The keys the run recorded are not the keys the TOG dispatches. |
 | E6 | `<file> holds key <k> id <i>` | Its header names another record than its name. |
 | E7 | `<file> records attribute <i>, which the TOG does not declare` | |
@@ -202,12 +196,9 @@ the `LAUNCH_KERNEL`.
 | E13 | `<dir>/<name> is neither programs.bin nor attr_<key>_<id>.bin` | |
 
 A TOG that declares no attribute needs no path: none, `-`, a directory that is not there and one
-without records are all accepted. The raw C ABI has four more, which togsim.hpp cannot make: `an
+without records are all accepted. The raw C ABI has three more, which togsim.hpp cannot make: `an
 attribute read outside a work-item`, `work-item <n> (key <k>) reads attribute <i>, which the TOG
-does not declare`, `work-item <n> (key <k>) gives a DMA <n> element offsets for <m> elements` and
-`work-item <n> (key <k>) gives a DMA index buffer <b> and no element offsets`. A load whose index is
-its own buffer, which togsim.hpp passes on, is refused with `work-item <n> (key <k>) gives a load
-index buffer <b>, the buffer it fills`.
+does not declare` and `work-item <n> (key <k>) gives a DMA <n> element offsets for <m> elements`.
 
 ## Files beside `tog.so`
 
@@ -309,8 +300,7 @@ unit lines.
 | Message | Exit | Cause | Fix |
 |---|---|---|---|
 | `togsim.hpp: no TOG registered: derive the TOG's struct from togsim::Tog<itself>` | 1 | The TOG's struct does not derive from `togsim::Tog<itself>` (generated code: no `register_tog`). | Derive it. |
-| `[TOGSim] TOG <so>: work-item 0 (key 0) states 1048577 bytes per lane of spad, and a lane's spad holds 1048576 (vpu_spad_size_kb_per_lane: 1024)` | 1 | A dispatch's `.spad` is more than [a lane's spad](#buffers-and-the-scratchpad). | State what the work-item holds, or raise `vpu_spad_size_kb_per_lane`. |
-| `[TOGSim] read before its wait: work-item 0 (key 0) reads buffer 1, which a load on sem 1 fills, before a full wait on sem 1` | 1 | A compute or a store reads a buffer a load fills before a full wait on that load's semaphore, or a gather or scatter reads its index buffer before one. | Wait for it first. |
+| `[TOGSim] TOG <so>: work-item 0 (key 0) states 1048577 bytes per lane of spad, and a lane's spad holds 1048576 (vpu_spad_size_kb_per_lane: 1024)` | 1 | A dispatch's `.spad` is more than [a lane's spad](#the-scratchpad). | State what the work-item holds, or raise `vpu_spad_size_kb_per_lane`. |
 | `[TOGSim] wait out of range: work-item 0 (key 0) sem 1 waits for 0 bytes and consumes 0: a wait waits for 1 byte or more and consumes 0 to what it waits for` | 1 | A `wait` on a semaphore that no load added to since its bytes were consumed. | Wait on the loads' semaphore, once per round of loads. |
 | `[TOGSim] TOG <so>: work-item 0 (key 0) computes tile id 1, which the cycle table does not hold (it has 1 tile ids, 0 to 0)` | 1 | A `togsim_compute` names a `tile_id` at or beyond the number of rows of the cycle table. | Add the row, or fix the `tile_id`. |
 | `[TOGSim] --tog_so needs --cycle_table: the TOG's computes take their cycles from it` | 1 | No `--cycle_table`. | Give the table. |
@@ -339,14 +329,11 @@ checks and a DMA with a dim of 0 or less:
 
 | Message contains | Cause |
 |---|---|
-| `togsim: refusing TOG <so>: it was built against version 1.1.0, TOGSim is version 2.0.0; rebuild the TOG` | The TOG's `togsim_abi_version` is a version TOGSim does not accept (another MAJOR, or a newer MINOR), or (`... built against TOG ABI 16 ...`) an integer ABI of before 1.0.0: it was compiled against another version of the header. |
-| `[TOGSim] read before its wait: work-item <n> (key <k>) reads buffer <b>, which a load on sem <s> fills, before a full wait on sem <s> (it has only a partial wait since)` | A read after a partial wait on that load's semaphore and no full wait. |
+| `togsim: refusing TOG <so>: it was built against version 1.1.0, TOGSim is version 2.1.0; rebuild the TOG` | The TOG's `togsim_abi_version` is a version TOGSim does not accept (another MAJOR, a newer MINOR, or 2.0.0, whose C ABI carried buffer ids), or (`... built against TOG ABI 16 ...`) an integer ABI of before 1.0.0: it was compiled against another version of the header. |
 | `[TOGSim] wait never reached: work-item <n> (key <k>) sem <s> waits for <b> bytes, and the loads before it add <h> that no wait consumed` | The wait asks for more than its semaphore can count: it would hold its work-item forever. |
 | `[TOGSim] wait out of range: work-item <n> (key <k>) sem <s> waits for <b> bytes and consumes <c>: ...` | A wait for 0 bytes or fewer, or a `consume` below 0 or above `bytes`. |
-| `[TOGSim] partial wait on a semaphore of several buffers: work-item <n> (key <k>) sem <s> is waited for less than its loads add, and they fill buffers <b>, ...` | A partial wait on a semaphore whose loads fill more than one buffer. |
 | `[TOGSim] semaphore not 0 at the end: work-item <n> (key <k>) sem <s> holds <b> bytes its waits did not consume when the work-item ends` | A semaphore the work-item waited holds bytes when it returns: a load after its last wait, or a wait that consumed less than it waited for. |
 | `togsim: refusing TOG <so>: it states no runtime attribute table (togsim_runtime_attribute_count / togsim_runtime_attribute_rank)` | A raw-ABI TOG that does not define the attribute table (togsim.hpp always does). |
-| `[TOGSim] TOG <so>: work-item 0 (key 0) computes tile id 0 with compute_type 1: only 0 is accepted (1, 2 and 3 were the typed grouping, removed)` | A raw-ABI `togsim_compute` passes a `compute_type` other than 0 (togsim.hpp always passes 0). |
 | `[TOGSim] TOG <so>: work-item 0 (key 0) DMA 0, a load of arg_id 0, has dims [0, 64]: a DMA moves at least one element on every dim` | A load, store or gather/scatter has a dim of 0 or less (DMA `<n>` counts the work-item's DMAs from 0 in call order). It would move nothing, and a wait on it would never finish. A loop that runs past its axis gives togsim.hpp's `extent()` such a dim: check the loop bounds. |
 | `[TOGSim] TOG <so>: ...` of [the runtime attribute checks](#what-togsim-checks) | A record that is missing, malformed, stale or not the TOG's. |
 | `[Simulator] simulation wedged at cycle <n>: work remains but nothing is in flight` | Work remains and nothing will move it. |

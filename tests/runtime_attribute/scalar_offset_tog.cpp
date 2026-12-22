@@ -6,8 +6,6 @@ using namespace togsim;
 
 struct ScalarOffset : Tog<ScalarOffset> {
   static constexpr int64_t T = 16;
-  static constexpr Buf IN{.id = 1}, OUT{.id = 2};
-  static constexpr std::array buffers{IN, OUT};
   static constexpr int64_t SPAD = per_lane(f32(T, T) + f32(T, T), 128);
   static constexpr Attribute OFF{.id = 0, .rank = 0};
 #if !defined(NO_ATTRIBUTES)
@@ -41,10 +39,9 @@ struct ScalarOffset : Tog<ScalarOffset> {
 #else
     const int64_t off = scalar(w, OFF);
 #endif
-    load(w, {.src = {.ptr = 0, .type = f32, .offset = off, .dims = {T, T}, .strides = {T, 1}}, .dst = IN,
-             .sem = ready});
+    load(w, {.src = {.ptr = 0, .type = f32, .offset = off, .dims = {T, T}, .strides = {T, 1}}, .sem = ready});
     wait(w, {.sem = ready});
-    compute(w, {.node = STEP, .reads = {IN}, .writes = {OUT}});
-    store(w, {.src = OUT, .dst = {.ptr = 1, .type = f32, .offset = a.i * T * T, .dims = {T, T}, .strides = {T, 1}}});
+    compute(w, {.node = STEP});
+    store(w, {.dst = {.ptr = 1, .type = f32, .offset = a.i * T * T, .dims = {T, T}, .strides = {T, 1}}});
   }
 };

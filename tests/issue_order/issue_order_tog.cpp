@@ -9,35 +9,33 @@
 
 static const int64_t dims[2] = {64, 64}, strides[2] = {64, 1};
 
-static void load(EmitCtx* ctx, int32_t tensor, int64_t buf) {
-  togsim_dma(ctx, 0, tensor, 0, 2, dims, strides, 32, 1, buf, nullptr, 0, -1);
+static void load(EmitCtx* ctx, int32_t tensor) {
+  togsim_dma(ctx, 0, tensor, 0, 2, dims, strides, 32, 1, nullptr, 0);
 }
 
-static void store(EmitCtx* ctx, int32_t tensor, int64_t buf) {
-  togsim_dma(ctx, 1, tensor, 0, 2, dims, strides, 32, 0, buf, nullptr, 0, -1);
+static void store(EmitCtx* ctx, int32_t tensor) {
+  togsim_dma(ctx, 1, tensor, 0, 2, dims, strides, 32, 0, nullptr, 0);
 }
 
 static void tile(EmitCtx* ctx, int64_t* iv, int32_t n_iv) {
   (void)n_iv; (void)iv;
 #if defined(STORE_THEN_LOAD)
-  load(ctx, 0, 1);
-  store(ctx, 2, 3);
-  load(ctx, 1, 2);
+  load(ctx, 0);
+  store(ctx, 2);
+  load(ctx, 1);
   togsim_memory_barrier(ctx, 1, 2 * 64 * 64 * 4, 2 * 64 * 64 * 4);
 #elif defined(LOAD_THEN_STORE)
-  store(ctx, 2, 3);
-  load(ctx, 0, 1);
-  store(ctx, 3, 4);
+  store(ctx, 2);
+  load(ctx, 0);
+  store(ctx, 3);
   togsim_memory_barrier(ctx, 1, 64 * 64 * 4, 64 * 64 * 4);
 #elif defined(TAKE_TURNS)
-  const int64_t out[1] = {2};
-  togsim_compute(ctx, 0, 0, 0, nullptr, nullptr, 0, out, 1);
-  togsim_compute(ctx, 0, 0, 0, nullptr, nullptr, 0, out, 1);
+  togsim_compute(ctx, 0);
+  togsim_compute(ctx, 0);
 #else
-  const int64_t in[1] = {1}, out[1] = {2};
-  load(ctx, (int32_t)iv[0], 1);
+  load(ctx, (int32_t)iv[0]);
   togsim_memory_barrier(ctx, 1, 64 * 64 * 4, 64 * 64 * 4);
-  togsim_compute(ctx, 0, 0, 0, nullptr, in, 1, out, 1);
+  togsim_compute(ctx, 0);
 #endif
 }
 

@@ -1,46 +1,44 @@
-// The raw C ABI. Compute 0 (tile 0) writes buffer 1, then a load fills buffer 2 and its wait follows.
+// The raw C ABI. Compute 0 (tile 0), then a 16x16 f32 load and its wait.
 //   -DLOAD_FIRST   the load first, then compute 0, then the wait
 //   -DTWO          compute 1 (tile 1) after compute 0, then the load and its wait
 //   -DZERO         compute 2 (tile 2, 0 cycles) instead of compute 0, then the load and its wait
-//   -DTWO_ITEMS    two work-items on the core: the first computes tile 0; the second loads buffer 2, waits, then
-//                  computes tile 1, which reads it
+//   -DTWO_ITEMS    two work-items on the core: the first computes tile 0; the second loads, waits, then computes
+//                  tile 1
 //   -DTHREE_ITEMS  three work-items, two in flight at once: the first computes tile 0, the second tile 1, the third
-//                  loads buffer 2 and waits
+//                  loads and waits
 //   none of them   compute 0, then the load and its wait
 #include "togsim_runtime.h"
 
 static void load_and_wait(EmitCtx* ctx) {
   const int64_t dims[2] = {16, 16}, strides[2] = {16, 1};
-  togsim_dma(ctx, 0, 0, 0, 2, dims, strides, 32, 1, 2, nullptr, 0, -1);
+  togsim_dma(ctx, 0, 0, 0, 2, dims, strides, 32, 1, nullptr, 0);
   togsim_memory_barrier(ctx, 1, 16 * 16 * 4, 16 * 16 * 4);
 }
 
 static void tile(EmitCtx* ctx, int64_t* iv, int32_t n_iv) {
-  (void)n_iv;
-  const int64_t x[1] = {1}, y[1] = {2}, z[1] = {3};
-  (void)y; (void)z; (void)iv;
+  (void)n_iv; (void)iv;
 #if defined(THREE_ITEMS)
   if (iv[0] == 2) load_and_wait(ctx);
-  else togsim_compute(ctx, iv[0], 0, 0, nullptr, nullptr, 0, iv[0] == 0 ? x : z, 1);
+  else togsim_compute(ctx, iv[0]);
 #elif defined(TWO_ITEMS)
   if (iv[0] == 0) {
-    togsim_compute(ctx, 0, 0, 0, nullptr, nullptr, 0, x, 1);
+    togsim_compute(ctx, 0);
   } else {
     load_and_wait(ctx);
-    togsim_compute(ctx, 1, 0, 0, nullptr, y, 1, z, 1);
+    togsim_compute(ctx, 1);
   }
 #elif defined(LOAD_FIRST)
   const int64_t dims[2] = {16, 16}, strides[2] = {16, 1};
-  togsim_dma(ctx, 0, 0, 0, 2, dims, strides, 32, 1, 2, nullptr, 0, -1);
-  togsim_compute(ctx, 0, 0, 0, nullptr, nullptr, 0, x, 1);
+  togsim_dma(ctx, 0, 0, 0, 2, dims, strides, 32, 1, nullptr, 0);
+  togsim_compute(ctx, 0);
   togsim_memory_barrier(ctx, 1, 16 * 16 * 4, 16 * 16 * 4);
 #elif defined(ZERO)
-  togsim_compute(ctx, 2, 0, 0, nullptr, nullptr, 0, x, 1);
+  togsim_compute(ctx, 2);
   load_and_wait(ctx);
 #else
-  togsim_compute(ctx, 0, 0, 0, nullptr, nullptr, 0, x, 1);
+  togsim_compute(ctx, 0);
 #if defined(TWO)
-  togsim_compute(ctx, 1, 0, 0, nullptr, nullptr, 0, z, 1);
+  togsim_compute(ctx, 1);
 #endif
   load_and_wait(ctx);
 #endif

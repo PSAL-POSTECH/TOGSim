@@ -19,7 +19,7 @@ what changing one does; this page is the full list.
 | `core_stats_print_period_cycles` | yes | | Print a `Core stat` block every this many core cycles; 0 prints none. |
 | `core_type` | no | all `ws_mesh` | A list with one entry per core. `ws_mesh` is the only type. |
 | `vpu_num_lanes` | no | | The lanes of a core. Read by the frontend (as `SA`); TOGSim only checks `core_spad_size_kb` against it. |
-| `vpu_spad_size_kb_per_lane` | no | | The scratchpad of one lane, in KB, what a dispatch's [`.spad`](tog-abi.md#buffers-and-the-scratchpad) (bytes per lane) is measured against: a dispatch that states more is refused, and a core keeps two work-items in flight only when twice the `.spad` fits. Without it (or at 0) the spad is unlimited. |
+| `vpu_spad_size_kb_per_lane` | no | | The scratchpad of one lane, in KB, what a dispatch's [`.spad`](tog-abi.md#the-scratchpad) (bytes per lane) is measured against: a dispatch that states more is refused, and a core keeps two work-items in flight only when twice the `.spad` fits. Without it (or at 0) the spad is unlimited. |
 | `core_spad_size_kb` | no | | The scratchpad of one core, in KB. It may only restate `vpu_spad_size_kb_per_lane` x `vpu_num_lanes`: another value aborts, and so does `core_spad_size_kb` without `vpu_spad_size_kb_per_lane`, since a dispatch states its spad per lane. |
 | `dma_load_latency_cycles` | no | 0 | Core cycles the DMA engine holds a load before its first request. The engine sends one DMA at a time, so the loads pay it one after another. |
 | `dma_store_latency_cycles` | no | 0 | Core cycles the DMA engine holds a store before its first request, as `dma_load_latency_cycles` for a load. |

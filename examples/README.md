@@ -1,7 +1,7 @@
 # Examples
 
 Hand-written TOGs that the [tutorial](../docs/tutorial.md) walks through, one step
-each, written against `include/togsim.hpp` (TOGSim 2.0.0). Build TOGSim first, then from the
+each, written against `include/togsim.hpp` (TOGSim 2.1.0). Build TOGSim first, then from the
 repository root:
 
 ```bash
@@ -20,7 +20,7 @@ test run.
 | `tiles/` | A kernel that dispatches a grid of work-items from `tog_shape_args.txt`: on one, two and four cores, and with half the DRAM channels. | 8282 |
 | `gemm/` | A GEMM-like work-item: two kinds of compute, an accumulator, and the unit table's rows, with and without a unit table. | 6224 |
 | `session/` | Two kernels launched from a command stream (`--models_list`), on one partition and on two. | 5166 |
-| `mistakes/` | What TOGSim and togsim.hpp refuse, with the message of each of 15 refusals; two mistakes TOGSim only warns about; a consumer called before its producer. | 2436 |
+| `mistakes/` | What TOGSim and togsim.hpp refuse, with the message of each of 14 refusals; three mistakes TOGSim only warns about (a load never waited among them); a consumer called before its producer. | 2436 |
 | `minimal.yml` | A machine config that needs no other file. | |
 
 To add an example, add a directory with its sources and inputs, a function of the directory's name

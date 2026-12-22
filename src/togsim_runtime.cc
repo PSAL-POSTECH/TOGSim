@@ -86,9 +86,8 @@ void togsim_dispatch(EmitCtx* ctx, togsim_tile_fn fn, int64_t* iv, int32_t n_iv,
 void togsim_dma(EmitCtx* ctx, int32_t dir, int32_t arg_id,
                 uint64_t offset, int32_t ndim, const int64_t* dims,
                 const int64_t* strides, int32_t elem_bits,
-                uint64_t sem, int64_t buf,
-                const int64_t* element_offsets, int64_t n_offsets,
-                int64_t index_buf) {
+                uint64_t sem,
+                const int64_t* element_offsets, int64_t n_offsets) {
   uint64_t base = (arg_id >= 0 && arg_id < ctx->n_tensors)
                       ? ctx->tensor_base[arg_id] : 0;
   const uint64_t bit = offset * (uint64_t)elem_bits;   // where the element at `offset` starts, in bits past base
@@ -97,12 +96,6 @@ void togsim_dma(EmitCtx* ctx, int32_t dir, int32_t arg_id,
   if ((element_offsets || n_offsets) && n_offsets != elements)
     refuse(ctx->so_path, item_name(ctx) + " gives a DMA " + std::to_string(n_offsets) + " element offsets for " +
                              std::to_string(elements) + " elements");
-  if (index_buf >= 0 && !element_offsets)
-    refuse(ctx->so_path, item_name(ctx) + " gives a DMA index buffer " + std::to_string(index_buf) +
-                             " and no element offsets");
-  if (index_buf >= 0 && dir == TOGSIM_DMA_LOAD && index_buf == buf)
-    refuse(ctx->so_path, item_name(ctx) + " gives a load index buffer " + std::to_string(index_buf) +
-                             ", the buffer it fills");
   togsim::TraceRec r = blank(togsim::TraceRec::DMA, ctx->cur_core);
   r.dir = dir; r.arg_id = arg_id; r.elem_bits = elem_bits;
   r.addr = base + bit / 8; r.addr_bit = (int32_t)(bit % 8); r.sem = sem;
@@ -113,25 +106,14 @@ void togsim_dma(EmitCtx* ctx, int32_t dir, int32_t arg_id,
     if (dims) r.dims.push_back(dims[i]);
     if (strides) r.strides.push_back(strides[i]);
   }
-  (dir == TOGSIM_DMA_STORE ? r.read_bufs : r.write_bufs).push_back(buf);   // a store drains `buf`, a load fills it
-  if (index_buf >= 0) r.read_bufs.push_back(index_buf);                     // either reads its index
   emit_rec(ctx, r);
 }
 
 // A tile_id the cycle table does not hold is recorded with no cycles, never looked up: the bridge
 // refuses the TOG when it indexes it (togsim_trace_bridge.cc), before anything is simulated.
-void togsim_compute(EmitCtx* ctx, uint64_t tile_id, int32_t compute_type,
-                    int32_t ndim, const int64_t* dims,
-                    const int64_t* read_bufs, int32_t n_read,
-                    const int64_t* write_bufs, int32_t n_write) {
-  (void)ndim; (void)dims;
+void togsim_compute(EmitCtx* ctx, uint64_t tile_id) {
   togsim::TraceRec r = blank(togsim::TraceRec::COMPUTE, ctx->cur_core);
   r.tile_id = tile_id;
-  r.compute_type = compute_type;
-  r.read_bufs.reserve(n_read);
-  r.write_bufs.reserve(n_write);
-  for (int32_t i = 0; i < n_read; ++i) r.read_bufs.push_back(read_bufs[i]);
-  for (int32_t i = 0; i < n_write; ++i) r.write_bufs.push_back(write_bufs[i]);
   const bool held = ctx->n_tiles > 0 && tile_id < (uint64_t)ctx->n_tiles;
   if (held && ctx->cyc) r.cycle = ctx->cyc[tile_id];
   if (held && ctx->ovl) r.overlapping = ctx->ovl[tile_id];
@@ -171,6 +153,12 @@ constexpr uint32_t PROGRAMS_MAGIC = 0x50415354, RECORD_MAGIC = 0x41525354;   // 
 // A version this TOGSim reads: its own MAJOR, no newer than itself. The integer ABIs 1..17 of before are below 0x10000.
 bool accepts_version(uint32_t v) {
   return v >> 16 == TOGSIM_VERSION_MAJOR && v <= (uint32_t)TOGSIM_VERSION;
+}
+
+// A version a TOG may be built against: one this TOGSim reads, and no older than 2.1.0, whose togsim_dma and
+// togsim_compute take no buffer ids. A TOG of 2.0.0 would pass a buffer id where the element offsets are read.
+bool accepts_tog(uint32_t v) {
+  return accepts_version(v) && v >= 0x20100;
 }
 
 std::string version_name(uint32_t v) {
@@ -370,7 +358,7 @@ bool LazyTog::open(const char* so_path, const int64_t* shape_args, int32_t n_sha
               "(built without togsim_runtime.h); TOGSim is version %s\n", so_path, TOGSIM_VERSION_STRING);
     return false;
   }
-  if (!togsim::accepts_version((uint32_t)*abi)) {
+  if (!togsim::accepts_tog((uint32_t)*abi)) {
     fprintf(stderr, "togsim: refusing TOG %s: it was built against %s, TOGSim is version %s; rebuild the TOG\n",
             so_path, togsim::version_name((uint32_t)*abi).c_str(), TOGSIM_VERSION_STRING);
     return false;

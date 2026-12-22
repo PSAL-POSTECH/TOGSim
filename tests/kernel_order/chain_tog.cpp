@@ -21,8 +21,6 @@ struct Chain : Tog<Chain> {
   static constexpr bool STORES = true;
 #endif
   static constexpr int64_t ROWS = 64, COLS = 64;
-  static constexpr Buf LOADED{.id = 1}, OUT{.id = 2};
-  static constexpr std::array buffers{LOADED, OUT};
   static constexpr int64_t SPAD = per_lane(f32(ROWS, COLS) + f32(ROWS, COLS), 128);
   static constexpr Node STEP{.id = 0, .count = 1};
 
@@ -40,9 +38,9 @@ struct Chain : Tog<Chain> {
 
   void tile(Item& w, const At& a) const {
     Semaphore ready = semaphore(w);
-    load(w, {.src = tile_of(ARG, a.i), .dst = LOADED, .sem = ready});
+    load(w, {.src = tile_of(ARG, a.i), .sem = ready});
     wait(w, {.sem = ready});
-    compute(w, {.node = STEP, .reads = {LOADED}, .writes = {OUT}});
-    if (STORES) store(w, {.src = OUT, .dst = tile_of(ARG + 1, (a.i + 1) % N)});
+    compute(w, {.node = STEP});
+    if (STORES) store(w, {.dst = tile_of(ARG + 1, (a.i + 1) % N)});
   }
 };

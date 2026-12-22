@@ -1,22 +1,20 @@
-# TOGSim API 2.0.0
+# TOGSim API 2.1.0
 
 Every TOG, hand-written or compiler-emitted, includes `include/togsim.hpp`, which lowers each call to
 C ABI of `include/togsim_runtime.h` ([The TOG ABI](tog-abi.md#the-tog-abi)). A TOG is C++20 with
 no API macros and no `extern "C"`; build it with
 `g++ -std=c++20 -shared -fPIC -I<TOGSim>/include my_tog.cpp -o tog.so`. The API and the
-C ABI have one version, 2.0.0 ([version numbers](compatibility.md#version-numbers)), defined once
+C ABI have one version, 2.1.0 ([version numbers](compatibility.md#version-numbers)), defined once
 as `TOGSIM_VERSION_MAJOR`, `_MINOR`, `_PATCH` in `togsim_runtime.h`; togsim.hpp derives
-`togsim::API_MAJOR`, `API_MINOR`, `API_PATCH` (2, 0, 0), `togsim::API_VERSION` (`"2.0.0"`) and
-`togsim::VERSION` (the encoded `TOGSIM_VERSION`, `0x20000`) from it.
+`togsim::API_MAJOR`, `API_MINOR`, `API_PATCH` (2, 1, 0), `togsim::API_VERSION` (`"2.1.0"`) and
+`togsim::VERSION` (the encoded `TOGSIM_VERSION`, `0x20100`) from it.
 
 ## A TOG
 
-A TOG is one struct that derives from `togsim::Tog<itself>`, with a `static constexpr std::array
-buffers{...}`, an optional `static constexpr std::array attributes{...}` and a
-`void entry(Kernel&) const`.
+A TOG is one struct that derives from `togsim::Tog<itself>`, with an optional
+`static constexpr std::array attributes{...}` and a `void entry(Kernel&) const`.
 [`examples/hello/hello_tog.cpp`](tutorial.md#1-load-compute-store) is a complete one.
 
-- `buffers` lists every buffer id a call names.
 - `attributes` lists every [runtime attribute](#runtime-attributes) a work-item reads.
 - `entry` runs once and dispatches the work-items. A work-item function is a member
   `void f(Item&) const` or `void f(Item&, const Args&) const`, or, in generated code, a free
@@ -34,15 +32,14 @@ buffers{...}`, an optional `static constexpr std::array attributes{...}` and a
 | Type | Fields | What it is |
 |---|---|---|
 | `Elem` | `.bits`, `.kind` | An element type: `u8 i8 i16 f16 bf16 i32 f32 i64 f64`. The ABI sees only `bits`; `kind` tells f16 from bf16 and i32 from f32. `f32(64, 64)` is the bytes of 64 x 64 of them. |
-| `Buf` | `.id` | A buffer: an id below 1024 that a call fills, drains, reads or writes. It orders nothing (call order does) and has no size. A list of buffers is written `{A, B}`. |
 | `Dims` | | One to four extents or strides: `{64, 64}`, or `Dims(64, 64)`, the form generated code builds. |
 | `Desc` | `.ptr`, `.type`, `.offset`, `.dims`, `.strides`, `.offsets` | A DMA descriptor: `dims` elements of `type` from kernel argument `ptr` (its line of `tog_tensor_bytes.txt`), from `offset` elements in, placed by exactly one of `strides` (a dense tile, one stride per dim) and `offsets` (a gather or scatter); both default to none. [Where each element is](#where-a-dma-element-is). |
 | `Attribute` | `.id`, `.rank` | A [runtime attribute](#runtime-attributes): an `int64_t` scalar (`rank` 0) or array the functional run recorded per work-item key. Its extents are in each record, not here. |
-| `Offsets` | `.index`, `.values`, `.at` | The positions of a gather or scatter, one per tile element (of a box at least the tile): `values` is the [runtime attribute](#runtime-attributes) the functional run recorded them in, `at` (default none) the leading coordinates of the row this DMA takes, e.g. `Dims(j)` for the `j`-th call in a loop. `index` has no default (an `Offsets` without it does not compile) and is the spad buffer holding the index the positions were made from: the DMA reads it, so a load that fills it needs a full wait before the DMA. |
+| `Offsets` | `.values`, `.at` | The positions of a gather or scatter, one per tile element (of a box at least the tile): `values` is the [runtime attribute](#runtime-attributes) the functional run recorded them in, `at` (default none) the leading coordinates of the row this DMA takes, e.g. `Dims(j)` for the `j`-th call in a loop. |
 | `Node` | `.id`, `.count` | A compute node: node `id` of the kernel's `count`. |
 | `Semaphore` | | A byte counter, owned by the `Item` that made it: its loads add their bytes as their data arrives, its waits take bytes from it. It starts at 0. Only `semaphore(w)` makes one. |
 | `Args` | your own | A work-item's arguments: a struct of `int64_t` fields only, copied into the ABI's `iv`. |
-| `Counted<Args>` | `.spad`, `.args` | A dispatch under the kernel's next key, 0, 1, ... `.spad` is the most bytes per lane its work-item holds in the [scratchpad](tog-abi.md#buffers-and-the-scratchpad) at once. `Counted<void>` has `.spad` only. |
+| `Counted<Args>` | `.spad`, `.args` | A dispatch under the kernel's next key, 0, 1, ... `.spad` is the most bytes per lane its work-item holds in the [scratchpad](tog-abi.md#the-scratchpad) at once. `Counted<void>` has `.spad` only. |
 | `Keyed<Args>` | `.key`, `.spad`, `.args` | A dispatch that names its own key. The key names the work-item in messages and selects its [runtime attribute records](tog-abi.md#runtime-attributes); it does not choose a core. `Keyed<void>` has `.key` and `.spad`. A TOG with attributes dispatches only so. `.key` and `.spad` have no default: a dispatch without either does not compile. |
 | `Kernel` | | What `entry` gets; `shape` and `dispatch` take it. Not copyable. |
 | `Item` | | One run of one work-item body. Not copyable. |
@@ -51,11 +48,11 @@ buffers{...}`, an optional `static constexpr std::array attributes{...}` and a
 
 | Call | Lowers to | What it does |
 |---|---|---|
-| `load(w, {.src, .dst, .sem})` | `togsim_dma` | DRAM to spad: `src` into buffer `dst`, adding its [bytes](#loads-and-waits) to `.sem` (no default) as its data arrives. It issues and the work-item goes on: the next call issues while its data is on the way. `dst` is read only after a full wait on `.sem`. |
+| `load(w, {.src, .sem})` | `togsim_dma` | DRAM to spad: `src`, adding its [bytes](#loads-and-waits) to `.sem` (no default) as its data arrives. It issues and the work-item goes on: the next call issues while its data is on the way. A full wait on `.sem` holds the work-item until it has arrived. |
 | `Semaphore s = semaphore(w)` | | A new semaphore at 0, ABI sem id 1, 2, ... in the work-item's creation order. |
 | `wait(w, {.sem, .bytes, .consume})` | `togsim_memory_barrier` | Blocks the work-item until `.sem` counts `.bytes`, then takes `.consume` from it. `.bytes` defaults to every byte loaded on `.sem` and not yet consumed (the full wait), `.consume` to `.bytes`. |
-| `compute(w, {.node, .variant, .reads, .writes})` | `togsim_compute` | One compute at [row](#rows-node-and-variant) `node.id + node.count * variant` of the cycle and unit tables. `.variant` defaults to 0, `.reads` and `.writes` to `{}`. It blocks the work-item: the next call issues once it has finished. |
-| `store(w, {.src, .dst})` | `togsim_dma` | Spad to DRAM: buffer `src` into `dst`. It issues and the work-item goes on; a compute called before it has finished by then. |
+| `compute(w, {.node, .variant})` | `togsim_compute` | One compute at [row](#rows-node-and-variant) `node.id + node.count * variant` of the cycle and unit tables. `.variant` defaults to 0. It blocks the work-item: the next call issues once it has finished. |
+| `store(w, {.dst})` | `togsim_dma` | Spad to DRAM: into `dst`. It issues and the work-item goes on; a compute called before it has finished by then. |
 | `dispatch<&X::f>(k, {.spad = n, .args = Args{...}})`, `{.spad = n}` | `togsim_dispatch` | One work-item stating `n` bytes per lane of spad, under the next key: 0, 1, ... A negative `n` is refused. |
 | `dispatch<&X::f>(k, {.key = key, .spad = n, .args = Args{...}})`, `{.key = key, .spad = n}` | `togsim_dispatch` | One work-item under `key`. A kernel uses keyed or counted dispatch, not both. |
 | `per_lane(bytes, lanes)` | | `bytes` spread over `lanes` lanes, rounded up: a `.spad` from a byte count. |
@@ -65,7 +62,7 @@ buffers{...}`, an optional `static constexpr std::array attributes{...}` and a
 | `int64_t v = scalar(w, A)` | `togsim_runtime_attribute` | The value of scalar attribute `A` (rank 0) recorded for `w`'s key. |
 | `int64_t v = element(w, A, i, ...)` | `togsim_runtime_attribute` | Element `i, ...` of array attribute `A`: one index per rank, each in `[0, extent)`. |
 | `int64_t n = extent(w, A, d)` | `togsim_runtime_attribute` | Extent `d` (`0 <= d < rank`) of `A` as `w`'s record has it. |
-| `static const bool tog = register_tog<entry>({A, B})` | | Generated code only, in place of `Tog<X>`: registers the free function `void entry(Kernel&)` and checks the buffer list. `register_tog<entry>({A, B}, {ATTR0, ATTR1})` registers an attribute list too. |
+| `static const bool tog = register_tog<entry>()` | | Generated code only, in place of `Tog<X>`: registers the free function `void entry(Kernel&)`. `register_tog<entry>({ATTR0, ATTR1})` registers an attribute list too. |
 
 ## Where a DMA element is
 
@@ -87,15 +84,14 @@ takes the leading corner of its row's box.
 
 An embedding lookup gathers rows `ids[0..127]` of a `[vocab, 64]` f32 table: a 128 x 64 tile, the
 functional run recording V[64 r + c] = 64 ids[r] + c (a `[128, 64]` record), the ids loaded into
-the spad as `IDS` and fully waited before the gather:
+the spad and fully waited before the gather:
 
 ```text
 static constexpr Attribute ROWS{.id = 0, .rank = 2};
-    load(w, {.src = {.ptr = 1, .type = i32, .offset = 0, .dims = {128}, .strides = {1}}, .dst = IDS, .sem = s});
+    load(w, {.src = {.ptr = 1, .type = i32, .offset = 0, .dims = {128}, .strides = {1}}, .sem = s});
     wait(w, {.sem = s});
-    load(w, {.src = {.ptr = 0, .type = f32, .offset = 0, .dims = {128, 64},
-                     .offsets = Offsets{.index = IDS, .values = ROWS}},
-             .dst = TABLE_ROWS, .sem = s});
+    load(w, {.src = {.ptr = 0, .type = f32, .offset = 0, .dims = {128, 64}, .offsets = Offsets{.values = ROWS}},
+             .sem = s});
 ```
 
 ## Rows: Node and variant
@@ -114,12 +110,13 @@ every byte loaded on `s` and not yet consumed and consumes them, so a load right
 wait has its data before the next call, and loads that share one wait are in flight together.
 Later loads may add to `s` again ([example](tutorial.md#2-loads-and-a-wait)).
 
-- **A buffer a load fills is read only after a full wait** on that load's semaphore, called after
-  the load: a wait whose `.bytes` are every byte loaded on the semaphore and not yet consumed. A
-  gather or scatter reads its `offsets.index`, as a compute reads its `.reads`.
+- **Loaded data is used only after a full wait** on its load's semaphore, called after the load: a
+  wait whose `.bytes` are every byte loaded on the semaphore and not yet consumed. A compute or a
+  store that uses the data comes after it, and so does a gather or scatter whose positions were made
+  from a loaded index. TOGSim is not told what a call reads and does not check this: whoever makes
+  the TOG sees to it ([the rules nothing checks](tog-abi.md#how-togsim-runs-a-tog)).
 - **A partial wait**, `.bytes` less than that, holds the work-item only until that many bytes have
-  arrived. It is allowed on a semaphore whose loads all fill one buffer, and that buffer is read
-  only after a later full wait.
+  arrived; which of the semaphore's loads they are of, the semaphore does not say.
 - **`.consume`** is 0 to `.bytes`. A wait that consumes less leaves the rest to the next wait on the
   semaphore, which may then have no load before it.
 - **At its end a work-item's waited semaphores are at 0:** every byte loaded on a semaphore it waited
@@ -127,7 +124,7 @@ Later loads may add to `s` again ([example](tutorial.md#2-loads-and-a-wait)).
 - A wait for more bytes than the semaphore can still count, or for none, is refused. A work-item
   makes up to 64 semaphores.
 
-TOGSim checks these as it builds each work-item, before the work-item runs
+TOGSim checks the last three as it builds each work-item, before the work-item runs
 ([the refusals](tog-abi.md#what-gets-a-run-refused)); togsim.hpp computes the defaults.
 
 ## Runtime attributes
@@ -137,7 +134,7 @@ a tensor, a trip count, a block table, the index tile of a gather. The run recor
 program as int64 **records**, keyed by the work-item's dispatch key and the attribute's id; TOGSim
 loads them before it simulates ([files and checks](tog-abi.md#runtime-attributes)).
 
-- Declare each as `Attribute{.id, .rank}` in `attributes` (generated code: the second list of
+- Declare each as `Attribute{.id, .rank}` in `attributes` (generated code: the list of
   `register_tog`). Ids are exactly 0 to n - 1, each once, at most 64; ranks are 0 to 8.
 - A TOG with attributes dispatches every work-item with `.key`, the key the run recorded it under;
   a gridless one uses `{.key = 0}`.
@@ -158,7 +155,7 @@ static constexpr std::array attributes{N, BLOCKS};
     const int64_t trips = scalar(w, N);
     for (int64_t j = 0; j < trips; ++j) {
       const int64_t block = element(w, BLOCKS, j);
-      load(w, {.src = {.ptr = 0, .type = f32, .offset = block * T * T, .dims = {T, T}, .strides = {T, 1}}, .dst = IN,
+      load(w, {.src = {.ptr = 0, .type = f32, .offset = block * T * T, .dims = {T, T}, .strides = {T, 1}},
                .sem = ready});
       wait(w, {.sem = ready});
 ```
@@ -176,18 +173,17 @@ functions, `static void tog_work_item(togsim::Item&, WorkItemArgs)` and
 generated code takes, written for this page, not taken from a compiler's output:
 
 ```text
-static const togsim::Buf BUF1 = {.id = 1};
 static const togsim::Node NODE1 = {.id = 1, .count = 3};
 static const togsim::Attribute ATTR0 = {.id = 0, .rank = 0};
   togsim::Semaphore v30 = togsim::semaphore(v1);
   togsim::Desc v34 = togsim::Desc(0, togsim::f32, v31, v32, v33);
-  togsim::load(v1, togsim::Load(v34, BUF1, v30));
+  togsim::load(v1, togsim::Load(v34, v30));
   togsim::wait(v1, togsim::Wait(v30, v35, 0));
   togsim::wait(v1, togsim::Wait(v30));
-  togsim::compute(v1, {.node = NODE1, .variant = 1, .reads = {BUF0, BUF1}, .writes = {BUF0}});
+  togsim::compute(v1, {.node = NODE1, .variant = 1});
   int64_t v12 = togsim::scalar(v1, ATTR0);
-  togsim::Desc v40 = togsim::Desc(1, togsim::f32, v38, v32, togsim::Dims(), togsim::Offsets(BUF2, ATTR1, togsim::Dims(v20)));
-static const bool tog = togsim::register_tog<tog_entry>({BUF0, BUF1}, {ATTR0, ATTR1});
+  togsim::Desc v40 = togsim::Desc(1, togsim::f32, v38, v32, togsim::Dims(), togsim::Offsets(ATTR1, togsim::Dims(v20)));
+static const bool tog = togsim::register_tog<tog_entry>({ATTR0, ATTR1});
 ```
 
 ## Refusals
@@ -219,7 +215,6 @@ A rule broken at compile time stops the build; these messages need a word:
 | Message | Cause |
 |---|---|
 | `a TOG struct has a member void entry(togsim::Kernel&) const` | `entry` missing, or with another signature. |
-| `non-constant condition for static assertion`, quoting the broken rule's `fail_("...")` line | A `buffers` entry has an id outside 0..1023 or a duplicate id. |
 | `no matching function for call to 'dispatch<...>(togsim::{anonymous}::Kernel&, <brace-enclosed initializer list>)'` | A dispatch without `.spad` (or a keyed one without `.key`). |
 | `a work-item's arguments are a struct of int64_t fields` | `Args` is not an aggregate, or its size or alignment is not that of `int64_t` fields (an `int32_t` field, say). Field types are not checked: a lone `double` passes. |
 | `non-constant condition for static assertion`, quoting `fail_("an attribute id outside 0..127")`, `fail_("attribute ids are not 0..n-1 once each")` or `fail_("an attribute of rank outside 0..8")` | An `attributes` entry breaks a [declaration rule](#runtime-attributes). Through `register_tog` the same rules are checked when the `.so` is loaded, and print `togsim.hpp: <rule>`. |

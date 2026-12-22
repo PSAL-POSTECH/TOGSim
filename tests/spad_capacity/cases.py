@@ -7,7 +7,7 @@ from togtest import MIB, REPO, Case, spad_per_lane, write_table
 TOG = "work_item_tog.cpp"
 KB = 1024
 LANE = 1 * KB                                     # the lane's spad of every case but the shipped tpuv6e
-BODY = "L(1); C({1}, {2}); S(2)"                  # a 16 KB load, a compute, a 16 KB store
+BODY = "L(1); C(); S(2)"                          # a 16 KB load, a compute, a 16 KB store
 SIZES = (0, 16 * KB, 16 * KB)
 TIMEOUT_S = 60
 

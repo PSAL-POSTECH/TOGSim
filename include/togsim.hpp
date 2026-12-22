@@ -23,7 +23,6 @@ namespace togsim {
 inline constexpr int API_MAJOR = TOGSIM_VERSION_MAJOR, API_MINOR = TOGSIM_VERSION_MINOR, API_PATCH = TOGSIM_VERSION_PATCH;
 inline constexpr char API_VERSION[] = TOGSIM_VERSION_STRING;
 inline constexpr int32_t VERSION = TOGSIM_VERSION;
-inline constexpr int32_t MAX_BUFFERS = 1024;
 inline constexpr int32_t MAX_RUNTIME_ATTRIBUTES = TOGSIM_MAX_RUNTIME_ATTRIBUTES;
 inline constexpr int32_t MAX_ATTRIBUTE_RANK = TOGSIM_MAX_ATTRIBUTE_RANK;
 }  // namespace togsim
@@ -66,12 +65,6 @@ struct Elem {
 };
 constexpr Elem u8{8, 0}, i8{8, 1}, i16{16, 2}, f16{16, 3}, bf16{16, 4}, i32{32, 5}, f32{32, 6}, i64{64, 7}, f64{64, 8};
 
-// A buffer: an id that names what a call fills, drains, reads or writes; TOGSim checks that a loaded buffer is read
-// only after a full wait on its load's semaphore. It has no size: a work-item's spad is its dispatch's `.spad`.
-struct Buf {
-  int64_t id;
-};
-
 // One to four extents or strides: {tm, tk}, or Dims(tm, tk).
 struct Dims {
   int64_t v[4]{};
@@ -96,15 +89,8 @@ struct Attribute {
 // is recorded by the functional run, and its row `at` (leading coordinates, e.g. Dims(j) for the j-th call of a loop)
 // holds a box of extents E (its last dims.n extents, each at least the tile's dim): element i of the tile takes the
 // box's entry e_E(i) = sum_k i_k * prod_{j>k} E_j, so a tile smaller than the box (a loop's short tail) takes its
-// leading corner. `index` is the spad buffer holding the index
-// those positions were made from: the DMA reads it, so a load that fills it needs a full wait before this DMA.
+// leading corner.
 struct Offsets {
-  // A Buf with no default: an Offsets without `.index` does not compile.
-  struct Index {
-    Buf buf;
-    constexpr Index(Buf b) : buf(b) {}
-  };
-  Index index;
   Attribute values;
   Dims at = Dims();
 };
@@ -241,15 +227,6 @@ struct Ops_ {
   }
 };
 
-inline std::vector<int64_t> ids_(const std::vector<Buf>& bufs) {
-  std::vector<int64_t> ids;
-  for (const Buf& b : bufs) {
-    if (b.id < 0 || b.id >= MAX_BUFFERS) fail_("a buffer id outside 0..1023");
-    ids.push_back(b.id);
-  }
-  return ids;
-}
-
 inline int64_t elements_(const Dims& d) {
   int64_t e = 1;
   for (int32_t i = 0; i < d.n; ++i) e *= d.v[i];
@@ -348,8 +325,7 @@ inline std::vector<int64_t> positions_(Item& w, const Desc& d) {
   return positions;
 }
 
-inline void dma_(Item& w, int32_t dir, const Desc& at, uint64_t sem, Buf buf) {
-  const int64_t id = ids_({buf})[0];
+inline void dma_(Item& w, int32_t dir, const Desc& at, uint64_t sem) {
   if (at.dims.n < 1) fail_("a DMA with no dims");
   if (at.offsets && at.strides.n != 0) fail_("a DMA gives both strides and offsets");
   if (!at.offsets && at.strides.n == 0) fail_("a DMA gives neither strides nor offsets");
@@ -357,44 +333,42 @@ inline void dma_(Item& w, int32_t dir, const Desc& at, uint64_t sem, Buf buf) {
   if (at.type.bits < 8 || at.type.bits % 8) fail_("a DMA's descriptor has no byte-sized element type");
   if (!at.offsets) {
     togsim_dma(Ops_::ctx(w), dir, at.ptr, (uint64_t)at.offset, at.dims.n, at.dims.v, at.strides.v, at.type.bits,
-               sem, id, nullptr, 0, -1);
+               sem, nullptr, 0);
     return;
   }
   // Indirect: every stride 0, each element's position its offset past `offset`.
-  const int64_t index = ids_({at.offsets->index.buf})[0];
   const std::vector<int64_t> positions = positions_(w, at);
   const int64_t zeros[4] = {};
-  togsim_dma(Ops_::ctx(w), dir, at.ptr, (uint64_t)at.offset, at.dims.n, at.dims.v, zeros, at.type.bits, sem, id,
-             positions.data(), (int64_t)positions.size(), index);
+  togsim_dma(Ops_::ctx(w), dir, at.ptr, (uint64_t)at.offset, at.dims.n, at.dims.v, zeros, at.type.bits, sem,
+             positions.data(), (int64_t)positions.size());
 }
 
 // A new semaphore, at 0: load(w, {..., .sem = s}) adds its bytes to it, wait(w, {.sem = s}) waits for them.
 inline Semaphore semaphore(Item& w) { return Ops_::make(w); }
 
-// DRAM -> spad: `src` into `dst`, adding togsim_bytes(its elements, its type's bits) to `sem` as its data arrives. It
-// issues in call order and does not hold the work-item: the next call issues while its data is on the way. A full
-// wait on `sem` holds the work-item until its data has arrived, and `dst` is read only after one.
+// DRAM -> spad: `src`, adding togsim_bytes(its elements, its type's bits) to `sem` as its data arrives. It issues in
+// call order and does not hold the work-item: the next call issues while its data is on the way. A full wait on `sem`
+// holds the work-item until its data has arrived.
 struct Load {
   Desc src;
-  Buf dst;
   Semaphore sem;
 };
 inline void load(Item& w, const Load& l) {
   Ops_::add(w, l.sem, togsim_bytes(elements_(l.src.dims), l.src.type.bits));
-  dma_(w, TOGSIM_DMA_LOAD, l.src, Ops_::id(l.sem), l.dst);
+  dma_(w, TOGSIM_DMA_LOAD, l.src, Ops_::id(l.sem));
 }
 
-// spad -> DRAM: `src` into `dst`. It issues in call order and does not hold the work-item: a compute before it that
-// wrote `src` has finished, as every compute holds the work-item until it finishes.
+// spad -> DRAM: into `dst`. It issues in call order and does not hold the work-item: a compute before it has
+// finished, as every compute holds the work-item until it finishes.
 struct Store {
-  Buf src;
   Desc dst;
 };
-inline void store(Item& w, const Store& s) { dma_(w, TOGSIM_DMA_STORE, s.dst, 0, s.src); }
+inline void store(Item& w, const Store& s) { dma_(w, TOGSIM_DMA_STORE, s.dst, 0); }
 
 // Holds the work-item's next call until `sem` counts `bytes`, then takes `consume` from it. `bytes` defaults to every
-// byte loaded on `sem` and not yet consumed (the full wait, which a read of the loaded buffers needs), `consume` to
-// `bytes`; later loads may add to `sem` again.
+// byte loaded on `sem` and not yet consumed (the full wait: every load on `sem` so far has arrived), `consume` to
+// `bytes`; later loads may add to `sem` again. TOGSim does not know what a call reads: a call that uses loaded data
+// comes after a wait for it, which is for the TOG's author to see to.
 struct Wait {
   Semaphore sem;
   std::optional<int64_t> bytes = std::nullopt;
@@ -408,21 +382,17 @@ inline void wait(Item& w, const Wait& x) {
 }
 
 // A compute of `node` at row `node.id + node.count * variant` of the cycle and unit tables (a short last tile, or
-// one of gem5's calls); it reads `reads` and writes `writes`. It holds its work-item until it finishes: the next call
-// issues after its cycles. Another work-item's calls go on meanwhile, and its computes wait for this one.
+// one of gem5's calls). It holds its work-item until it finishes: the next call issues after its cycles. Another
+// work-item's calls go on meanwhile, and its computes wait for this one.
 struct Compute {
   Node node;
   int64_t variant = 0;
-  std::vector<Buf> reads = {};
-  std::vector<Buf> writes = {};
 };
 inline void compute(Item& w, const Compute& c) {
   if (c.node.id >= c.node.count) fail_("a Node whose id is not below its count");
   if (c.variant < 0) fail_("a negative variant");
   const uint64_t row = c.node.id + (uint64_t)c.variant * c.node.count;
-  const std::vector<int64_t> reads = ids_(c.reads), writes = ids_(c.writes);
-  togsim_compute(Ops_::ctx(w), row, 0, 0, nullptr, reads.empty() ? nullptr : reads.data(), (int32_t)reads.size(),
-                 writes.empty() ? nullptr : writes.data(), (int32_t)writes.size());
+  togsim_compute(Ops_::ctx(w), row);
 }
 
 // The kernel's shape: tog_shape_args.txt's N values, else `example`. The first `extents` (default all) must be at least
@@ -580,16 +550,6 @@ void dispatch(Kernel& k, const Keyed<args_of_<F>>& d) {
 using EntryFn_ = void (*)(EmitCtx*, int64_t*, int32_t);
 EntryFn_ entry_ = nullptr;
 
-// A TOG's buffer list: ids from 0 below MAX_BUFFERS, each once.
-constexpr bool buffers_ok_(const Buf* bufs, std::size_t n) {
-  for (std::size_t i = 0; i < n; ++i) {
-    if (bufs[i].id < 0 || bufs[i].id >= MAX_BUFFERS) fail_("a buffer id outside 0..1023");
-    for (std::size_t j = 0; j < i; ++j)
-      if (bufs[j].id == bufs[i].id) fail_("two buffers with one id");
-  }
-  return true;
-}
-
 // A TOG's attribute list: ids exactly 0..n-1, each once, of rank 0 to MAX_ATTRIBUTE_RANK.
 constexpr bool attributes_ok_(const Attribute* attrs, std::size_t n) {
   for (std::size_t i = 0; i < n; ++i) {
@@ -615,11 +575,10 @@ void run_free_entry_(EmitCtx* c, int64_t* shape, int32_t n) {
   Ops_::run_kernel(c, shape, n, [](Kernel& k) { Entry(k); });
 }
 
-// For generated code, which has no base classes: static const bool tog = register_tog<entry>({Buf{...}, ...}), and
-// register_tog<entry>({Buf{...}, ...}, {Attribute{...}, ...}) for a TOG that reads runtime attributes.
+// For generated code, which has no base classes: static const bool tog = register_tog<entry>(), and
+// register_tog<entry>({Attribute{...}, ...}) for a TOG that reads runtime attributes.
 template <void (*Entry)(Kernel&)>
-bool register_tog(std::initializer_list<Buf> bufs, std::initializer_list<Attribute> attrs = {}) {
-  buffers_ok_(bufs.begin(), bufs.size());
+bool register_tog(std::initializer_list<Attribute> attrs = {}) {
   attributes_ok_(attrs.begin(), attrs.size());
   return register_(run_free_entry_<Entry>, attrs.begin(), attrs.size());
 }
@@ -642,15 +601,13 @@ template <class T>
 bool register_struct_() {
   static_assert(std::is_same_v<decltype(&T::entry), void (T::*)(Kernel&) const>,
                 "a TOG struct has a member void entry(togsim::Kernel&) const");
-  static_assert(buffers_ok_(T::buffers.data(), T::buffers.size()), "the TOG struct's buffers");
   constexpr const auto& attrs = attributes_of_<T>();
   static_assert(attributes_ok_(attrs.data(), attrs.size()), "the TOG struct's attributes");
   return register_(run_struct_entry_<T>, attrs.data(), attrs.size());
 }
 
-// Derive the TOG's struct from Tog<itself>: loading the .so registers its entry, checks its buffers' ids and fills
-// the attribute table from its optional `attributes`. One TOG per .so, in one .cpp: the header
-// defines the ABI's symbols.
+// Derive the TOG's struct from Tog<itself>: loading the .so registers its entry and fills the attribute table from
+// its optional `attributes`. One TOG per .so, in one .cpp: the header defines the ABI's symbols.
 template <class T>
 struct Tog {
  private:

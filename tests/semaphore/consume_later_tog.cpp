@@ -1,5 +1,5 @@
-// Load A (BYTES bytes) on sem 3, wait for it consuming nothing, A = f(A) in place (tile 0, long), wait for it again
-// consuming it all, then a store reads A. The second wait has no load since the first: its bytes are on the
+// Load A (BYTES bytes) on sem 3, wait for it consuming nothing, a compute (tile 0, long), wait for it again
+// consuming it all, then a store. The second wait has no load since the first: its bytes are on the
 // semaphore already, so it finishes when it issues, after the compute, and the store follows f.
 // -DSECOND_WAIT_BYTES=<n> asks the second wait for n bytes; -DFIRST_CONSUME=<n> makes the first wait consume n.
 #include "togsim_runtime.h"
@@ -15,12 +15,11 @@
 static void tile(EmitCtx* ctx, int64_t* iv, int32_t n_iv) {
   (void)iv; (void)n_iv;
   const int64_t dims[2] = {8, 16}, st[2] = {16, 1};
-  const int64_t a[1] = {1};
-  togsim_dma(ctx, 0, 0, 0, 2, dims, st, 32, 3, a[0], nullptr, 0, -1);
+  togsim_dma(ctx, 0, 0, 0, 2, dims, st, 32, 3, nullptr, 0);
   togsim_memory_barrier(ctx, 3, BYTES, FIRST_CONSUME);
-  togsim_compute(ctx, 0, 0, 0, nullptr, a, 1, a, 1);
+  togsim_compute(ctx, 0);
   togsim_memory_barrier(ctx, 3, SECOND_WAIT_BYTES, SECOND_WAIT_BYTES);
-  togsim_dma(ctx, 1, 1, 0, 2, dims, st, 32, 0, a[0], nullptr, 0, -1);
+  togsim_dma(ctx, 1, 1, 0, 2, dims, st, 32, 0, nullptr, 0);
 }
 
 extern "C" void togsim_kernel(EmitCtx* ctx, int64_t* shape_args, int32_t n_shape_args) {

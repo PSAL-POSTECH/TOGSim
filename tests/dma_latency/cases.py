@@ -11,8 +11,8 @@ TESTS = Path(__file__).resolve().parents[1]
 WORK_ITEM = TESTS / "spad_capacity" / "work_item_tog.cpp"
 BARRIER = TESTS / "semaphore" / "barrier_waits_both_loads_tog.cpp"
 L = 1000
-LOAD_READ = "L(1); C({1}, {})"
-LOAD_COMPUTE_STORE = "L(1); C({1}, {2}); S(2)"
+LOAD_READ = "L(1); C()"
+LOAD_COMPUTE_STORE = "L(1); C(); S(2)"
 SIMPLE_DRAM = dict(dram_type="simple", dram_latency=100, ramulator_config_path=None)
 
 

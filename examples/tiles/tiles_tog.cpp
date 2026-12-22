@@ -1,12 +1,10 @@
 // A tiled kernel: an M x N grid of work-items, M and N read from tog_shape_args.txt. Work-item (m, n) loads its own
 // 64x64 tile of tensor 0, computes on it (every work-item runs tile 0 of the cycle table) and stores it to tensor 1.
-// Each states its spad: IN and OUT, 2 x 16384 bytes over tpuv6e's 128 lanes.
+// Each states its spad: the tile it loads and the one it stores, 2 x 16384 bytes over tpuv6e's 128 lanes.
 #include "togsim.hpp"
 using namespace togsim;
 
 struct Tiles : Tog<Tiles> {
-  static constexpr Buf IN{.id = 1}, OUT{.id = 2};
-  static constexpr std::array buffers{IN, OUT};
   static constexpr int64_t SPAD = per_lane(2 * f32(64, 64), 128);
   static constexpr Node STEP{.id = 0, .count = 1};
 
@@ -25,10 +23,9 @@ struct Tiles : Tog<Tiles> {
   void body(Item& w, const Cell& c) const {
     Semaphore ready = semaphore(w);
     const int64_t at = (c.m * c.N + c.n) * 64 * 64;
-    load(w, {.src = {.ptr = 0, .type = f32, .offset = at, .dims = {64, 64}, .strides = {64, 1}}, .dst = IN,
-             .sem = ready});
+    load(w, {.src = {.ptr = 0, .type = f32, .offset = at, .dims = {64, 64}, .strides = {64, 1}}, .sem = ready});
     wait(w, {.sem = ready});
-    compute(w, {.node = STEP, .reads = {IN}, .writes = {OUT}});
-    store(w, {.src = OUT, .dst = {.ptr = 1, .type = f32, .offset = at, .dims = {64, 64}, .strides = {64, 1}}});
+    compute(w, {.node = STEP});
+    store(w, {.dst = {.ptr = 1, .type = f32, .offset = at, .dims = {64, 64}, .strides = {64, 1}}});
   }
 };

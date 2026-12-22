@@ -37,7 +37,8 @@ the order its body calls them:
 - a wait blocks the work-item until its semaphore counts the bytes it waits for: by default every
   byte loaded on it, so until the data of its loads has arrived;
 - loads and stores are asynchronous: each issues and the work-item goes on, and a load's data is
-  read only after a full wait on its semaphore (TOGSim refuses a read before it);
+  used only after a full wait on its semaphore (the TOG's author sees to that: TOGSim does not know
+  what a call reads);
 - the two work-items in flight on a core take turns at its issue slot and share its one compute
   unit: while one is blocked, the other's instructions issue.
 
@@ -52,14 +53,13 @@ gemm:    load A, wait | load B, wait | compute (tile_id 0) |
          compute (tile_id 1) | store
 ```
 
-Six terms carry the rest of these pages; the [glossary](glossary.md#glossary) has the others.
+Five terms carry the rest of these pages; the [glossary](glossary.md#glossary) has the others.
 
 | Term | Meaning |
 |---|---|
 | TOG | A shared object (`tog.so`) whose calls are one kernel's DMAs, computes and barriers. |
 | work-item | One `dispatch`: the unit of parallelism. The log calls it a tile: `TILE_SCHEDULED`, `tile=N`. |
 | DMA, data tile | A DMA is a transfer between DRAM and a core's scratchpad: a load (`MOVIN` in the log) or a store (`MOVOUT`). The block of a tensor it moves is a data tile. |
-| buffer | A small integer id that DMAs fill and drain and computes read and write. It orders nothing (call order does) and has no size; the dispatch states the work-item's spad. |
 | compute tile, `tile_id` | A kind of compute: a row of the cycle table. Many `compute` calls can name the same one. |
 | cycle table, unit table | Per `tile_id`: how many cycles the compute takes, and what each hardware unit did during it. You supply both. |
 
@@ -72,8 +72,6 @@ Six terms carry the rest of these pages; the [glossary](glossary.md#glossary) ha
 using namespace togsim;
 
 struct Hello : Tog<Hello> {
-  static constexpr Buf IN{.id = 1}, OUT{.id = 2};
-  static constexpr std::array buffers{IN, OUT};
   static constexpr int64_t SPAD = per_lane(2 * f32(64, 64), 128);
   static constexpr Node STEP{.id = 0, .count = 1};
   static constexpr Desc SRC{.ptr = 0, .type = f32, .offset = 0, .dims = {64, 64}, .strides = {64, 1}};
@@ -83,28 +81,28 @@ struct Hello : Tog<Hello> {
 
   void body(Item& w) const {
     Semaphore ready = semaphore(w);
-    load(w, {.src = SRC, .dst = IN, .sem = ready});
+    load(w, {.src = SRC, .sem = ready});
     wait(w, {.sem = ready});
-    compute(w, {.node = STEP, .reads = {IN}, .writes = {OUT}});
-    store(w, {.src = OUT, .dst = DST});
+    compute(w, {.node = STEP});
+    store(w, {.dst = DST});
   }
 };
 ```
 
 Read it from the top down:
 
-- **`buffers`** lists every buffer id a call names: 1 and 2.
 - **`SPAD`** is what the dispatch states as `.spad`: the most bytes per lane the work-item holds
-  in the scratchpad at once, here IN and OUT, 2 x 16384 bytes over tpuv6e's 128 lanes, 256.
+  in the scratchpad at once, here the loaded tile and the computed one, 2 x 16384 bytes over
+  tpuv6e's 128 lanes, 256.
 - **`STEP`** is compute node 0 of 1. A compute takes row `id + count * variant` of the cycle
   table; with the default variant 0, row 0.
 - **`SRC`, `DST`** are DMA descriptors: tensor argument `ptr` (its line of `tog_tensor_bytes.txt`),
   64 x 64 `f32` elements from element 0, rows 64 apart: one contiguous block.
 - **`entry`** runs once and dispatches the one work-item, **`body`**, with its `.spad`: four instructions, a load
-  into buffer 1 that adds its bytes to the semaphore `ready`, a wait for them, a compute from 1 into 2, a store of
-  2. A load does not hold the work-item; its wait does, until the data has arrived.
+  that adds its bytes to the semaphore `ready`, a wait for them, a compute and a store. A load does not hold the
+  work-item; its wait does, until the data has arrived.
 
-[The TOGSim API](tog-api.md#togsim-api-200) lists every call and field.
+[The TOGSim API](tog-api.md#togsim-api-210) lists every call and field.
 
 Three small files stand beside the source:
 
@@ -193,16 +191,16 @@ loads in flight and wait for them together.
 
 ```cpp
     Semaphore ab = semaphore(w);
-    load(w, {.src = LHS, .dst = A, .sem = ab});
+    load(w, {.src = LHS, .sem = ab});
 #if defined(WAIT_EACH)
     wait(w, {.sem = ab});
 #endif
-    load(w, {.src = RHS, .dst = B, .sem = ab});
+    load(w, {.src = RHS, .sem = ab});
     wait(w, {.sem = ab});
 ```
 
-In the log the `wait` is a barrier, `MEMORY_BAR`; the compute after it, which reads buffers 1 and
-2, issues once the barrier has finished.
+In the log the `wait` is a barrier, `MEMORY_BAR`; the compute after it, which uses both operands,
+issues once the barrier has finished.
 
 ```bash
 examples/run.sh async_barrier
@@ -270,8 +268,8 @@ Three things are new:
 - **Cores.** The TOG never names a core: TOGSim binds work-items to cores round-robin, in dispatch
   order.
 
-All eight work-items run compute tile 0, so the cycle table still has one row. They also all use
-buffer ids 1 and 2: buffer ids are local to a work-item, so these are sixteen separate buffers.
+All eight work-items run compute tile 0, so the cycle table still has one row. Each makes its own
+semaphore: a semaphore belongs to the work-item that made it.
 
 ```bash
 examples/run.sh tiles
@@ -319,23 +317,21 @@ The script's last run halves the DRAM channels;
 
 ```cpp
     for (int64_t k = 0; k < K; k++) {
-      load(w, {.src = {.ptr = 0, .type = f32, .offset = k * T, .dims = {T, T}, .strides = {K * T, 1}}, .dst = A,
-               .sem = ready});
+      load(w, {.src = {.ptr = 0, .type = f32, .offset = k * T, .dims = {T, T}, .strides = {K * T, 1}}, .sem = ready});
       wait(w, {.sem = ready});
-      load(w, {.src = {.ptr = 1, .type = f32, .offset = k * T * T, .dims = {T, T}, .strides = {T, 1}}, .dst = B,
-               .sem = ready});
+      load(w, {.src = {.ptr = 1, .type = f32, .offset = k * T * T, .dims = {T, T}, .strides = {T, 1}}, .sem = ready});
       wait(w, {.sem = ready});
-      compute(w, {.node = MAC, .reads = {A, B, ACC}, .writes = {ACC}});
+      compute(w, {.node = MAC});
     }
-    compute(w, {.node = EPILOGUE, .reads = {ACC}, .writes = {OUT}});
-    store(w, {.src = OUT, .dst = {.ptr = 2, .type = f32, .offset = 0, .dims = {T, T}, .strides = {T, 1}}});
+    compute(w, {.node = EPILOGUE});
+    store(w, {.dst = {.ptr = 2, .type = f32, .offset = 0, .dims = {T, T}, .strides = {T, 1}}});
 ```
 
 **Two kinds of compute and an accumulator.** Each step loads a data tile of A and one of B and
-runs compute tile 0, a multiply-accumulate (`MAC`, node 0 of 2). That compute lists `ACC`, buffer 3,
-in both `.reads` and `.writes`: it updates the buffer in place. The compute blocks the
+runs compute tile 0, a multiply-accumulate (`MAC`, node 0 of 2), which updates the accumulator in
+the scratchpad. The compute blocks the
 work-item, so the next step's loads issue once it has finished. A last compute, `EPILOGUE`, compute
-tile 1, turns the accumulator into the output buffer 4, which is stored. The loads here take data tiles
+tile 1, turns the accumulator into the output, which is stored. The loads here take data tiles
 out of larger tensors: A is 64 x 128 elements, so a data tile of A has `strides = {128, 1}` and
 step `k` starts at element offset `k * 64`.
 
@@ -448,7 +444,7 @@ simulated. For example:
 exit 1
 ```
 
-The script prints 15 refusals; the [refusal table](tog-abi.md#what-gets-a-run-refused) lists each with its
+The script prints 14 refusals; the [refusal table](tog-abi.md#what-gets-a-run-refused) lists each with its
 cause and its fix.
 
 **Said, but not refused.** Two mistakes still run to the end with exit 0, and TOGSim names them in
@@ -465,8 +461,13 @@ takes 2436 cycles.
 [warning] [TOGSim] TOG examples/mistakes/TENSOR_PAST_LIST.so: its DMAs name arg_id 2, and tog_tensor_bytes.txt lists 2 tensor(s): those DMAs are addressed from base 0
 ```
 
-**Valid, with another meaning.** `CONSUMER_FIRST` calls the store before the compute that writes
-its buffer: the store issues in its call order, at cycle 1012, before that compute, and nothing
+`NO_WAIT` is a third: it leaves out the load's wait, so the compute issues while the load's data
+is on the way. TOGSim does not know that the compute uses that data and runs it; what it says is
+that the semaphore was never waited, `loads on sem 1 that no wait is on: a work-item ends without
+waiting for them`. Up to 2.0.0 this run was refused (`read before its wait`).
+
+**Valid, with another meaning.** `CONSUMER_FIRST` calls the store before the compute that makes
+what it stores: the store issues in its call order, at cycle 1012, before that compute, and nothing
 names it.
 
 ```text

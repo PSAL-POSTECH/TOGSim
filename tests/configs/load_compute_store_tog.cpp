@@ -5,8 +5,6 @@ using namespace togsim;
 
 struct LoadComputeStore : Tog<LoadComputeStore> {
   static constexpr int64_t ROWS = 64, COLS = 64;
-  static constexpr Buf IN{.id = 1}, OUT{.id = 2};
-  static constexpr std::array buffers{IN, OUT};
   static constexpr int64_t SPAD = per_lane(f32(ROWS, COLS) + f32(ROWS, COLS), 128);
   static constexpr Node STEP{.id = 0, .count = 1};
 
@@ -21,10 +19,9 @@ struct LoadComputeStore : Tog<LoadComputeStore> {
   void tile(Item& w, const At& a) const {
     Semaphore ready = semaphore(w);
     const int64_t at = a.i * ROWS * COLS;
-    load(w, {.src = {.ptr = 0, .type = f32, .offset = at, .dims = {ROWS, COLS}, .strides = {COLS, 1}}, .dst = IN,
-             .sem = ready});
+    load(w, {.src = {.ptr = 0, .type = f32, .offset = at, .dims = {ROWS, COLS}, .strides = {COLS, 1}}, .sem = ready});
     wait(w, {.sem = ready});
-    compute(w, {.node = STEP, .reads = {IN}, .writes = {OUT}});
-    store(w, {.src = OUT, .dst = {.ptr = 1, .type = f32, .offset = at, .dims = {ROWS, COLS}, .strides = {COLS, 1}}});
+    compute(w, {.node = STEP});
+    store(w, {.dst = {.ptr = 1, .type = f32, .offset = at, .dims = {ROWS, COLS}, .strides = {COLS, 1}}});
   }
 };

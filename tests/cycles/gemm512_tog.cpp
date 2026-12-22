@@ -1,4 +1,4 @@
-// The TOG the compiler emitted for its gemm 512 b512 kernel, kept as a fixed input with every compute_type 0: per
+// The TOG the compiler emitted for its gemm 512 b512 kernel, kept as a fixed input in the calls of this C ABI: per
 // work-item one compute, then four trips of two async loads, their waits and five computes (tile 5 the matmul), then
 // one store. Its two shape arguments (tog_shape_args.txt) are the work-item grid.
 #include <cstddef>
@@ -28,7 +28,7 @@ static void togsim_kernel_tile(EmitCtx* v1, int64_t* v2, int32_t v3) {
   int32_t v20 = (int32_t) v19;
   ptrdiff_t v21 = (ptrdiff_t) v18;
   int32_t v22 = (int32_t) v21;
-  togsim_compute(v1, 0, 0, 0, nullptr, nullptr, 0, (const int64_t[]){0}, 1);
+  togsim_compute(v1, 0);
   uint32_t v23 = (uint32_t) v20;
   uint32_t v24 = (uint32_t) v4;
   uint32_t v25 = v23 * v24;
@@ -43,23 +43,23 @@ static void togsim_kernel_tile(EmitCtx* v1, int64_t* v2, int32_t v3) {
   size_t v34 = (size_t) v33;
   size_t v35 = v28 * v7;
   for (int32_t i36 = v6; i36 < v4; i36 += v5) {
-    togsim_compute(v1, 1, 0, 0, nullptr, nullptr, 0, nullptr, 0);
+    togsim_compute(v1, 1);
     ptrdiff_t v37 = (ptrdiff_t) i36;
     size_t v38 = (size_t) v37;
     size_t v39 = v35 + v38;
-    togsim_dma(v1, 0, 0, v39, 2, (const int64_t[]){128, 512}, (const int64_t[]){1, 512}, 32, v8, 2, nullptr, 0, -1);
-    togsim_compute(v1, 2, 0, 0, nullptr, nullptr, 0, nullptr, 0);
+    togsim_dma(v1, 0, 0, v39, 2, (const int64_t[]){128, 512}, (const int64_t[]){1, 512}, 32, v8, nullptr, 0);
+    togsim_compute(v1, 2);
     size_t v40 = v38 * v7;
     size_t v41 = v40 + v34;
-    togsim_dma(v1, 0, 1, v41, 2, (const int64_t[]){512, 128}, (const int64_t[]){1, 512}, 32, v9, 1, nullptr, 0, -1);
+    togsim_dma(v1, 0, 1, v41, 2, (const int64_t[]){512, 128}, (const int64_t[]){1, 512}, 32, v9, nullptr, 0);
     togsim_memory_barrier(v1, v8, 262144, 262144);
     togsim_memory_barrier(v1, v9, 262144, 262144);
-    togsim_compute(v1, 3, 0, 0, nullptr, nullptr, 0, nullptr, 0);
-    togsim_compute(v1, 4, 0, 0, nullptr, (const int64_t[]){1, 2}, 2, (const int64_t[]){3}, 1);
-    togsim_compute(v1, 5, 0, 0, nullptr, (const int64_t[]){0, 1, 2, 3}, 4, (const int64_t[]){0}, 1);
+    togsim_compute(v1, 3);
+    togsim_compute(v1, 4);
+    togsim_compute(v1, 5);
   }
   size_t v42 = v35 + v34;
-  togsim_dma(v1, 1, 2, v42, 2, (const int64_t[]){512, 512}, (const int64_t[]){1, 512}, 32, v10, 0, nullptr, 0, -1);
+  togsim_dma(v1, 1, 2, v42, 2, (const int64_t[]){512, 512}, (const int64_t[]){1, 512}, 32, v10, nullptr, 0);
   return;
 }
 extern "C" void togsim_kernel(EmitCtx* v1, int64_t* v2, int32_t v3) {

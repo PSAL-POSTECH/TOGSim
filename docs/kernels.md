@@ -1,6 +1,6 @@
 # The kernel library
 
-`kernels/` holds fourteen kernels written by hand against [TOGSim API 2.0.0](tog-api.md), one
+`kernels/` holds fourteen kernels written by hand against [TOGSim API 2.1.0](tog-api.md), one
 `<name>_tog.cpp` each: `gemm`, `conv`, `attention`, `softmax`, `layernorm`, `embed_layernorm`,
 `global_avgpool`, `bias_act`, `bias_gelu`, `maxpool`, `adaptive_avgpool`, `concat`,
 `kvcache_concat` and `flatten`. They come from
@@ -24,7 +24,7 @@ them; neither the simulator nor its build needs them.
   whose last output would read past the padded input is refused (exit `1`). It has no group count.
 - **Tile.** The tile a work-item moves and computes is compile-time, a `-D` build option per
   extent with a default (`gemm`: `-DTM=32 -DTN=256 -DTK=64`).
-- **Spad.** Each dispatch states as `.spad` the bytes of all the kernel's buffers at its tile,
+- **Spad.** Each dispatch states as `.spad` the bytes of all the tiles the kernel holds at once,
   spread over `-DLANES` lanes (default 128, rounded up): what an ELF that allocates them
   statically holds. `flatten` dispatches nothing and takes no `LANES`.
 - **Short last tiles.** A dimension the tile does not divide ends in a short tile: its DMAs move

@@ -72,7 +72,7 @@ a config is accepted when all of these hold:
 - `SA * vpu_num_lanes`, the columns of one matmul instruction, divides a tile's columns: it
   divides 64 (and so 256).
 
-The spad is not one of them: a kernel's dispatches state their spad per lane (its buffers'
+The spad is not one of them: a kernel's dispatches state their spad per lane (its tiles'
 bytes over `vpu_num_lanes`, which the frontend passes as `-DLANES`), and TOGSim refuses a TOG
 whose dispatch states more than `vpu_spad_size_kb_per_lane` while it loads it: exit `6`. A
 `core_spad_size_kb` alone, or beside the lanes other than `vpu_spad_size_kb_per_lane` x
