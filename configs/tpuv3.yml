@@ -19,17 +19,16 @@ isa: [m, a, f, d, c, v, zvfh, zvfbfmin, zvl256b, pytorchsim_tpuv3, spad-vector-m
 # No v3 measurement backs the other keys; each is tpuv6e.yml's: the XLU's latency is a v6e measurement (archive
 # 3aad8c9), its 512 bytes and 1 instruction a cycle half the v6e's, one XLU for the v6e's two; the queues and the
 # SFU's latency are the model's defaults there (512 unsourced), not measurements.
-# The matrix unit's shape: an operand of 1 register (128 x 128), 1 issue slot, a row a cycle, as Coprocessor's
-# tpuv3.cc Shape has it; the compiler builds the stream for it, the model reads it. An int8 row a cycle too
-# (tpu_mxu_int8_macs_per_pe 1): no source gives the v3 an int8 rate above its bfloat16 one.
+# The matrix unit's shape: an operand of 1 register (128 x 128), 1 issue slot, a bfloat16 row a cycle
+# (tpu_mxu_macs_per_pe bf16 1), as Coprocessor's tpuv3.cc Shape has it; the compiler builds the stream for it, the model
+# reads it. An int8 row a cycle too (tpu_mxu_macs_per_pe int8 1): no source gives the v3 an int8 rate above its
+# bfloat16 one. No fp8 in tpu_mxu_macs_per_pe: the v3 has no 8-bit float, so an fp8 operand is refused.
 coprocessor:
   tpu_mxu_queue_entries: 512
   tpu_mxu_delay_cycles: 97
   tpu_mxu_registers: 1
   tpu_mxu_issue_slots: 1
-  tpu_mxu_word_a_cycle: 0
-  tpu_mxu_int8_macs_per_pe: 1
-  tpu_mxu_fp8_rows_a_cycle: 4
+  tpu_mxu_macs_per_pe: {bf16: 1, int8: 1}
   tpu_mxu_units: 2
   tpu_xlu_input_entries: 256
   tpu_xlu_fold_latency_cycles: 137
