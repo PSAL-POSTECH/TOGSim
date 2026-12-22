@@ -111,6 +111,11 @@ address_map: {spad_vaddr: 0x40000000, dram_base: 0x80000000, dram_size: 10737418
 
 dram_type: ramulator2
 dram_channels: 32
+# How requests spread over the HBM: this interleave, and the mapper (MOP4CLXORF) and the 256-entry read and write queues
+# of the Ramulator2 file. Chosen on 23 v6e DMA points (tpu-perf-archive runs/v6e/dma_pattern and dma_gather), not known
+# TPU design: the v6e reads 1 MiB in 1.3..1.9 us at any stride from 512 B to 16 MiB, where one request a channel, 64
+# entries and MOP4CLXOR took up to 50 us.
+dram_channel_interleave_bytes: 256
 dram_stats_print_period_cycles: 200
 ramulator_config_path: ../configs/ramulator2_configs/HBM3_TPUv6e.yaml
 l2d_type: datacache

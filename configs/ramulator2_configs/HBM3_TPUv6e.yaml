@@ -13,8 +13,8 @@
       "impl": "HBM",
       "wr_low_watermark": 0.2,
       "wr_high_watermark": 0.8,
-      "read_buffer_size": 64,
-      "write_buffer_size": 64,
+      "read_buffer_size": 256,
+      "write_buffer_size": 256,
       "priority_buffer_size": 1568,
       "scheduler": {
         "impl": "FRFCFS"
@@ -26,7 +26,7 @@
         "impl": "Open"
       },
       "addr_mapper": {
-        "impl": "MOP4CLXOR"
+        "impl": "MOP4CLXORF"
       },
       "dram": {
         "impl": "HBM3",
