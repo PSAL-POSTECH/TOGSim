@@ -160,15 +160,16 @@ void DramRamulator2::apply_ramulator_config_to_simulation_config(
 new_addr_type Dram::partition_dram_address(new_addr_type raw_addr) const {
   if (_req_size == 0 || _n_ch_per_partition == 0)
     return raw_addr;
-  const new_addr_type tx = raw_addr >> _tx_log2;
-  const new_addr_type q = tx / _n_ch_per_partition;
-  return static_cast<new_addr_type>(q << _tx_log2);
+  const new_addr_type block = raw_addr >> _interleave_log2;
+  const new_addr_type q = block / _n_ch_per_partition;
+  const new_addr_type in_block = raw_addr & ((new_addr_type(1) << _interleave_log2) - 1);
+  return static_cast<new_addr_type>((q << _interleave_log2) | (in_block >> _tx_log2 << _tx_log2));
 }
 
 uint32_t Dram::get_channel_id(mem_fetch* access) {
   uint32_t channel_in_partition = 0;
   if (_n_ch_per_partition > 1) {
-    const new_addr_type tx = static_cast<new_addr_type>(access->get_addr() >> _tx_log2);
+    const new_addr_type tx = static_cast<new_addr_type>(access->get_addr() >> _interleave_log2);
     new_addr_type rest_high;
     unsigned init_index = 0;
     if (is_power_of_2_u32(_n_ch_per_partition)) {
@@ -176,7 +177,7 @@ uint32_t Dram::get_channel_id(mem_fetch* access) {
       rest_high = tx >> lb;
       init_index = static_cast<unsigned>(tx & (_n_ch_per_partition - 1u));
     } else {
-      /* gpgpu-sim "gap" channels: quotient / remainder split at txn granularity. */
+      /* gpgpu-sim "gap" channels: quotient / remainder split at interleave granularity. */
       rest_high = tx / _n_ch_per_partition;
       init_index = static_cast<unsigned>(tx % _n_ch_per_partition);
     }
@@ -200,6 +201,8 @@ Dram::Dram(SimulationConfig config, cycle_type* core_cycle) {
   _n_ch_per_partition = config.dram_channels_per_partitions;
   _config = config;
   _tx_log2 = static_cast<int>(std::log2(_req_size));
+  _interleave_log2 =
+      config.dram_channel_interleave ? static_cast<int>(std::log2(config.dram_channel_interleave)) : _tx_log2;
 
   spdlog::info("[Config/DRAM] Total bandwidth {:.2f} GB/s, {} MHz, {} channels, {} bytes per request",
                static_cast<double>(config.max_dram_bandwidth()), config.dram_freq_mhz, _n_ch, _req_size);

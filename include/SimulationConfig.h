@@ -47,6 +47,7 @@ struct SimulationConfig {
   uint32_t dram_freq_mhz;
   uint32_t dram_channels;
   uint32_t dram_req_size;
+  uint32_t dram_channel_interleave = 0;  // bytes; 0: one request
   uint32_t dram_latency;
   float dram_bandwidth_gbps_per_channel = 0.f;
   uint32_t dram_print_interval;

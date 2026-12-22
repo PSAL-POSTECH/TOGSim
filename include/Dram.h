@@ -45,6 +45,7 @@ class Dram {
   uint32_t _n_ch_per_partition;
   uint32_t _req_size;
   int _tx_log2 = 0;
+  int _interleave_log2 = 0;
   cycle_type _cycles;
   cycle_type* _core_cycles;
   std::vector<DelayQueue<mem_fetch*>> m_cache_latency_queue;
