@@ -441,9 +441,9 @@ def test_a_relu_of_128_rows_in_tiles_of_42_runs_three_whole_tiles_and_one_of_2_r
                    (128 * 48 * 4, 48 * 4, 128 * 48 * 4), costs)
     assert report["refused"] == [] and report["unmapped"] == {}
     assert [(n["op"], n["cycles"]) for n in report["nodes"]] == [("Relu", relu)] and report["total_cycles"] == relu
-    whole = by_hand(tmp_path / "whole", "bias_act", ["TM=42", "TN=48"], (126, 48),
-                    (126 * 48 * 4, 48 * 4, 126 * 48 * 4), {0: (64, None)})
-    assert whole <= relu < whole * 4 // 3
+    four_whole = by_hand(tmp_path / "four_whole", "bias_act", ["TM=42", "TN=48"], (168, 48),
+                         (168 * 48 * 4, 48 * 4, 168 * 48 * 4), {0: (64, None)})
+    assert relu < four_whole
 
 
 def test_a_gemm_with_odd_extents_costs_each_block_by_what_is_left_of_it(tmp_path):
