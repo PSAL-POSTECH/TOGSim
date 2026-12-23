@@ -18,9 +18,7 @@ coprocessor:
   tpu_mxu_delay_cycles: N
   tpu_mxu_registers: N
   tpu_mxu_issue_slots: N
-  tpu_mxu_word_a_cycle: N
-  tpu_mxu_int8_macs_per_pe: N
-  tpu_mxu_fp8_rows_a_cycle: N
+  tpu_mxu_macs_per_pe: {bf16: N, int8: N, fp8: N}
   tpu_mxu_units: N
   tpu_xlu_input_entries: N
   tpu_xlu_fold_latency_cycles: N
@@ -34,7 +32,6 @@ coprocessor:
   tpu_sfu_latency_cycles: N
   tpu_sfu_queue_registers: N
   tpu_misc_issue_width: N
-  tpu_vpu_fp_fma: N
 gem5:
   vpu_bus_clock_mhz: N
   vpu_bus_width_bytes: N

@@ -15,9 +15,7 @@ coprocessor:
   tpu_mxu_delay_cycles: 255
   tpu_mxu_registers: 1
   tpu_mxu_issue_slots: 1
-  tpu_mxu_word_a_cycle: 0
-  tpu_mxu_int8_macs_per_pe: 1
-  tpu_mxu_fp8_rows_a_cycle: 4
+  tpu_mxu_macs_per_pe: {bf16: 1, int8: 1}
   tpu_xlu_input_entries: 256
   tpu_xlu_fold_latency_cycles: 10
   tpu_xlu_move_latency_cycles: 10
