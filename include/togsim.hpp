@@ -89,10 +89,12 @@ struct Attribute {
 // is recorded by the functional run, and its row `at` (leading coordinates, e.g. Dims(j) for the j-th call of a loop)
 // holds a box of extents E (its last dims.n extents, each at least the tile's dim): element i of the tile takes the
 // box's entry e_E(i) = sum_k i_k * prod_{j>k} E_j, so a tile smaller than the box (a loop's short tail) takes its
-// leading corner.
+// leading corner, or, with `from` (a start per dim, default 0), the corner starting there: element i takes the box's
+// entry e_E(i + from).
 struct Offsets {
   Attribute values;
   Dims at = Dims();
+  Dims from = Dims();
 };
 
 // What a DMA moves: `dims` elements of kernel argument `ptr` (its line of tog_tensor_bytes.txt), of type `type`, from
@@ -303,12 +305,17 @@ inline std::vector<int64_t> positions_(Item& w, const Desc& d) {
     row = row * extents[k] + o.at.v[k];
   }
   const int64_t* box = extents + o.at.n;
+  if (o.from.n != 0 && o.from.n != d.dims.n)
+    failf_("offsets on attribute %d: %d starts from for a %d-dim tile", (int)id, (int)o.from.n, (int)d.dims.n);
+  const int64_t zeros[4] = {};
+  const int64_t* from = o.from.n == 0 ? zeros : o.from.v;
   for (int32_t k = 0; k < d.dims.n; ++k) {
     if (d.dims.v[k] < 1)
       failf_("offsets on attribute %d of a %s tile: a dim of 0 or less", (int)id, list_(d.dims.v, d.dims.n).c_str());
-    if (d.dims.v[k] > box[k])
-      failf_("offsets on attribute %d at %s: its row holds %s positions, fewer than a %s tile on dim %d", (int)id,
-             at.c_str(), list_(box, d.dims.n).c_str(), list_(d.dims.v, d.dims.n).c_str(), (int)k);
+    if (from[k] < 0 || from[k] + d.dims.v[k] > box[k])
+      failf_("offsets on attribute %d at %s: its row holds %s positions, fewer than a %s tile on dim %d%s", (int)id,
+             at.c_str(), list_(box, d.dims.n).c_str(), list_(d.dims.v, d.dims.n).c_str(), (int)k,
+             o.from.n ? (" from " + list_(o.from.v, o.from.n)).c_str() : "");
   }
   int64_t box_n = 1;
   for (int32_t k = 0; k < d.dims.n; ++k) box_n *= box[k];
@@ -318,7 +325,7 @@ inline std::vector<int64_t> positions_(Item& w, const Desc& d) {
   int64_t i[4] = {};
   for (int64_t e = 0, n = elements_(d.dims); e < n; ++e) {
     int64_t at_box = 0;
-    for (int32_t k = 0; k < d.dims.n; ++k) at_box = at_box * box[k] + i[k];
+    for (int32_t k = 0; k < d.dims.n; ++k) at_box = at_box * box[k] + from[k] + i[k];
     positions.push_back(first[at_box]);
     for (int32_t k = d.dims.n - 1; k >= 0 && ++i[k] == d.dims.v[k]; --k) i[k] = 0;
   }

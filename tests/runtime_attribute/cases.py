@@ -20,6 +20,7 @@ GATHER = {(0, 0): ROW_POSITIONS, (0, 1): ELEM_POSITIONS}
 UNUSED = 200000
 LARGER = {(0, 0): [[r + [UNUSED] * 4 for r in t] + [[UNUSED] * 20] for t in ROW_POSITIONS],
           (0, 1): [r + [UNUSED] * 2 for r in ELEM_POSITIONS] + [[UNUSED] * 10]}
+FROMED = {(0, 0): [[[UNUSED] * 16] + r for r in ROW_POSITIONS], (0, 1): ELEM_POSITIONS}
 GATHER_TENSORS = (MIB, MIB, MIB, MIB)   # tensor 3 holds the i32 index tiles
 REQUEST = 32   # tpuv6e's DRAM request bytes ([Config/DRAM] line)
 TO_MEMORY = re.compile(r"\[REQ_TO_MEM *\] MOVIN dram=0x([0-9a-f]+) channel=\d+$", re.M)
@@ -85,13 +86,13 @@ def indexed():
     return want
 
 
-def gather_offsets(records=GATHER):
+def gather_offsets(records=GATHER, defines=()):
     """Every element of a gather is at its recorded position: (r, c) of trip t at 16 * r + c + 16 * ROWS[t][r]
     elements, (i, j) of the element gather at 8 * i + j + ELEMS[i][j]; the requests are those addresses' 32-byte
     blocks, the same as 2.0.0-rc1's gathers by 16 * ROWS[t][r] and ELEMS[i][j] sent, and those of the index loads,
     and no others; `records` LARGER: the same positions in a larger box, of which each tile takes the leading corner."""
     def case(t):
-        run = replay(t, "gather_tog.cpp", records, tensors=GATHER_TENSORS).expect_ok()
+        run = replay(t, "gather_tog.cpp", records, defines, tensors=GATHER_TENSORS).expect_ok()
         index = indexed()
         seen, want = requests(run), gathered(ROWS, ELEMS) + index
         if seen != want:
@@ -199,6 +200,10 @@ TOG_HPP = {
     "offsets_of_another_shape": dict(
         source="gather_tog.cpp", records={(0, 0): ROW_POSITIONS, (0, 1): [[0] * 4] * 8},
         saying="offsets on attribute 1 at []: its row holds [8, 4] positions, fewer than a [4, 8] tile on dim 1"),
+    "offsets_from_past_the_row": dict(
+        source="gather_tog.cpp", define="FROM_ROW",
+        saying="offsets on attribute 0 at [0]: its row holds [8, 16] positions, fewer than a [8, 16] tile on dim 0 from "
+               "[1, 0]"),
 }
 
 RAW = {
@@ -338,6 +343,7 @@ CASES = [
     Case("runtime_trip_count_from_extent", runtime_trip_count(("BY_EXTENT",))),
     Case("gather_offsets", gather_offsets()),
     Case("gather_from_a_larger_record", gather_offsets(records=LARGER)),
+    Case("gather_from_a_start", gather_offsets(records=FROMED, defines=("FROM_ROW",))),
     Case("session_reads_its_launch_path", session_reads_its_launch_path),
     Case("no_attributes_ignore_a_path_without_records", no_attributes_ignore_a_path_without_records),
     Case("attribute_path_belongs_to_tog_so", attribute_path_belongs_to_tog_so),

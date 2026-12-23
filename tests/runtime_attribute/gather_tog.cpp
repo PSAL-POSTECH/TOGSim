@@ -22,6 +22,8 @@ struct Gathers : Tog<Gathers> {
       const Offsets rows{.values = ROWS, .at = Dims(t + 2)};
 #elif defined(NO_AT)
       const Offsets rows{.values = ROWS};
+#elif defined(FROM_ROW)
+      const Offsets rows{.values = ROWS, .at = Dims(t), .from = Dims(1, 0)};
 #else
       const Offsets rows{.values = ROWS, .at = Dims(t)};
 #endif
