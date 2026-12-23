@@ -7,7 +7,7 @@ using std::size_t;
 #include "togsim_runtime.h"
 #define SPAD_PER_LANE ((1048576 + 262144 + 262144 + 127) / 128)
 extern const int32_t togsim_runtime_attribute_count = 0;
-extern const int32_t togsim_runtime_attribute_rank[1] = {0};
+extern const int32_t* const togsim_runtime_attribute_rank = nullptr;
 static void togsim_kernel_tile(EmitCtx* v1, int64_t* v2, int32_t v3) {
   int32_t v4 = 512;
   int32_t v5 = 128;

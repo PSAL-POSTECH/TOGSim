@@ -155,10 +155,10 @@ bool accepts_version(uint32_t v) {
   return v >> 16 == TOGSIM_VERSION_MAJOR && v <= (uint32_t)TOGSIM_VERSION;
 }
 
-// A version a TOG may be built against: one this TOGSim reads, and no older than 2.1.0, whose togsim_dma and
-// togsim_compute take no buffer ids. A TOG of 2.0.0 would pass a buffer id where the element offsets are read.
+// A version a TOG may be built against: one this TOGSim reads, and no older than 2.2.0, whose
+// togsim_runtime_attribute_rank is a pointer. A TOG of 2.1.0 holds the ranks themselves where the pointer is read.
 bool accepts_tog(uint32_t v) {
-  return accepts_version(v) && v >= 0x20100;
+  return accepts_version(v) && v >= 0x20200;
 }
 
 std::string version_name(uint32_t v) {
@@ -364,13 +364,13 @@ bool LazyTog::open(const char* so_path, const int64_t* shape_args, int32_t n_sha
     return false;
   }
   auto n_attrs = (const int32_t*)dlsym(_lib, "togsim_runtime_attribute_count");
-  auto ranks = (const int32_t*)dlsym(_lib, "togsim_runtime_attribute_rank");
-  if (!n_attrs || !ranks || *n_attrs < 0 || *n_attrs > TOGSIM_MAX_RUNTIME_ATTRIBUTES) {
+  auto ranks = (const int32_t* const*)dlsym(_lib, "togsim_runtime_attribute_rank");
+  if (!n_attrs || !ranks || *n_attrs < 0 || (*n_attrs > 0 && !*ranks)) {
     fprintf(stderr, "togsim: refusing TOG %s: it states no runtime attribute table "
             "(togsim_runtime_attribute_count / togsim_runtime_attribute_rank)\n", so_path);
     return false;
   }
-  const std::vector<int32_t> attribute_ranks(ranks, ranks + *n_attrs);
+  const std::vector<int32_t> attribute_ranks(*ranks, *ranks + *n_attrs);
   _ctx->n_attributes = *n_attrs;
   auto kernel = (void (*)(EmitCtx*, int64_t*, int32_t))dlsym(_lib, "togsim_kernel");
   if (!kernel) { fprintf(stderr, "togsim: dlsym togsim_kernel failed: %s\n", dlerror()); return false; }

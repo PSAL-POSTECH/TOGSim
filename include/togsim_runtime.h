@@ -13,7 +13,7 @@ extern "C" {
 // as TOGSIM_VERSION (TOGSim's TUs, TOGSIM_HOST, only declare it); MAJOR << 16 | MINOR << 8 | PATCH is at least
 // 0x10000, so it never equals the integer ABIs 1..17 of before, and LazyTog::open refuses those by name.
 #define TOGSIM_VERSION_MAJOR 2
-#define TOGSIM_VERSION_MINOR 1
+#define TOGSIM_VERSION_MINOR 2
 #define TOGSIM_VERSION_PATCH 0
 #define TOGSIM_VERSION ((TOGSIM_VERSION_MAJOR << 16) | (TOGSIM_VERSION_MINOR << 8) | TOGSIM_VERSION_PATCH)
 #define TOGSIM_VERSION_TEXT_(a, b, c) #a "." #b "." #c
@@ -27,10 +27,9 @@ extern const int32_t togsim_abi_version = TOGSIM_VERSION;
 #endif
 
 // The TOG also defines, with external linkage, the rank of every runtime attribute it reads, by id: ids 0 to togsim_runtime_attribute_count - 1,
-// at most TOGSIM_MAX_RUNTIME_ATTRIBUTES (0: the TOG reads none). Both symbols are required.
+// as many as the TOG has (0: it reads none, and the pointer may be null). Both symbols are required.
 //   const int32_t togsim_runtime_attribute_count;
-//   const int32_t togsim_runtime_attribute_rank[TOGSIM_MAX_RUNTIME_ATTRIBUTES];
-#define TOGSIM_MAX_RUNTIME_ATTRIBUTES 128
+//   const int32_t* togsim_runtime_attribute_rank;   // points at togsim_runtime_attribute_count ranks
 #define TOGSIM_MAX_ATTRIBUTE_RANK 8
 
 // Opaque per-invocation context owned by TOGSim. Holds the recorded trace of the work-item

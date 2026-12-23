@@ -1,7 +1,7 @@
-"""A TOG built against another version (a 1.x among them, a newer MINOR of this MAJOR, and 2.0.0, whose C ABI carried
-buffer ids), or against an integer TOG ABI of before the one version, is refused naming both; the same TOG at this
-version replays. Raw C ABI breaks that togsim.hpp cannot write: no togsim_kernel or no runtime attribute table is
-refused, a load with no strides replays unstrided. A load, store or gather with a dim of 0 or less (which togsim.hpp's
+"""A TOG built against another version (a 1.x among them, a newer MINOR of this MAJOR, 2.0.0, whose C ABI carried
+buffer ids, and 2.1.0, whose attribute table was an array), or against an integer TOG ABI of before the one version,
+is refused naming both; the same TOG at this version replays. Raw C ABI breaks that togsim.hpp cannot write: no
+togsim_kernel, no runtime attribute table or a null one of one attribute is refused, a load with no strides replays unstrided. A load, store or gather with a dim of 0 or less (which togsim.hpp's
 extent() can also yield) is refused."""
 from togtest import VERSION, Case
 
@@ -14,7 +14,9 @@ REFUSED = {
     "refused.next_major": dict(
         define="STATED_VERSION=0x30000", saying=f"it was built against version 3.0.0, {REBUILD}"),
     "refused.newer_minor": dict(
-        define="STATED_VERSION=0x20200", saying=f"it was built against version 2.2.0, {REBUILD}"),
+        define="STATED_VERSION=0x20300", saying=f"it was built against version 2.3.0, {REBUILD}"),
+    "refused.attribute_array_abi_2_1_0": dict(
+        define="STATED_VERSION=0x20100", saying=f"it was built against version 2.1.0, {REBUILD}"),
     "refused.buffer_id_abi_2_0_0": dict(
         define="STATED_VERSION=0x20000", saying=f"it was built against version 2.0.0, {REBUILD}"),
     "refused.previous_major_1_1_0": dict(
@@ -30,6 +32,9 @@ REFUSED = {
     "refused.no_attribute_table": dict(
         define="NO_ATTRIBUTE_TABLE", saying="it states no runtime attribute table (togsim_runtime_attribute_count / "
                                             "togsim_runtime_attribute_rank)"),
+    "refused.null_attribute_table": dict(
+        define="NULL_ATTRIBUTE_TABLE", saying="it states no runtime attribute table (togsim_runtime_attribute_count / "
+                                              "togsim_runtime_attribute_rank)"),
 }
 
 
