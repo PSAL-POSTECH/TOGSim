@@ -38,6 +38,15 @@ isa: [m, a, f, d, c, v, zvfh, zvfbfmin, zvl256b, pytorchsim_tpuv6e, spad-vector-
 # 127.9 cycles, libtpu's critical paths 142 and 128 with those push -> pop distances). A move's tile takes the move key.
 # 8-bit floats at bfloat16's rate, tpu_mxu_macs_per_pe fp8 1 (two rows a cycle): Pallas runs E4M3 dots on the v6e in 0.85
 # to 1.00 of the bfloat16 time while issuing half the vmatmul (tpu-perf-archive runs/v6e/mxu_f32/probes, PR #30).
+# Two keys the compiler reads and the model does not:
+# The vector unit's 8-bit floats as the v6e converts them, tpu_vpu_fp8_b11 1: it has no E4M3FN convert. XLA widens an
+# E4M3FN by the E4M3B11FNUZ unpack of its bits (Misc unpack_b11), a multiply by 16 and selects for its -0 and NaN, and
+# narrows to it by integer arithmetic, rounding to nearest even (libtpu 0.0.21 LLO of the dot and quantize fusions
+# of tpu-perf-archive runs/v6e/fp8_layer_torchxla, PR #29, compiled for v6e:1x1).
+# The vector unit's float multiply and add stay two instructions, tpu_vpu_fp_fma 0: no f32 fused multiply-add is in
+# 620 v6e LLO dumps (tpu-perf-archive runs and libtpu 0.0.21 compiles: vmul.f32 and vadd.f32 apart, the only fused
+# one vmac.bf16.f32 of Pallas rms_norm), and XLA's decode multiply-reduce fusions multiply and add apart. Unstated,
+# the compiler takes the machine to have the instruction and fuses.
 coprocessor:
   tpu_mxu_queue_entries: 512
   tpu_mxu_delay_cycles: 187
@@ -57,6 +66,8 @@ coprocessor:
   tpu_sfu_latency_cycles: 10
   tpu_sfu_queue_registers: 16
   tpu_misc_issue_width: 2
+  tpu_vpu_fp8_b11: 1
+  tpu_vpu_fp_fma: 0
 
 gem5:
   vpu_bus_clock_mhz: 8000
