@@ -19,7 +19,7 @@ lines that list 4 does not name can change in any commit.
 
 ## Version numbers
 
-TOGSim has one version, `MAJOR.MINOR.PATCH`, today 2.0.0, and tags are `vMAJOR.MINOR.PATCH`. The
+TOGSim has one version, `MAJOR.MINOR.PATCH`, today 2.1.0, and tags are `vMAJOR.MINOR.PATCH`. The
 API of togsim.hpp and the C ABI under it have no number of their own: `TOGSIM_VERSION_MAJOR`,
 `_MINOR` and `_PATCH` in `include/togsim_runtime.h` are its only definition.
 
@@ -29,12 +29,16 @@ API of togsim.hpp and the C ABI under it have no number of their own: `TOGSIM_VE
 
 A TOG embeds the version it was built against in `togsim_abi_version`, and a runtime attribute
 file the version it was recorded at, both as `MAJOR << 16 | MINOR << 8 | PATCH` (`TOGSIM_VERSION`,
-0x20000 for 2.0.0). TOGSim accepts its own MAJOR, no newer than itself, and refuses anything else
+0x20100 for 2.1.0). TOGSim accepts its own MAJOR, no newer than itself, and refuses anything else
 at load, naming both versions, instead of simulating it wrongly: a TOG built against 1.1.0 is
-refused as `built against version 1.1.0, TOGSim is version 2.0.0; rebuild the TOG`. The encoding
+refused as `built against version 1.1.0, TOGSim is version 2.1.0; rebuild the TOG`. The encoding
 is at least 0x10000, so the integer ABIs 1 to 17 of before 1.0.0 never pass for it: a TOG built
-against one is refused as `built against TOG ABI 16, TOGSim is version 2.0.0`
+against one is refused as `built against TOG ABI 16, TOGSim is version 2.1.0`
 ([what changed](#from-the-integer-abis-to-100)).
+
+One release does not follow the MAJOR rule: [2.1.0](#changes-in-210) changes 1 incompatibly and
+stays in MAJOR 2. TOGSim therefore also refuses a TOG built against 2.0.0, as `built against
+version 2.0.0, TOGSim is version 2.1.0; rebuild the TOG`.
 
 ## Using TOGSim from another repository
 
@@ -46,7 +50,55 @@ and the binary `$TOGSIM_DIR/build/bin/Simulator`. TOGSim itself reads one enviro
 The binary finds `build/lib/libramulator.so` by an absolute path recorded at link time. Run it from
 the build tree it was built in; a build tree moved to another path does not start.
 
-## Changes since 2.0.0
+## Changes in 2.1.0
+
+2.1.0 takes the buffer ids out of the API and the C ABI. TOGSim knows the order a work-item's body
+makes its calls in and the bytes of its semaphores, and nothing of what a call reads or writes.
+No cycle moves: a buffer never ordered or timed anything in 2.0.0, and a TOG that makes the same
+loads, waits, computes and stores runs cycle for cycle as before.
+
+Removed from togsim.hpp:
+
+- `Buf`, `MAX_BUFFERS` and a TOG struct's `buffers` list;
+- `Load.dst`, `Store.src`, `Compute.reads`, `Compute.writes` and `Offsets.index`;
+- the buffer list of `register_tog`: it is `register_tog<entry>()`, or
+  `register_tog<entry>({ATTR0, ...})` with attributes.
+
+Changed in the C ABI:
+
+- `togsim_dma(ctx, dir, arg_id, offset, ndim, dims, strides, elem_bits, sem, element_offsets,
+  n_offsets)`: `buf` and `index_buf` are gone.
+- `togsim_compute(ctx, tile_id)`: `compute_type`, `ndim`, `dims`, `read_bufs`, `n_read`,
+  `write_bufs` and `n_write` are gone. None of them reached the timing.
+- `togsim_memory_barrier`, `togsim_dispatch`, `togsim_runtime_attribute` and `togsim_kernel` are
+  as they were.
+
+Refusals that are gone, with the message each printed:
+
+| Message | What it was |
+|---|---|
+| `[TOGSim] read before its wait: work-item <n> (key <k>) reads buffer <b>, which a load on sem <s> fills, before a full wait on sem <s>` | A compute or a store named a loaded buffer, or a gather or scatter its index buffer, before a full wait on the load's semaphore. |
+| `[TOGSim] partial wait on a semaphore of several buffers: ...` | A wait for fewer bytes than the full wait, on a semaphore whose loads filled more than one buffer. A partial wait still runs as before: its timing is its bytes. |
+| `... gives a DMA index buffer <b> and no element offsets`, `... gives a load index buffer <b>, the buffer it fills` | Raw C ABI: an `index_buf` on a dense DMA, or equal to the load's `buf`. |
+| `togsim.hpp: a buffer id outside 0..1023`, `two buffers with one id` | A buffer id out of range, or listed twice. |
+| `... computes tile id <id> with compute_type <n>: only 0 is accepted ...` | Raw C ABI: a `compute_type` other than 0. The argument is gone. |
+
+**What a TOG's author now guarantees.** That a call using loaded data comes after a full wait on
+the load's semaphore was TOGSim's check, on the buffers a TOG declared. It is now the rule of
+whoever makes the TOG ([the three rules nothing checks](tog-abi.md#how-togsim-runs-a-tog)): for a
+compiler to check on its own representation of the kernel before it emits the TOG, for a converter
+on the rows it converts, and for the author of a hand-written TOG by reading its body. A work-item whose loads are
+never waited still gets the `loads on sem <s> that no wait is on` warning; a compute placed
+between a load and its wait gets nothing.
+
+**Rebuild every TOG.** A TOG built against 2.0.0 is refused at load (`built against version
+2.0.0, TOGSim is version 2.1.0; rebuild the TOG`), although the version stays in MAJOR 2: its
+`togsim_dma` calls still pass `buf` after `sem`, where `element_offsets` is now read. Port its source by deleting the fields above, and rebuild; a source that still
+names a removed field does not compile against the 2.1.0 header. A runtime
+attribute directory recorded at 2.0.0 (`programs.bin`, `attr_<key>_<id>.bin`) is accepted as it is:
+the record format did not change.
+
+Not in the API or the ABI, also since 2.0.0:
 
 - A DRAM reply returns to the core port of the channel it comes from. Its port was read from the address inside the
   channel, so the replies of a load shared a few of a core's ports; loads complete earlier on every config.
@@ -83,8 +135,10 @@ The breaking changes against 1.x, each explained below:
    write_bufs, n_write`, and no `is_async`:
    `togsim_dma(ctx, dir, arg_id, offset, ndim, dims, strides, elem_bits, sem, buf, element_offsets, n_offsets)`.
 6. **A new refusal, "read before its wait":** a compute or store that reads a loaded buffer before
-   a full wait on its load's semaphore is refused, exit 1.
-7. **`compute_type` other than 0 is refused** at load, exit 1. 1.x accepted 1, 2 and 3 (the typed
+   a full wait on its load's semaphore is refused, exit 1 (gone in [2.1.0](#changes-in-210), with
+   the buffers).
+7. **`compute_type` other than 0 is refused** at load, exit 1 (the argument is gone in
+   [2.1.0](#changes-in-210)). 1.x accepted 1, 2 and 3 (the typed
    grouping) with a warning. The config key `sa_weight_buffer_depth` is no longer read.
 8. **The DMA engine starts DMAs in the order they issued.** 1.x started a waiting load ahead of a
    waiting store.

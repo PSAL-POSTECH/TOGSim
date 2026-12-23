@@ -199,10 +199,6 @@ TOG_HPP = {
     "offsets_of_another_shape": dict(
         source="gather_tog.cpp", records={(0, 0): ROW_POSITIONS, (0, 1): [[0] * 4] * 8},
         saying="offsets on attribute 1 at []: its row holds [8, 4] positions, fewer than a [4, 8] tile on dim 1"),
-    "index_read_before_its_wait": dict(
-        source="gather_tog.cpp", define="NO_INDEX_WAIT", by="[TOGSim] ",
-        saying="read before its wait: work-item 0 (key 0) reads buffer 4, which a load on sem 1 fills, before a full "
-               "wait on sem 1"),
 }
 
 RAW = {

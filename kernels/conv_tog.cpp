@@ -40,8 +40,6 @@ struct Conv : Tog<Conv> {
 #else
   static constexpr int64_t N_LANES = 128;
 #endif
-  static constexpr Buf ACC{.id = 0}, W_TILE{.id = 1}, X_TILE{.id = 2};
-  static constexpr std::array buffers{ACC, W_TILE, X_TILE};
   static constexpr int64_t SPAD = per_lane(f32(TILE_OC, TILE_H, TILE_W) + f32(IC_PIECES, TILE_OC, SA_WIDTH) +
                                            f32(TILE_H, W_PIECES, SA_WIDTH, TILE_IC), N_LANES);
   static constexpr Node ACC_INIT{.id = 0, .count = 2}, MATMUL{.id = 1, .count = 2};
@@ -95,7 +93,7 @@ struct Conv : Tog<Conv> {
     const Dims w_strides{a.I_C * a.O_C * a.K_W, a.I_C * a.O_C, a.I_C, 1};
 
     const Semaphore x = semaphore(w), wb = semaphore(w);
-    compute(w, {.node = ACC_INIT, .variant = out, .writes = {ACC}});
+    compute(w, {.node = ACC_INIT, .variant = out});
     for (int64_t kh = 0; kh < a.K_H; ++kh) {
       for (int64_t kw = 0; kw < a.K_W; ++kw) {
         for (int64_t ic0 = 0; ic0 < a.I_C; ic0 += TILE_IC) {
@@ -106,20 +104,20 @@ struct Conv : Tog<Conv> {
             const int64_t piece = extent({.dim = tk, .at = s, .tile = SA_WIDTH});
             const Desc weights{
                 .ptr = 1, .type = f32, .offset = w_off + s, .dims = {1, 1, tn, piece}, .strides = w_strides};
-            load(w, {.src = weights, .dst = W_TILE, .sem = wb});
+            load(w, {.src = weights, .sem = wb});
           }
           for (int64_t r = 0; r < th; ++r) {
             for (int64_t s = 0; s < tw; s += SA_WIDTH) {
               const int64_t piece = extent({.dim = tw, .at = s, .tile = SA_WIDTH});
               const int64_t at = x_off + r * a.S_H * x_row + s * a.S_W * a.I_C;
               const Desc pixels{.ptr = 0, .type = f32, .offset = at, .dims = {1, 1, piece, tk}, .strides = x_strides};
-              load(w, {.src = pixels, .dst = X_TILE, .sem = x});
+              load(w, {.src = pixels, .sem = x});
             }
           }
           wait(w, {.sem = wb});
           wait(w, {.sem = x});
           const int64_t variant = out | short_axis({.axis = AXIS_I_C, .extent = tk, .tile = TILE_IC});
-          compute(w, {.node = MATMUL, .variant = variant, .reads = {ACC, W_TILE, X_TILE}, .writes = {ACC}});
+          compute(w, {.node = MATMUL, .variant = variant});
         }
       }
     }
@@ -128,6 +126,6 @@ struct Conv : Tog<Conv> {
                    .offset = a.oc0 * a.O_H * a.O_W + a.oh0 * a.O_W + a.ow0,
                    .dims = {1, tn, th, tw},
                    .strides = {0, a.O_H * a.O_W, a.O_W, 1}};
-    store(w, {.src = ACC, .dst = dst});
+    store(w, {.dst = dst});
   }
 };

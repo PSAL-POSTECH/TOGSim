@@ -27,8 +27,6 @@ struct GlobalAvgpool : Tog<GlobalAvgpool> {
 #else
   static constexpr int64_t N_LANES = 128;
 #endif
-  static constexpr Buf X{.id = 0}, SUM{.id = 1}, OUT{.id = 2};
-  static constexpr std::array buffers{X, SUM, OUT};
   static constexpr int64_t SPAD = per_lane(f32(TILE_C, TILE_HW) + f32(std::max(TILE_C, TILE_C_SCALE)) +
                                            f32(TILE_C_SCALE), N_LANES);
   static constexpr Node REDUCE{.id = 0, .count = 3}, WRITE{.id = 1, .count = 3}, SCALE{.id = 2, .count = 3};
@@ -58,21 +56,21 @@ struct GlobalAvgpool : Tog<GlobalAvgpool> {
       const int64_t thw = extent({.dim = a.HW, .at = hw0, .tile = TILE_HW});
       const int64_t variant = c_short | short_axis({.axis = AXIS_HW, .extent = thw, .tile = TILE_HW});
       const Desc x{.ptr = 0, .type = f32, .offset = a.c0 * a.HW + hw0, .dims = {tc, thw}, .strides = {a.HW, 1}};
-      load(w, {.src = x, .dst = X, .sem = ready});
+      load(w, {.src = x, .sem = ready});
       wait(w, {.sem = ready});
-      compute(w, {.node = REDUCE, .variant = variant, .reads = {X}});
+      compute(w, {.node = REDUCE, .variant = variant});
     }
-    compute(w, {.node = WRITE, .variant = c_short, .writes = {SUM}});
-    store(w, {.src = SUM, .dst = {.ptr = 1, .type = f32, .offset = a.c0, .dims = {tc}, .strides = {1}}});
+    compute(w, {.node = WRITE, .variant = c_short});
+    store(w, {.dst = {.ptr = 1, .type = f32, .offset = a.c0, .dims = {tc}, .strides = {1}}});
   }
 
   void scale(Item& w, const ScaleArgs& a) const {
     Semaphore ready = semaphore(w);
     const int64_t tc = extent({.dim = a.C, .at = a.c0, .tile = TILE_C_SCALE});
     const int64_t variant = short_axis({.axis = AXIS_C_SCALE, .extent = tc, .tile = TILE_C_SCALE});
-    load(w, {.src = {.ptr = 1, .type = f32, .offset = a.c0, .dims = {tc}, .strides = {1}}, .dst = SUM, .sem = ready});
+    load(w, {.src = {.ptr = 1, .type = f32, .offset = a.c0, .dims = {tc}, .strides = {1}}, .sem = ready});
     wait(w, {.sem = ready});
-    compute(w, {.node = SCALE, .variant = variant, .reads = {SUM}, .writes = {OUT}});
-    store(w, {.src = OUT, .dst = {.ptr = 2, .type = f32, .offset = a.c0, .dims = {tc}, .strides = {1}}});
+    compute(w, {.node = SCALE, .variant = variant});
+    store(w, {.dst = {.ptr = 2, .type = f32, .offset = a.c0, .dims = {tc}, .strides = {1}}});
   }
 };

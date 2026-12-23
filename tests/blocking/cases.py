@@ -3,8 +3,7 @@ instruction issue at t+c, the cycle another work-item's compute could take the u
 it ends, a load before it runs beside it, a store of its output follows it, two computes in a row run back to back
 with no cycle between, and a compute of 0 cycles blocks nothing. Another work-item on the core is not blocked: its
 load issues while the compute runs, and its compute waits only for the core's one compute unit. A work-item ends in
-the cycle its last instruction finishes, whether or not another issued in it, and the next one enters then. A buffer
-id outside 0..1023 is refused."""
+the cycle its last instruction finishes, whether or not another issued in it, and the next one enters then."""
 from togtest import Case
 
 RAW, API = "blocking_tog.cpp", "blocking_api_tog.cpp"
@@ -103,7 +102,4 @@ CASES = [Case("load_after_a_compute_waits_for_it", load_after_a_compute_waits_fo
          Case("api_store_follows_the_compute", api_store_follows_the_compute),
          Case("api_load_before_the_compute", api_load_before_the_compute),
          Case("a_finished_work_item_ends_in_the_cycle_its_last_compute_does",
-              a_finished_work_item_ends_in_the_cycle_its_last_compute_does),
-         Case("refused.id_out_of_range",
-              lambda t: replay(t, API, "OUT_OF_RANGE").expect_refused("togsim.hpp: a buffer id outside 0..1023",
-                                                                      exit=1))]
+              a_finished_work_item_ends_in_the_cycle_its_last_compute_does)]

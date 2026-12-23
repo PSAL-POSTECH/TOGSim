@@ -5,8 +5,6 @@ using namespace togsim;
 
 struct PiecewiseFill : Tog<PiecewiseFill> {
   static constexpr int64_t ROWS = 64, COLS = 64, PIECE_ROWS = 16;
-  static constexpr Buf IN{.id = 1}, OUT{.id = 2};
-  static constexpr std::array buffers{IN, OUT};
   static constexpr int64_t SPAD = per_lane(f32(ROWS, COLS) + f32(ROWS, COLS), 128);
   static constexpr Node STEP{.id = 0, .count = 1};
 
@@ -27,13 +25,13 @@ struct PiecewiseFill : Tog<PiecewiseFill> {
     const int64_t base = a.i * ROWS * COLS;
     for (int k = 0; k < 2; k++) {
       for (int64_t p = 0; p < ROWS / PIECE_ROWS; p++) {
-        load(w, {.src = piece(0, base + p * PIECE_ROWS * COLS), .dst = IN, .sem = ready});
+        load(w, {.src = piece(0, base + p * PIECE_ROWS * COLS), .sem = ready});
         wait(w, {.sem = ready});
       }
-      if (k == 0) compute(w, {.node = STEP, .reads = {IN}, .writes = {OUT}});
-      else compute(w, {.node = STEP, .reads = {IN, OUT}, .writes = {OUT}});
+      if (k == 0) compute(w, {.node = STEP});
+      else compute(w, {.node = STEP});
     }
     for (int64_t p = 0; p < ROWS / PIECE_ROWS; p++)
-      store(w, {.src = OUT, .dst = piece(1, base + p * PIECE_ROWS * COLS)});
+      store(w, {.dst = piece(1, base + p * PIECE_ROWS * COLS)});
   }
 };

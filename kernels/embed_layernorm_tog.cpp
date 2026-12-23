@@ -20,8 +20,6 @@ struct EmbedLayernorm : Tog<EmbedLayernorm> {
 #else
   static constexpr int64_t N_LANES = 128;
 #endif
-  static constexpr Buf IDS{.id = 0}, ROW{.id = 1};
-  static constexpr std::array buffers{IDS, ROW};
   static constexpr int64_t SPAD = per_lane(i64(TILE_SEQ, TILE_DIM) + f32(TILE_SEQ, TILE_DIM), N_LANES);
   static constexpr Node GATHER{.id = 0, .count = 1};
   static constexpr int32_t AXIS_SEQ = 0, AXIS_DIM = 1;
@@ -48,11 +46,11 @@ struct EmbedLayernorm : Tog<EmbedLayernorm> {
     const Desc ids{.ptr = 0, .type = i64, .offset = a.s0, .dims = {tseq, tdim}, .strides = {1, 0}};
     const Desc table{.ptr = 1, .type = f32, .offset = a.d0, .dims = {tseq, tdim}, .strides = {0, 1}};
     const Desc out{.ptr = 2, .type = f32, .offset = a.s0 * a.DIM + a.d0, .dims = {tseq, tdim}, .strides = {a.DIM, 1}};
-    load(w, {.src = ids, .dst = IDS, .sem = ready});
+    load(w, {.src = ids, .sem = ready});
     wait(w, {.sem = ready});
-    load(w, {.src = table, .dst = ROW, .sem = ready});
+    load(w, {.src = table, .sem = ready});
     wait(w, {.sem = ready});
-    compute(w, {.node = GATHER, .variant = variant, .reads = {IDS, ROW}});
-    store(w, {.src = ROW, .dst = out});
+    compute(w, {.node = GATHER, .variant = variant});
+    store(w, {.dst = out});
   }
 };

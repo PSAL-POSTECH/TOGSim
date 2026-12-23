@@ -20,8 +20,6 @@ struct BiasAct : Tog<BiasAct> {
 #else
   static constexpr int64_t N_LANES = 128;
 #endif
-  static constexpr Buf BIAS{.id = 0}, X{.id = 1}, OUT{.id = 2};
-  static constexpr std::array buffers{BIAS, X, OUT};
   static constexpr int64_t SPAD = per_lane(f32(TILE_M, TILE_N) + f32(TILE_M, TILE_N) + f32(TILE_M, TILE_N), N_LANES);
   static constexpr Node BIAS_ACT{.id = 0, .count = 1};
   static constexpr int32_t AXIS_M = 0, AXIS_N = 1;
@@ -46,13 +44,11 @@ struct BiasAct : Tog<BiasAct> {
     const int64_t variant = short_axis({.axis = AXIS_M, .extent = tm, .tile = TILE_M}) |
                             short_axis({.axis = AXIS_N, .extent = tn, .tile = TILE_N});
     const int64_t at = a.m0 * a.N + a.n0;
-    load(w, {.src = {.ptr = 0, .type = f32, .offset = at, .dims = {tm, tn}, .strides = {a.N, 1}}, .dst = X,
-             .sem = ready});
+    load(w, {.src = {.ptr = 0, .type = f32, .offset = at, .dims = {tm, tn}, .strides = {a.N, 1}}, .sem = ready});
     wait(w, {.sem = ready});
-    load(w, {.src = {.ptr = 1, .type = f32, .offset = a.n0, .dims = {tm, tn}, .strides = {0, 1}}, .dst = BIAS,
-             .sem = ready});
+    load(w, {.src = {.ptr = 1, .type = f32, .offset = a.n0, .dims = {tm, tn}, .strides = {0, 1}}, .sem = ready});
     wait(w, {.sem = ready});
-    compute(w, {.node = BIAS_ACT, .variant = variant, .reads = {BIAS, X}, .writes = {OUT}});
-    store(w, {.src = OUT, .dst = {.ptr = 2, .type = f32, .offset = at, .dims = {tm, tn}, .strides = {a.N, 1}}});
+    compute(w, {.node = BIAS_ACT, .variant = variant});
+    store(w, {.dst = {.ptr = 2, .type = f32, .offset = at, .dims = {tm, tn}, .strides = {a.N, 1}}});
   }
 };

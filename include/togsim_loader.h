@@ -28,12 +28,9 @@ struct TraceRec {
   int64_t  consume;       // MEMORY_BAR: what it then takes from the semaphore
   std::vector<int64_t> dims;     // tile extents (DMA)
   std::vector<int64_t> strides;  // tile strides (DMA)
-  std::vector<int64_t> read_bufs;   // SRAM buffer ids read (checked against the loads no full wait covers)
-  std::vector<int64_t> write_bufs;  // SRAM buffer ids written
   std::vector<int64_t> element_offsets;  // DMA, a gather or scatter: each element's extra offset (empty: dense)
   // COMPUTE
   uint64_t tile_id;
-  int32_t  compute_type;  // must be 0: any other value is refused when the TOG is loaded
   int64_t  cycle;         // looked up from the cycle table
   int64_t  overlapping;   // looked up from the cycle table
 };

@@ -21,8 +21,6 @@ struct Maxpool : Tog<Maxpool> {
 #else
   static constexpr int64_t N_LANES = 128;
 #endif
-  static constexpr Buf TAP3{.id = 0}, TAP0{.id = 1}, TAP1{.id = 2}, TAP2{.id = 3}, OUT{.id = 4};
-  static constexpr std::array buffers{TAP3, TAP0, TAP1, TAP2, OUT};
   static constexpr int64_t SPAD = per_lane(TILE + TILE + TILE + TILE + TILE, N_LANES);
   static constexpr Node MAX{.id = 0, .count = 1};
   static constexpr int32_t AXIS_ROWS = 0, AXIS_COLS = 1;
@@ -49,16 +47,16 @@ struct Maxpool : Tog<Maxpool> {
     const auto tap = [&](int64_t at) {
       return Desc{.ptr = 0, .type = f32, .offset = at, .dims = {trow, tcol}, .strides = {2 * in_w, 2}};
     };
-    load(w, {.src = tap(base), .dst = TAP0, .sem = ready});
+    load(w, {.src = tap(base), .sem = ready});
     wait(w, {.sem = ready});
-    load(w, {.src = tap(base + 1), .dst = TAP1, .sem = ready});
+    load(w, {.src = tap(base + 1), .sem = ready});
     wait(w, {.sem = ready});
-    load(w, {.src = tap(base + in_w), .dst = TAP2, .sem = ready});
+    load(w, {.src = tap(base + in_w), .sem = ready});
     wait(w, {.sem = ready});
-    load(w, {.src = tap(base + in_w + 1), .dst = TAP3, .sem = ready});
+    load(w, {.src = tap(base + in_w + 1), .sem = ready});
     wait(w, {.sem = ready});
-    compute(w, {.node = MAX, .variant = variant, .reads = {TAP3, TAP0, TAP1, TAP2}, .writes = {OUT}});
+    compute(w, {.node = MAX, .variant = variant});
     const Desc out{.ptr = 1, .type = f32, .offset = a.r0 * a.COLS + a.c0, .dims = {trow, tcol}, .strides = {a.COLS, 1}};
-    store(w, {.src = OUT, .dst = out});
+    store(w, {.dst = out});
   }
 };

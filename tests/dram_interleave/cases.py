@@ -12,7 +12,7 @@ TO_MEMORY = re.compile(r"\[REQ_TO_MEM *\] MOVIN dram=0x([0-9a-f]+) channel=(\d+)
 TO_DRAM = re.compile(r"\[REQ_TO_DRAM *\] MOVIN dram=0x([0-9a-f]+) channel=(\d+)$", re.M)
 
 
-def load(t, interleave, body="L(1); C({1}, {})"):
+def load(t, interleave, body="L(1); C()"):
     """One 16 KB load on tpuv6e with the interleave `interleave` (None: the key left out)."""
     tog = t.tog(WORK_ITEM, ("BODY=" + body, "SIZES=0,16384", "ITEMS=1", "SPAD=128"), tensors=(256 * MIB,) * 2)
     return t.simulate(tog, t.machine(dram_channel_interleave_bytes=interleave), cycles=[200])
@@ -52,7 +52,7 @@ def replies_spread_over_the_core_ports(t):
 def ends_before_address_0(t):
     """A load that starts 4 KB before address 0, as a masked one may, ends in the cycles of the load at 0. Breaks if
     the address mapper never returns for a negative row."""
-    at_0, before = load(t, 256).expect_ok(), load(t, 256, "at -= 4096; L(1); C({1}, {})").expect_ok()
+    at_0, before = load(t, 256).expect_ok(), load(t, 256, "at -= 4096; L(1); C()").expect_ok()
     if abs(before.total_cycles() - at_0.total_cycles()) > 100:
         before.fail(f"expected within 100 cycles of {at_0.total_cycles()}, got {before.total_cycles()}")
 

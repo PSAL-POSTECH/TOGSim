@@ -82,8 +82,8 @@ std::shared_ptr<Instruction> make_compute(const togsim::TraceRec& t) {
 }
 
 // All builder state for one kernel, driven one dispatch tile at a time. Owned by
-// the TileGraph's tile source, so it survives between materializations. append() checks
-// a call's reads against the semaphores, feed() the waits, flush() the semaphores at the work-item's end.
+// the TileGraph's tile source, so it survives between materializations. feed() checks the waits against the
+// semaphores, flush() the semaphores at the work-item's end.
 struct BuildState {
   int64_t unit_tile_base = 0;    // see tog_to_tilegraph
   const UnitTable* units = nullptr;
@@ -95,15 +95,11 @@ struct BuildState {
   std::shared_ptr<TileSubGraph> sg;
   std::shared_ptr<Tile> tile;
   // A semaphore of the work-item being built, by sem id: the Core's byte counter its loads and waits share, and what
-  // the checks of its waits and of the reads need (docs/tog-abi.md, Waits).
+  // the checks of its waits need (docs/tog-abi.md, Waits).
   struct Sem {
     std::shared_ptr<Semaphore> count = std::make_shared<Semaphore>();
     int64_t held = 0;                // bytes its loads add and its waits do not consume
     bool waited = false;             // a wait on it so far
-    bool partial = false;            // a partial wait on it since its last full wait
-    bool ever_partial = false;       // a partial wait on it at all
-    std::set<int64_t> bufs;          // the buffers its loads fill
-    std::vector<int64_t> unread;     // the buffers of its loads no full wait covers yet
     std::vector<std::shared_ptr<Instruction>> unsent;   // its loads since its last wait
     std::shared_ptr<Instruction> last;                  // its last load
   };
@@ -167,11 +163,6 @@ struct BuildState {
             throw std::runtime_error(fmt::format("[TOGSim] TOG {}: work-item {} (key {}) computes tile id {}, {}",
                                                  so_path, i, tog.item_key(i), t.tile_id, over));
         }
-        if (t.kind == TraceRec::COMPUTE && t.compute_type != 0)
-          throw std::runtime_error(fmt::format(
-              "[TOGSim] TOG {}: work-item {} (key {}) computes tile id {} with compute_type {}: only 0 is accepted "
-              "(1, 2 and 3 were the typed grouping, removed)", so_path, i, tog.item_key(i), t.tile_id,
-              t.compute_type));
         if (t.kind == TraceRec::DMA && (t.arg_id < 0 || t.arg_id >= n_tensors)) stray_args.insert(t.arg_id);
       }
     }
@@ -192,14 +183,10 @@ struct BuildState {
   }
 
   // ---- per-tile close -----------------------------------------------------
-  // At its end a work-item's semaphores that were waited are at 0; a partial wait was on a semaphore whose loads
-  // fill one buffer. A semaphore never waited is said once per TOG, and its loads still run.
+  // At its end a work-item's semaphores that were waited are at 0. A semaphore never waited is said once per TOG,
+  // and its loads still run.
   void flush() {
     for (const auto& [id, sem] : sems) {
-      if (sem.ever_partial && sem.bufs.size() > 1)
-        sem_error("partial wait on a semaphore of several buffers", id,
-                  fmt::format("is waited for less than its loads add, and they fill buffers {}: a partial wait is on "
-                              "a semaphore whose loads fill one buffer", fmt::join(sem.bufs, ", ")));
       if (sem.waited && sem.held)
         sem_error("semaphore not 0 at the end", id,
                   fmt::format("holds {} bytes its waits did not consume when the work-item ends", sem.held));
@@ -219,27 +206,12 @@ struct BuildState {
     next_tag = 0;
   }
 
-  // ---- validation of the reads -------------------------------------------
-  // Nothing here orders instructions: a work-item issues in call order, and a compute and a wait block it until
-  // they finish (Core::issue_head). A read of a buffer a load fills is refused until a full wait on that load's
-  // semaphore, so a buffer's data is read after it all arrived.
-  void append(std::shared_ptr<Instruction> inst, const std::vector<int64_t>& reads) {
-    for (int64_t b : reads)
-      for (const auto& [id, sem] : sems)
-        if (std::find(sem.unread.begin(), sem.unread.end(), b) != sem.unread.end())
-          throw std::runtime_error(fmt::format(
-              "[TOGSim] read before its wait: work-item {} (key {}) reads buffer {}, which a load on sem {} fills, "
-              "before a full wait on sem {}{}", item, tog.item_key(item), b, id, id,
-              sem.partial ? " (it has only a partial wait since)" : ""));
-    tile->append_instuction(inst);
-  }
-
-
   // ---- the record consumer (one record at a time) -------------------------
-  // A load adds togsim_bytes of its elements to its semaphore; a wait waits for 1 byte or more, at most what the
-  // loads before it added and no wait consumed (more would never come: the wait holds the work-item's next load),
-  // and consumes 0 to what it waits for. A wait for all of it is a full wait: the buffers of the loads before it may
-  // be read after it.
+  // Nothing here orders instructions: a work-item issues in call order, and a compute and a wait block it until
+  // they finish (Core::issue_head). A load adds togsim_bytes of its elements to its semaphore; a wait waits for 1
+  // byte or more, at most what the loads before it added and no wait consumed (more would never come: the wait
+  // holds the work-item's next load), and consumes 0 to what it waits for. What a call reads is not known here: that
+  // a call using loaded data comes after a wait for it is for whoever made the TOG to see to.
   void feed(const togsim::TraceRec& t) {
     using togsim::TraceRec;
     if (t.kind == TraceRec::TILE_BEGIN) {
@@ -264,16 +236,11 @@ struct BuildState {
       auto inst = make_dma(t, uniq);
       inst->set_tile_group(cur_tile_group);
       if (t.arg_id >= 0 && (size_t)t.arg_id < tilings.size()) inst->set_tensor_tiling(tilings[t.arg_id]);
-      if (t.dir == 1) {                                  // STORE
-        append(inst, t.read_bufs);                       // it reads the buffer it drains, and its index
-      } else {                                           // LOAD
-        // It reads its index buffer, if any; its own buffer is read only after a full wait on its semaphore.
-        append(inst, t.read_bufs);
+      tile->append_instuction(inst);
+      if (t.dir != 1) {                                  // LOAD
         Sem& sem = sems[t.sem];
         inst->set_semaphore(sem.count);
         sem.held += togsim_bytes((int64_t)rec_numel(t), t.elem_bits);
-        sem.bufs.insert(t.write_bufs.begin(), t.write_bufs.end());
-        sem.unread.insert(sem.unread.end(), t.write_bufs.begin(), t.write_bufs.end());
         sem.unsent.push_back(inst);
         sem.last = inst;
       }
@@ -291,10 +258,6 @@ struct BuildState {
                               t.consume);
       bar->set_tile_group(cur_tile_group);
       tile->append_instuction(bar);
-      const bool full = t.bytes == sem.held;
-      if (full) sem.unread.clear();
-      sem.partial = !full;
-      sem.ever_partial |= !full;
       sem.waited = true;
       sem.held -= t.consume;
       sem.unsent.clear();
@@ -302,7 +265,7 @@ struct BuildState {
       auto inst = make_compute(t);
       inst->set_tile_id(unit_tile_base + (int64_t)t.tile_id);
       inst->set_tile_group(cur_tile_group);
-      append(inst, t.read_bufs);
+      tile->append_instuction(inst);
     }
   }
 

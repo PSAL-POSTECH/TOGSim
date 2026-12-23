@@ -160,7 +160,7 @@ Behaviour of the simulator that a user runs into. Each was reproduced with this 
 
 - **The spad is what a dispatch states.** TOGSim checks `.spad` against a lane's spad and admits
   work-items by it, and nothing else: a `.spad` smaller than what the work-item really holds is
-  not seen ([the rule](tog-abi.md#buffers-and-the-scratchpad)).
+  not seen ([the rule](tog-abi.md#the-scratchpad)).
 - **An unreadable `--models_list` file ends in exit 136**, not in a clean refusal: the log says
   `[TOGSim] Failed to open trace file: <path>` and the process dies printing the statistics of a
   run of zero cycles.

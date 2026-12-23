@@ -20,8 +20,6 @@ struct Concat : Tog<Concat> {
 #else
   static constexpr int64_t N_LANES = 128;
 #endif
-  static constexpr Buf A{.id = 0}, B{.id = 1};
-  static constexpr std::array buffers{A, B};
   static constexpr int64_t SPAD = per_lane(f32(TILE_ROWS, TILE_D) + f32(TILE_ROWS, TILE_D), N_LANES);
 
   struct TileArgs {
@@ -45,15 +43,15 @@ struct Concat : Tog<Concat> {
     };
     for (int64_t r = 0; r < a.A_ROWS; r += TILE_ROWS) {
       const int64_t tr = extent({.dim = a.A_ROWS, .at = r, .tile = TILE_ROWS});
-      load(w, {.src = rows(0, r, tr), .dst = A, .sem = ready});
+      load(w, {.src = rows(0, r, tr), .sem = ready});
       wait(w, {.sem = ready});
-      store(w, {.src = A, .dst = rows(2, r, tr)});
+      store(w, {.dst = rows(2, r, tr)});
     }
     for (int64_t r = 0; r < a.B_ROWS; r += TILE_ROWS) {
       const int64_t tr = extent({.dim = a.B_ROWS, .at = r, .tile = TILE_ROWS});
-      load(w, {.src = rows(1, r, tr), .dst = B, .sem = ready});
+      load(w, {.src = rows(1, r, tr), .sem = ready});
       wait(w, {.sem = ready});
-      store(w, {.src = B, .dst = rows(2, r + a.A_ROWS, tr)});
+      store(w, {.dst = rows(2, r + a.A_ROWS, tr)});
     }
   }
 };

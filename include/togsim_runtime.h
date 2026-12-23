@@ -13,7 +13,7 @@ extern "C" {
 // as TOGSIM_VERSION (TOGSim's TUs, TOGSIM_HOST, only declare it); MAJOR << 16 | MINOR << 8 | PATCH is at least
 // 0x10000, so it never equals the integer ABIs 1..17 of before, and LazyTog::open refuses those by name.
 #define TOGSIM_VERSION_MAJOR 2
-#define TOGSIM_VERSION_MINOR 0
+#define TOGSIM_VERSION_MINOR 1
 #define TOGSIM_VERSION_PATCH 0
 #define TOGSIM_VERSION ((TOGSIM_VERSION_MAJOR << 16) | (TOGSIM_VERSION_MINOR << 8) | TOGSIM_VERSION_PATCH)
 #define TOGSIM_VERSION_TEXT_(a, b, c) #a "." #b "." #c
@@ -52,40 +52,32 @@ static inline int64_t togsim_bytes(int64_t elements, int32_t elem_bits) {
 
 // Emit a DMA. `offset` is an ELEMENT offset into tensor `arg_id`: an element `s` elements past it (by `strides`, plus
 // its element offset below) is at byte floor((offset + s) * elem_bits / 8) of the tensor, one rounding of its whole
-// position; null `strides` => contiguous. `buf` is the buffer id a load fills or a store drains. A DMA issues in its
-// work-item's call order and does not hold the work-item. A load adds togsim_bytes(its elements, elem_bits) to
-// semaphore `sem`, as its data arrives: each DRAM response adds the bytes of the elements it delivered. A store
-// ignores `sem`. `element_offsets` (a gather or scatter): one ELEMENT offset per element of the tile, row-major over
-// `dims`, added to that element's address; `n_offsets` is the tile's element count. Null and 0: a dense tile.
-// `index_buf` (-1: none) is the buffer holding the index a gather's or scatter's offsets were made from: the DMA reads
-// it, so a load that fills it needs a full wait before the DMA. TOGSim refuses an `index_buf` on a DMA with no element
-// offsets, and a load whose `index_buf` is the `buf` it fills.
+// position; null `strides` => contiguous. A DMA issues in its work-item's call order and does not hold the work-item.
+// A load adds togsim_bytes(its elements, elem_bits) to semaphore `sem`, as its data arrives: each DRAM response adds
+// the bytes of the elements it delivered. A store ignores `sem`. `element_offsets` (a gather or scatter): one ELEMENT
+// offset per element of the tile, row-major over `dims`, added to that element's address; `n_offsets` is the tile's
+// element count. Null and 0: a dense tile.
 
 void togsim_dma(EmitCtx* ctx, int32_t dir, int32_t arg_id,
                 uint64_t offset, int32_t ndim, const int64_t* dims,
                 const int64_t* strides, int32_t elem_bits,
-                uint64_t sem, int64_t buf,
-                const int64_t* element_offsets, int64_t n_offsets,
-                int64_t index_buf);
+                uint64_t sem,
+                const int64_t* element_offsets, int64_t n_offsets);
 
 // The record of runtime attribute `id` for the work-item being run, as the functional run left
 // it under the work-item's dispatch key: returns its values (row-major), sets *rank and points
 // *extents at its rank extents. TOGSim refuses the TOG when it has no such record; it never returns null.
 const int64_t* togsim_runtime_attribute(EmitCtx* ctx, int32_t id, int32_t* rank, const int64_t** extents);
 
-// Emit a fixed-size tile compute. Cost comes from the tile_id->cycle table, not from `dims`.
+// Emit a fixed-size tile compute. Its cost is row `tile_id` of the tile_id->cycle table.
 // It holds its work-item until it finishes: the work-item's next instruction issues after its cycles. The core
 // runs one compute at a time, so another work-item's compute waits for it; that work-item's DMAs and waits do not.
-// `compute_type` must be 0. TOGSim refuses a TOG that passes any other value (1, 2 and 3 were the removed typed
-// grouping).
-void togsim_compute(EmitCtx* ctx, uint64_t tile_id, int32_t compute_type,
-                    int32_t ndim, const int64_t* dims,
-                    const int64_t* read_bufs, int32_t n_read,
-                    const int64_t* write_bufs, int32_t n_write);
+void togsim_compute(EmitCtx* ctx, uint64_t tile_id);
 
 // A wait on semaphore `sem`: it holds its work-item until `sem` counts at least `bytes`, then takes `consume` from
 // it. 1 <= bytes and 0 <= consume <= bytes. A wait whose `bytes` are every byte loaded on `sem` and not yet consumed
-// is a full wait: a buffer a load fills is read only after a full wait on its semaphore.
+// is a full wait: every load on `sem` before it has arrived when it finishes. TOGSim is not told what a call reads,
+// so that a call using loaded data comes after a wait for that data is for whoever makes the TOG to see to.
 void togsim_memory_barrier(EmitCtx* ctx, uint64_t sem, int64_t bytes, int64_t consume);
 
 // A parallel work-item body, outlined by the compiler: `iv` holds the

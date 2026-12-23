@@ -1,7 +1,7 @@
 """A semaphore counts the bytes its loads delivered: a full wait waits for every load on it, a partial wait for part of
 their bytes, a wait that consumes nothing leaves its bytes to the next; int4 is counted packed; a TOG that breaks the
-semaphore contract is refused (a read before a full wait among them), with `--models_list` at the `DEVICE_SYNC` with a
-spad size and without; a semaphore never waited is warned about and runs."""
+semaphore contract is refused, with `--models_list` at the `DEVICE_SYNC` with a spad size and without; a semaphore
+never waited is warned about and runs."""
 from togtest import Case, write_table
 
 TOG = "barrier_waits_both_loads_tog.cpp"
@@ -13,15 +13,6 @@ REFUSED = {
     "refused.wait_on_unloaded_semaphore": dict(
         define="UNLOADED_SEM", saying=f"wait never reached: work-item 0 (key 0) sem 8 waits for {SMALL} bytes, and the "
                                       "loads before it add 0"),
-    "refused.read_before_wait": dict(
-        define="READ_FIRST", saying="read before its wait: work-item 0 (key 0) reads buffer 1, which a load on sem 7 "
-                                    "fills, before a full wait on sem 7"),
-    "refused.store_before_wait": dict(
-        define="STORE_FIRST", saying="read before its wait: work-item 0 (key 0) reads buffer 1, which a load on sem 7 "
-                                     "fills, before a full wait on sem 7"),
-    "refused.read_after_partial_wait": dict(
-        define="PARTIAL_READ", saying="read before its wait: work-item 0 (key 0) reads buffer 1, which a load on sem 7 "
-                                      "fills, before a full wait on sem 7 (it has only a partial wait since)"),
     "refused.semaphore_not_0_at_the_end": dict(
         define="NOT_ZERO", saying=f"semaphore not 0 at the end: work-item 0 (key 0) sem 7 holds {FULL - SMALL} bytes "
                                   "its waits did not consume"),
@@ -30,10 +21,6 @@ REFUSED = {
     "refused.wait_consumes_more_than_it_waits_for": dict(
         define="OVER_CONSUME", saying=f"wait out of range: work-item 0 (key 0) sem 7 waits for {SMALL} bytes and "
                                       f"consumes {SMALL + 1}"),
-    "refused.partial_wait_on_two_buffers": dict(
-        define=("PARTIAL_THEN_REST", "TWO_BUFFERS"),
-        saying="partial wait on a semaphore of several buffers: work-item 0 (key 0) sem 7 is waited for less than its "
-               "loads add, and they fill buffers 1, 3"),
 }
 
 
@@ -93,8 +80,8 @@ def consume_later(t, *defines):
 
 
 def wait_consuming_nothing_leaves_its_bytes(t):
-    """The second wait, with no load since the first, finishes when it issues, after the in-place write; the store
-    that reads the buffer after it issues no earlier than the write finishes."""
+    """The second wait, with no load since the first, finishes when it issues, after the compute; the store after it
+    issues no earlier than the compute finishes."""
     run = consume_later(t).expect_ok()
     written, issued, finished = run.when("INST_FINISHED", 2), run.when("INST_ISSUED", 3), run.when("INST_FINISHED", 3)
     read = run.when("INST_ISSUED", 4)
@@ -122,18 +109,8 @@ def halves(t, *defines):
 
 
 def api_partial_then_default(t):
-    """wait(w, {.sem, .bytes = half}) then wait(w, {.sem}): the second waits for the rest, so the read after it runs."""
+    """wait(w, {.sem, .bytes = half}) then wait(w, {.sem}): the second waits for the rest, so the run ends."""
     halves(t).expect_ok()
-
-
-def api_read_after_partial(t):
-    halves(t, "READ_AFTER_PARTIAL").expect_refused(
-        "before a full wait on sem 1 (it has only a partial wait since)", exit=1)
-
-
-def api_partial_on_two_buffers(t):
-    halves(t, "SHARED_OUT").expect_refused(
-        "partial wait on a semaphore of several buffers: work-item 0 (key 0) sem 1", exit=1)
 
 
 def session_never_reached_refused_at_sync(t):
@@ -150,8 +127,7 @@ def session_never_reached_refused_at_sync(t):
 
 
 def refused(define, saying):
-    defines = define if isinstance(define, tuple) else (define,)
-    return lambda t: replay(t, *defines).expect_refused(saying, exit=1)
+    return lambda t: replay(t, define).expect_refused(saying, exit=1)
 
 
 CASES = [Case("barrier_waits_both_loads", barrier_waits_both_loads),
@@ -161,8 +137,6 @@ CASES = [Case("barrier_waits_both_loads", barrier_waits_both_loads),
          Case("wait_consuming_nothing_leaves_its_bytes", wait_consuming_nothing_leaves_its_bytes),
          Case("refused.second_wait_never_reached", second_wait_never_reached),
          Case("refused.wait_past_what_a_wait_consumed", wait_past_what_a_wait_consumed),
-         Case("api.partial_then_default", api_partial_then_default),
-         Case("api.refused.read_after_partial", api_read_after_partial),
-         Case("api.refused.partial_on_two_buffers", api_partial_on_two_buffers)] + [
+         Case("api.partial_then_default", api_partial_then_default)] + [
     Case(name, refused(**how)) for name, how in REFUSED.items()] + [
     Case("session.refused.wait_never_reached", session_never_reached_refused_at_sync)]

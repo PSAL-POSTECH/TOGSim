@@ -7,14 +7,12 @@ using namespace togsim;
 
 struct IndirectStore : Tog<IndirectStore> {
   static constexpr int64_t ROWS = 64, COLS = 64;
-  static constexpr Buf OUT{.id = 2}, IDX{.id = 3};
-  static constexpr std::array buffers{OUT, IDX};
   static constexpr int64_t SPAD = per_lane(f32(ROWS, COLS) + i32(ROWS), 128);
   static constexpr Attribute POS{.id = 0, .rank = 2};
   static constexpr std::array attributes{POS};
   static constexpr Node STEP{.id = 0, .count = 1};
   static constexpr Desc SCATTER{.ptr = 1, .type = f32, .offset = 0, .dims = {ROWS, COLS},
-                                .offsets = Offsets{.index = IDX, .values = POS}};
+                                .offsets = Offsets{.values = POS}};
 
   struct At {
     int64_t i;
@@ -26,10 +24,9 @@ struct IndirectStore : Tog<IndirectStore> {
 
   void tile(Item& w, const At& a) const {
     Semaphore ready = semaphore(w);
-    load(w, {.src = {.ptr = 0, .type = i32, .offset = a.i * ROWS, .dims = {ROWS}, .strides = {1}}, .dst = IDX,
-             .sem = ready});
+    load(w, {.src = {.ptr = 0, .type = i32, .offset = a.i * ROWS, .dims = {ROWS}, .strides = {1}}, .sem = ready});
     wait(w, {.sem = ready});
-    compute(w, {.node = STEP, .reads = {IDX}, .writes = {OUT}});
-    store(w, {.src = OUT, .dst = SCATTER});
+    compute(w, {.node = STEP});
+    store(w, {.dst = SCATTER});
   }
 };

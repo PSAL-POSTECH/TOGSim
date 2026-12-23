@@ -25,8 +25,6 @@ struct Attention : Tog<Attention> {
 #else
   static constexpr int64_t N_LANES = 128;
 #endif
-  static constexpr Buf K_TILE{.id = 0}, Q_TILE{.id = 1}, V_TILE{.id = 2}, LOGIT{.id = 3}, STAT{.id = 4}, ACC{.id = 5};
-  static constexpr std::array buffers{K_TILE, Q_TILE, V_TILE, LOGIT, STAT, ACC};
   static constexpr int64_t SPAD = per_lane(f32(TILE_KV, D) + f32(TILE_Q, D) + f32(TILE_KV, D) + f32(TILE_Q, TILE_KV) +
                                            f32(TILE_Q) + f32(TILE_Q, D), N_LANES);
   static constexpr uint64_t NODES = 9;
@@ -62,28 +60,28 @@ struct Attention : Tog<Attention> {
       const Desc keys{.ptr = 1, .type = f32, .offset = head + kv0 * D, .dims = {tkv, D}, .strides = {D, 1}};
       const Desc queries{.ptr = 0, .type = f32, .offset = head + a.q0 * D, .dims = {tq, D}, .strides = {D, 1}};
       const Desc values{.ptr = 2, .type = f32, .offset = head + kv0 * D, .dims = {tkv, D}, .strides = {D, 1}};
-      load(w, {.src = keys, .dst = K_TILE, .sem = k});
-      load(w, {.src = queries, .dst = Q_TILE, .sem = q});
-      load(w, {.src = values, .dst = V_TILE, .sem = vv});
+      load(w, {.src = keys, .sem = k});
+      load(w, {.src = queries, .sem = q});
+      load(w, {.src = values, .sem = vv});
 
       wait(w, {.sem = k});
       wait(w, {.sem = q});
       for (int64_t hh = 0; hh < a.heads_per_kv; ++hh)
-        compute(w, {.node = QK, .variant = v, .reads = {K_TILE, Q_TILE}, .writes = {LOGIT}});
-      compute(w, {.node = ROWMAX, .variant = v, .reads = {LOGIT}, .writes = {STAT}});
-      compute(w, {.node = SUB, .variant = v, .reads = {LOGIT, STAT}, .writes = {LOGIT}});
-      compute(w, {.node = EXP, .variant = v, .reads = {LOGIT}, .writes = {LOGIT}});
-      compute(w, {.node = ROWSUM, .variant = v, .reads = {LOGIT}, .writes = {STAT}});
-      compute(w, {.node = MAC, .variant = v, .reads = {LOGIT, STAT}, .writes = {STAT}});
-      compute(w, {.node = RESCALE, .variant = v, .reads = {STAT, ACC}, .writes = {ACC}});
+        compute(w, {.node = QK, .variant = v});
+      compute(w, {.node = ROWMAX, .variant = v});
+      compute(w, {.node = SUB, .variant = v});
+      compute(w, {.node = EXP, .variant = v});
+      compute(w, {.node = ROWSUM, .variant = v});
+      compute(w, {.node = MAC, .variant = v});
+      compute(w, {.node = RESCALE, .variant = v});
 
       wait(w, {.sem = vv});
       for (int64_t hh = 0; hh < a.heads_per_kv; ++hh)
-        compute(w, {.node = SV, .variant = v, .reads = {V_TILE, LOGIT, ACC}, .writes = {ACC}});
+        compute(w, {.node = SV, .variant = v});
     }
 
-    compute(w, {.node = NORM, .variant = q_short, .reads = {STAT, ACC}, .writes = {ACC}});
+    compute(w, {.node = NORM, .variant = q_short});
     const Desc out{.ptr = 3, .type = f32, .offset = head + a.q0 * D, .dims = {tq, D}, .strides = {D, 1}};
-    store(w, {.src = ACC, .dst = out});
+    store(w, {.dst = out});
   }
 };

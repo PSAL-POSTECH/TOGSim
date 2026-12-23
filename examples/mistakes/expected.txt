@@ -12,10 +12,6 @@ exit 1
 + build/bin/Simulator --config configs/tpuv6e.yml --tog_so examples/mistakes/SPAD_PAST_LANE.so --cycle_table examples/mistakes/tog_tile_cycles.tsv --unit_table examples/mistakes/tog_unit_table.tsv
 [error] [TOGSim] TOG examples/mistakes/SPAD_PAST_LANE.so: work-item 0 (key 0) states 1048577 bytes per lane of spad, and a lane's spad holds 1048576 (vpu_spad_size_kb_per_lane: 1024)
 exit 1
-+ g++ -std=c++20 -shared -fPIC -O1 -Iinclude -DNO_WAIT examples/mistakes/refused_tog.cpp -o examples/mistakes/NO_WAIT.so
-+ build/bin/Simulator --config configs/tpuv6e.yml --tog_so examples/mistakes/NO_WAIT.so --cycle_table examples/mistakes/tog_tile_cycles.tsv --unit_table examples/mistakes/tog_unit_table.tsv
-[error] [TOGSim] read before its wait: work-item 0 (key 0) reads buffer 1, which a load on sem 1 fills, before a full wait on sem 1
-exit 1
 + g++ -std=c++20 -shared -fPIC -O1 -Iinclude -DEMPTY_WAIT examples/mistakes/refused_tog.cpp -o examples/mistakes/EMPTY_WAIT.so
 + build/bin/Simulator --config configs/tpuv6e.yml --tog_so examples/mistakes/EMPTY_WAIT.so --cycle_table examples/mistakes/tog_tile_cycles.tsv --unit_table examples/mistakes/tog_unit_table.tsv
 [error] [TOGSim] wait out of range: work-item 0 (key 0) sem 1 waits for 0 bytes and consumes 0: a wait waits for 1 byte or more and consumes 0 to what it waits for
@@ -78,6 +74,14 @@ exit 134
 [trace] [1612][Core 0][INST_ISSUED    ][INST_ID=3] MOVOUT (addr_name=tag1 dram=0x0000000000000000 rank=2 elem_bits=32 indirect=false tag=0x0000000000000000 stride=[64,1] size=[64,64] tag_idx=[0] tile=0)
 [info] Core [0] : DMA active_cycles: 32, DMA idle_cycles: 2404, DRAM BW: 23.000 GB/s (1024 responses)
 [info] Total execution cycles: 2436
++ g++ -std=c++20 -shared -fPIC -O1 -Iinclude -DNO_WAIT examples/mistakes/silent_tog.cpp -o examples/mistakes/NO_WAIT.so
++ build/bin/Simulator --config configs/tpuv6e.yml --tog_so examples/mistakes/NO_WAIT.so --cycle_table examples/mistakes/tog_tile_cycles.tsv --unit_table examples/mistakes/tog_unit_table.tsv --log_level trace
+[warning] [TOGSim] TOG examples/mistakes/NO_WAIT.so: loads on sem 1 that no wait is on: a work-item ends without waiting for them
+[trace] [2][Core 0][INST_ISSUED    ][INST_ID=0] MOVIN (addr_name=tag0 dram=0x0000000000000000 rank=2 size=[64,64] stride=[64,1] elem_bits=32 indirect=false tag_id=[0x0000000000000000,0x0000000000000000])
+[trace] [3][Core 0][INST_ISSUED    ][INST_ID=1] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
+[trace] [603][Core 0][INST_ISSUED    ][INST_ID=2] MOVOUT (addr_name=tag1 dram=0x0000000000004000 rank=2 elem_bits=32 indirect=false tag=0x0000000000000000 stride=[64,1] size=[64,64] tag_idx=[0] tile=0)
+[info] Core [0] : DMA active_cycles: 32, DMA idle_cycles: 1395, DRAM BW: 40.000 GB/s (1024 responses)
+[info] Total execution cycles: 1427
 + g++ -std=c++20 -shared -fPIC -O1 -Iinclude -DCONSUMER_FIRST examples/mistakes/silent_tog.cpp -o examples/mistakes/CONSUMER_FIRST.so
 + build/bin/Simulator --config configs/tpuv6e.yml --tog_so examples/mistakes/CONSUMER_FIRST.so --cycle_table examples/mistakes/tog_tile_cycles.tsv --unit_table examples/mistakes/tog_unit_table.tsv --log_level trace
 [trace] [2][Core 0][INST_ISSUED    ][INST_ID=0] MOVIN (addr_name=tag0 dram=0x0000000000000000 rank=2 size=[64,64] stride=[64,1] elem_bits=32 indirect=false tag_id=[0x0000000000000000,0x0000000000000000])

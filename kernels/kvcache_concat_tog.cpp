@@ -31,8 +31,6 @@ struct KvcacheConcat : Tog<KvcacheConcat> {
 #else
   static constexpr int64_t N_LANES = 128;
 #endif
-  static constexpr Buf QKV{.id = 0}, QUERY{.id = 1}, KEY{.id = 2}, VALUE{.id = 3};
-  static constexpr std::array buffers{QKV, QUERY, KEY, VALUE};
   static constexpr int64_t SPAD = per_lane(f32(TILE_TOK, QKV_WIDTH) + f32(TILE_TOK, HIDDEN_SIZE) +
                                            f32(TILE_TOK, CACHE_DIM) + f32(TILE_TOK, CACHE_DIM), N_LANES);
   static constexpr Node SPLIT{.id = 0, .count = 1};
@@ -61,11 +59,11 @@ struct KvcacheConcat : Tog<KvcacheConcat> {
         .ptr = 1, .type = f32, .offset = a.t0 * HIDDEN_SIZE, .dims = {ttok, HIDDEN_SIZE}, .strides = {HIDDEN_SIZE, 1}};
     const Desc key{.ptr = 2, .type = f32, .offset = cached, .dims = {ttok, CACHE_DIM}, .strides = {CACHE_DIM, 1}};
     const Desc value{.ptr = 3, .type = f32, .offset = cached, .dims = {ttok, CACHE_DIM}, .strides = {CACHE_DIM, 1}};
-    load(w, {.src = qkv, .dst = QKV, .sem = ready});
+    load(w, {.src = qkv, .sem = ready});
     wait(w, {.sem = ready});
-    compute(w, {.node = SPLIT, .variant = variant, .reads = {QKV}, .writes = {QUERY, KEY, VALUE}});
-    store(w, {.src = QUERY, .dst = query});
-    store(w, {.src = KEY, .dst = key});
-    store(w, {.src = VALUE, .dst = value});
+    compute(w, {.node = SPLIT, .variant = variant});
+    store(w, {.dst = query});
+    store(w, {.dst = key});
+    store(w, {.dst = value});
   }
 };

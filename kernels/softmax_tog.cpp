@@ -21,8 +21,6 @@ struct Softmax : Tog<Softmax> {
 #else
   static constexpr int64_t N_LANES = 128;
 #endif
-  static constexpr Buf SUM{.id = 0}, X{.id = 1}, MAX{.id = 2}, OUT{.id = 3};
-  static constexpr std::array buffers{SUM, X, MAX, OUT};
   static constexpr int64_t SPAD = per_lane(TILE + TILE + TILE + TILE, N_LANES);
   static constexpr Node MAX_REDUCE{.id = 0, .count = 5}, MAX_WRITE{.id = 1, .count = 5},
                         SUM_REDUCE{.id = 2, .count = 5}, SUM_WRITE{.id = 3, .count = 5}, SOFTMAX{.id = 4, .count = 5};
@@ -55,12 +53,12 @@ struct Softmax : Tog<Softmax> {
       const int64_t tn = extent({.dim = a.N, .at = n0, .tile = TILE_N});
       const int64_t variant = m_short | short_axis({.axis = AXIS_N, .extent = tn, .tile = TILE_N});
       load(w, {.src = {.ptr = 0, .type = f32, .offset = a.m0 * a.N + n0, .dims = {tm, tn}, .strides = {a.N, 1}},
-               .dst = X, .sem = ready});
+               .sem = ready});
       wait(w, {.sem = ready});
-      compute(w, {.node = MAX_REDUCE, .variant = variant, .reads = {X}});
+      compute(w, {.node = MAX_REDUCE, .variant = variant});
     }
-    compute(w, {.node = MAX_WRITE, .variant = m_short, .writes = {MAX}});
-    store(w, {.src = MAX, .dst = {.ptr = 1, .type = f32, .offset = a.m0, .dims = {tm}, .strides = {1}}});
+    compute(w, {.node = MAX_WRITE, .variant = m_short});
+    store(w, {.dst = {.ptr = 1, .type = f32, .offset = a.m0, .dims = {tm}, .strides = {1}}});
   }
 
   // The row max is loaded broadcast along the tile's columns.
@@ -72,15 +70,14 @@ struct Softmax : Tog<Softmax> {
       const int64_t tn = extent({.dim = a.N, .at = n0, .tile = TILE_N});
       const int64_t variant = m_short | short_axis({.axis = AXIS_N, .extent = tn, .tile = TILE_N});
       load(w, {.src = {.ptr = 0, .type = f32, .offset = a.m0 * a.N + n0, .dims = {tm, tn}, .strides = {a.N, 1}},
-               .dst = X, .sem = ready});
-      wait(w, {.sem = ready});
-      load(w, {.src = {.ptr = 1, .type = f32, .offset = a.m0, .dims = {tm, tn}, .strides = {1, 0}}, .dst = MAX,
                .sem = ready});
       wait(w, {.sem = ready});
-      compute(w, {.node = SUM_REDUCE, .variant = variant, .reads = {X, MAX}});
+      load(w, {.src = {.ptr = 1, .type = f32, .offset = a.m0, .dims = {tm, tn}, .strides = {1, 0}}, .sem = ready});
+      wait(w, {.sem = ready});
+      compute(w, {.node = SUM_REDUCE, .variant = variant});
     }
-    compute(w, {.node = SUM_WRITE, .variant = m_short, .writes = {SUM}});
-    store(w, {.src = SUM, .dst = {.ptr = 2, .type = f32, .offset = a.m0, .dims = {tm}, .strides = {1}}});
+    compute(w, {.node = SUM_WRITE, .variant = m_short});
+    store(w, {.dst = {.ptr = 2, .type = f32, .offset = a.m0, .dims = {tm}, .strides = {1}}});
   }
 
   void quotient(Item& w, const TileArgs& a) const {
@@ -90,16 +87,13 @@ struct Softmax : Tog<Softmax> {
     const int64_t variant = short_axis({.axis = AXIS_M, .extent = tm, .tile = TILE_M}) |
                             short_axis({.axis = AXIS_N, .extent = tn, .tile = TILE_N});
     const int64_t at = a.m0 * a.N + a.n0;
-    load(w, {.src = {.ptr = 0, .type = f32, .offset = at, .dims = {tm, tn}, .strides = {a.N, 1}}, .dst = X,
-             .sem = ready});
+    load(w, {.src = {.ptr = 0, .type = f32, .offset = at, .dims = {tm, tn}, .strides = {a.N, 1}}, .sem = ready});
     wait(w, {.sem = ready});
-    load(w, {.src = {.ptr = 1, .type = f32, .offset = a.m0, .dims = {tm, tn}, .strides = {1, 0}}, .dst = MAX,
-             .sem = ready});
+    load(w, {.src = {.ptr = 1, .type = f32, .offset = a.m0, .dims = {tm, tn}, .strides = {1, 0}}, .sem = ready});
     wait(w, {.sem = ready});
-    load(w, {.src = {.ptr = 2, .type = f32, .offset = a.m0, .dims = {tm, tn}, .strides = {1, 0}}, .dst = SUM,
-             .sem = ready});
+    load(w, {.src = {.ptr = 2, .type = f32, .offset = a.m0, .dims = {tm, tn}, .strides = {1, 0}}, .sem = ready});
     wait(w, {.sem = ready});
-    compute(w, {.node = SOFTMAX, .variant = variant, .reads = {SUM, X, MAX}, .writes = {OUT}});
-    store(w, {.src = OUT, .dst = {.ptr = 3, .type = f32, .offset = at, .dims = {tm, tn}, .strides = {a.N, 1}}});
+    compute(w, {.node = SOFTMAX, .variant = variant});
+    store(w, {.dst = {.ptr = 3, .type = f32, .offset = at, .dims = {tm, tn}, .strides = {a.N, 1}}});
   }
 };

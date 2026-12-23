@@ -74,15 +74,13 @@ The kernel took 2436 cycles of the core clock on that machine.
 `examples/hello/hello_tog.cpp`, the TOG of the Quick start:
 
 ```cpp
-// The smallest TOG: one work-item loads a 64x64 f32 tile of tensor 0 into IN, computes OUT from it (tile 0 of the
-// cycle table), and stores OUT to tensor 1. Each call is one modeled instruction, issued in call order. Its
-// dispatch states its spad: IN and OUT, 2 x 16384 bytes over tpuv6e's 128 lanes.
+// The smallest TOG: one work-item loads a 64x64 f32 tile of tensor 0, computes on it (tile 0 of the cycle table),
+// and stores a 64x64 f32 tile to tensor 1. Each call is one modeled instruction, issued in call order. Its
+// dispatch states its spad: the two tiles, 2 x 16384 bytes over tpuv6e's 128 lanes.
 #include "togsim.hpp"
 using namespace togsim;
 
 struct Hello : Tog<Hello> {
-  static constexpr Buf IN{.id = 1}, OUT{.id = 2};
-  static constexpr std::array buffers{IN, OUT};
   static constexpr int64_t SPAD = per_lane(2 * f32(64, 64), 128);
   static constexpr Node STEP{.id = 0, .count = 1};
   static constexpr Desc SRC{.ptr = 0, .type = f32, .offset = 0, .dims = {64, 64}, .strides = {64, 1}};
@@ -92,10 +90,10 @@ struct Hello : Tog<Hello> {
 
   void body(Item& w) const {
     Semaphore ready = semaphore(w);
-    load(w, {.src = SRC, .dst = IN, .sem = ready});
+    load(w, {.src = SRC, .sem = ready});
     wait(w, {.sem = ready});
-    compute(w, {.node = STEP, .reads = {IN}, .writes = {OUT}});
-    store(w, {.src = OUT, .dst = DST});
+    compute(w, {.node = STEP});
+    store(w, {.dst = DST});
   }
 };
 ```
@@ -104,8 +102,8 @@ struct Hello : Tog<Hello> {
   one core.
 - **Call order is the order.** A work-item's instructions issue in call order. A compute and a
   wait block the work-item until they are done; a load and a store issue and the work-item goes
-  on, and a load's data is read only after a full wait on its semaphore. A buffer is an id and nothing
-  else.
+  on. A load's data is used only after a full wait on its semaphore: TOGSim does not know what a
+  call reads, so the TOG's author sees to that.
 - **A dispatch states its spad.** `.spad` is the most bytes per lane its work-item holds in the
   scratchpad at once; it is all TOGSim knows of the spad.
 
@@ -122,9 +120,9 @@ loads waited together, many work-items, two kinds of compute and sessions.
 
 ## Writing a TOG
 
-A TOG is C++20 against one header, `include/togsim.hpp` (TOGSim 2.0.0), which lowers each call
+A TOG is C++20 against one header, `include/togsim.hpp` (TOGSim 2.1.0), which lowers each call
 to the C ABI of `include/togsim_runtime.h` that TOGSim loads. A body is called twice, so it
-must make the same calls every time, and must call a buffer's producer before its consumer.
+must make the same calls every time, and must call a value's producer before its consumer.
 [docs/tog-api.md](docs/tog-api.md) lists every call and type; [docs/tog-abi.md](docs/tog-abi.md)
 holds what each call models, the files, the tables and every refusal.
 

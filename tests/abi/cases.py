@@ -1,9 +1,9 @@
-"""A TOG built against another version (a 1.x among them: 2.0.0 is a new MAJOR), or against an integer TOG ABI of
-before the one version, is refused naming both; the same TOG at this version replays. Raw C ABI breaks that togsim.hpp cannot write: no togsim_kernel or no
-runtime attribute table is refused, a compute_type other than 0 (the removed typed grouping's 1, 2 and 3) is refused,
-a load with no strides replays unstrided. A load, store or gather with a dim of 0 or less (which togsim.hpp's
+"""A TOG built against another version (a 1.x among them, a newer MINOR of this MAJOR, and 2.0.0, whose C ABI carried
+buffer ids), or against an integer TOG ABI of before the one version, is refused naming both; the same TOG at this
+version replays. Raw C ABI breaks that togsim.hpp cannot write: no togsim_kernel or no runtime attribute table is
+refused, a load with no strides replays unstrided. A load, store or gather with a dim of 0 or less (which togsim.hpp's
 extent() can also yield) is refused."""
-from togtest import VERSION, Case, write_table
+from togtest import VERSION, Case
 
 REBUILD = f"TOGSim is version {VERSION}; rebuild the TOG"
 REFUSED = {
@@ -14,7 +14,9 @@ REFUSED = {
     "refused.next_major": dict(
         define="STATED_VERSION=0x30000", saying=f"it was built against version 3.0.0, {REBUILD}"),
     "refused.newer_minor": dict(
-        define="STATED_VERSION=0x20100", saying=f"it was built against version 2.1.0, {REBUILD}"),
+        define="STATED_VERSION=0x20200", saying=f"it was built against version 2.2.0, {REBUILD}"),
+    "refused.buffer_id_abi_2_0_0": dict(
+        define="STATED_VERSION=0x20000", saying=f"it was built against version 2.0.0, {REBUILD}"),
     "refused.previous_major_1_1_0": dict(
         define="STATED_VERSION=0x10100", saying=f"it was built against version 1.1.0, {REBUILD}"),
     "refused.previous_major_1_0_0": dict(
@@ -56,31 +58,6 @@ def no_kernel_refused(t):
                                           exit=1)
 
 
-def compute_type_refused(n):
-    """A compute passing compute_type `n` is refused while the TOG is loaded, exit 1, before anything is simulated."""
-    def case(t):
-        run = replay(t, f"COMPUTE_TYPE={n}").expect_refused(
-            f"[TOGSim] TOG {t.work_dir}/tog.so: work-item 0 (key 0) computes tile id 0 with compute_type {n}: only 0 is "
-            "accepted", exit=1)
-        if run.events():
-            run.fail("expected the refusal before anything was simulated, found instruction trace lines")
-    return case
-
-
-def session_compute_type_refused(t):
-    """--models_list: the same refusal, as the error of the command that loads the kernel."""
-    home = t.tog("versioned_tog.cpp", ("COMPUTE_TYPE=1",), tensors=(), into="k").parent
-    write_table(home / "tog_tile_cycles.tsv", [(100, 0)])
-    stream = t.work_dir / "commands.txt"
-    stream.write_text(f"LAUNCH_KERNEL,0,0,0,{home}/kernel,{home}/attributes,0\nDEVICE_SYNC,0,0,0,-,-,0\n")
-    run = t.execute("Simulator", ["--config", t.machine(), "--models_list", stream,
-                                  "--log_level", "trace"])
-    run.expect_refused(f"[TOGSim] TOG {home}/tog.so: work-item 0 (key 0) computes tile id 0 with compute_type 1: only "
-                       "0 is accepted", exit=1)
-    if run.events():
-        run.fail("expected the refusal before anything was simulated, found instruction trace lines")
-
-
 def empty_dma_refused(defines, saying):
     """A DMA with a dim of 0 or less moves nothing: refused while the TOG is loaded, exit 1, before anything is
     simulated, naming the work-item, the DMA and its dims."""
@@ -111,7 +88,5 @@ def null_strides_replay_unstrided(t):
 CASES = [Case("this_version_replays", this_version_replays)] + [
     Case(name, refused(**how)) for name, how in REFUSED.items()] + [
     Case("refused.no_kernel_symbol", no_kernel_refused)] + [
-    Case(f"refused.compute_type_{n}", compute_type_refused(n)) for n in (1, 2, 3)] + [
-    Case("session.refused.compute_type_1", session_compute_type_refused)] + [
     Case(name, empty_dma_refused(*how)) for name, how in EMPTY_DMAS.items()] + [
     Case("null_strides_replay_unstrided", null_strides_replay_unstrided)]

@@ -1,8 +1,6 @@
-// ITEMS work-items (key 10, 11, ...) whose calls the case writes: -DBODY is one work-item's statements, of L(b) a load
-// of buffer b, S(b) a store that drains it, C({reads}, {writes}) a compute of tile 0; `i` is the work-item's number.
-// -DSIZES lists the bytes each DMA of buffer 0, 1, ... moves; -DSPAD is each dispatch's spad per lane (it may read i).
-#include <initializer_list>
-
+// ITEMS work-items (key 10, 11, ...) whose calls the case writes: -DBODY is one work-item's statements, of L(n) a load
+// of SIZES[n] bytes and its wait, S(n) a store of SIZES[n] bytes, C() a compute of tile 0; `i` is the work-item's
+// number. -DSIZES lists those byte counts; -DSPAD is each dispatch's spad per lane (it may read i).
 #include "togsim_runtime.h"
 
 #ifndef ITEMS
@@ -15,21 +13,17 @@ extern "C" const int32_t togsim_runtime_attribute_rank[1] = {0};
 
 static void tile(EmitCtx* ctx, int64_t* iv, int32_t n_iv) {
   (void)n_iv;
-  typedef std::initializer_list<int64_t> Bufs;
   const int64_t i = iv[0];
   uint64_t at = (uint64_t)i << 24;
   auto dma = [&](int32_t dir, int64_t b) {
     const int64_t bytes[1] = {moved[b]}, contiguous[1] = {1};
-    togsim_dma(ctx, dir, dir, at, 1, bytes, contiguous, 8, dir == TOGSIM_DMA_LOAD, b, nullptr, 0, -1);
+    togsim_dma(ctx, dir, dir, at, 1, bytes, contiguous, 8, dir == TOGSIM_DMA_LOAD, nullptr, 0);
     if (dir == TOGSIM_DMA_LOAD) togsim_memory_barrier(ctx, 1, bytes[0], bytes[0]);
     at += (uint64_t)bytes[0];
   };
   auto L = [&](int64_t b) { dma(TOGSIM_DMA_LOAD, b); };
   auto S = [&](int64_t b) { dma(TOGSIM_DMA_STORE, b); };
-  auto C = [&](Bufs reads, Bufs writes) {
-    togsim_compute(ctx, 0, 0, 0, nullptr, reads.begin(), (int32_t)reads.size(), writes.begin(),
-                   (int32_t)writes.size());
-  };
+  auto C = [&] { togsim_compute(ctx, 0); };
   (void)L; (void)S; (void)C; (void)i;
   BODY;
 }
