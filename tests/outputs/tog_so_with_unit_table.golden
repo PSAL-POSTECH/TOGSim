@@ -32,6 +32,8 @@ coprocessor:
   tpu_sfu_latency_cycles: N
   tpu_sfu_queue_registers: N
   tpu_misc_issue_width: N
+  tpu_vpu_fp8_b11: N
+  tpu_vpu_fp_fma: N
 gem5:
   vpu_bus_clock_mhz: N
   vpu_bus_width_bytes: N
