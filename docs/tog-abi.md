@@ -1,12 +1,12 @@
 # The TOG ABI
 
-`include/togsim_runtime.h`, the C ABI of TOGSim 2.1.0 (`TOGSIM_VERSION`), is what TOGSim loads;
+`include/togsim_runtime.h`, the C ABI of TOGSim 2.2.0 (`TOGSIM_VERSION`), is what TOGSim loads;
 [togsim.hpp](tog-api.md) lowers every call to it. This page says what the calls model, the semaphore
 and scratchpad rules, the files and tables, and the refusals.
 
 togsim.hpp exports the four symbols TOGSim looks up: `togsim_kernel` (the TOG's `entry`),
-`togsim_runtime_attribute_count` and `togsim_runtime_attribute_rank[]` (from `attributes`, by id;
-a count of 0 when there are none) and `togsim_abi_version`. TOGSim defines
+`togsim_runtime_attribute_count` and `togsim_runtime_attribute_rank`, a pointer to that many ranks
+(from `attributes`, by id; a count of 0 when there are none) and `togsim_abi_version`. TOGSim defines
 the calls, `togsim_runtime_attribute` among them.
 
 ## How TOGSim runs a TOG
@@ -158,8 +158,8 @@ directory that holds exactly:
 
 | File | Format (native little-endian) |
 |---|---|
-| `programs.bin` | `u32 magic 0x50415354` (`TSAP`), `u32 version` (`TOGSIM_VERSION`, 0x20100), `u64 n`, then `n` `u64` keys, ascending: the programs that ran. |
-| `attr_<key>_<id>.bin` | `u32 magic 0x41525354` (`TSRA`), `u32 version` (`TOGSIM_VERSION`, 0x20100), `i32 id`, `i32 rank`, `u64 key`, `i64 extents[rank]`, then `i64 values[product of extents]`, row-major. `<key>` and `<id>` are decimal, with no sign and no leading zero. |
+| `programs.bin` | `u32 magic 0x50415354` (`TSAP`), `u32 version` (`TOGSIM_VERSION`, 0x20200), `u64 n`, then `n` `u64` keys, ascending: the programs that ran. |
+| `attr_<key>_<id>.bin` | `u32 magic 0x41525354` (`TSRA`), `u32 version` (`TOGSIM_VERSION`, 0x20200), `i32 id`, `i32 rank`, `u64 key`, `i64 extents[rank]`, then `i64 values[product of extents]`, row-major. `<key>` and `<id>` are decimal, with no sign and no leading zero. |
 
 A record of extent 0 is present and holds no value: 0 trips is not a missing record. A record no
 body reads is allowed (a branch the functional run did not take is not taken in the TOG either).
@@ -184,7 +184,7 @@ the `LAUNCH_KERNEL`.
 | E1 | `it declares <n> runtime attribute(s) and was launched with no attribute_path` | No path, or `-`, for a TOG with attributes. |
 | E2 | `attribute_path <dir> does not open` | The path is no directory. |
 | E3 | `<dir> has no programs.bin: the functional run recorded no program` | |
-| E4 | `<file>: not a runtime attribute file`, `<file> was recorded at version 1.1.0, TOGSim is version 2.1.0` | Another magic or a file shorter than its header; or a version TOGSim does not accept ([the rule](compatibility.md#version-numbers)), here a file recorded at 1.x: record it again. |
+| E4 | `<file>: not a runtime attribute file`, `<file> was recorded at version 1.1.0, TOGSim is version 2.2.0` | Another magic or a file shorter than its header; or a version TOGSim does not accept ([the rule](compatibility.md#version-numbers)), here a file recorded at 1.x: record it again. |
 | E5 | `work-item key <k> was dispatched and <dir>/programs.bin does not list it`, `<dir>/programs.bin lists key <k>, which no work-item was dispatched under`, `<dir>/programs.bin lists key <k> out of ascending order or twice` | The keys the run recorded are not the keys the TOG dispatches. |
 | E6 | `<file> holds key <k> id <i>` | Its header names another record than its name. |
 | E7 | `<file> records attribute <i>, which the TOG does not declare` | |
@@ -329,11 +329,11 @@ checks and a DMA with a dim of 0 or less:
 
 | Message contains | Cause |
 |---|---|
-| `togsim: refusing TOG <so>: it was built against version 1.1.0, TOGSim is version 2.1.0; rebuild the TOG` | The TOG's `togsim_abi_version` is a version TOGSim does not accept (another MAJOR, a newer MINOR, or 2.0.0, whose C ABI carried buffer ids), or (`... built against TOG ABI 16 ...`) an integer ABI of before 1.0.0: it was compiled against another version of the header. |
+| `togsim: refusing TOG <so>: it was built against version 1.1.0, TOGSim is version 2.2.0; rebuild the TOG` | The TOG's `togsim_abi_version` is a version TOGSim does not accept (another MAJOR, a newer MINOR, 2.0.0, whose C ABI carried buffer ids, or 2.1.0, whose attribute table was an array), or (`... built against TOG ABI 16 ...`) an integer ABI of before 1.0.0: it was compiled against another version of the header. |
 | `[TOGSim] wait never reached: work-item <n> (key <k>) sem <s> waits for <b> bytes, and the loads before it add <h> that no wait consumed` | The wait asks for more than its semaphore can count: it would hold its work-item forever. |
 | `[TOGSim] wait out of range: work-item <n> (key <k>) sem <s> waits for <b> bytes and consumes <c>: ...` | A wait for 0 bytes or fewer, or a `consume` below 0 or above `bytes`. |
 | `[TOGSim] semaphore not 0 at the end: work-item <n> (key <k>) sem <s> holds <b> bytes its waits did not consume when the work-item ends` | A semaphore the work-item waited holds bytes when it returns: a load after its last wait, or a wait that consumed less than it waited for. |
-| `togsim: refusing TOG <so>: it states no runtime attribute table (togsim_runtime_attribute_count / togsim_runtime_attribute_rank)` | A raw-ABI TOG that does not define the attribute table (togsim.hpp always does). |
+| `togsim: refusing TOG <so>: it states no runtime attribute table (togsim_runtime_attribute_count / togsim_runtime_attribute_rank)` | A raw-ABI TOG that does not define the attribute table, or states a count and a null pointer (togsim.hpp always does). |
 | `[TOGSim] TOG <so>: work-item 0 (key 0) DMA 0, a load of arg_id 0, has dims [0, 64]: a DMA moves at least one element on every dim` | A load, store or gather/scatter has a dim of 0 or less (DMA `<n>` counts the work-item's DMAs from 0 in call order). It would move nothing, and a wait on it would never finish. A loop that runs past its axis gives togsim.hpp's `extent()` such a dim: check the loop bounds. |
 | `[TOGSim] TOG <so>: ...` of [the runtime attribute checks](#what-togsim-checks) | A record that is missing, malformed, stale or not the TOG's. |
 | `[Simulator] simulation wedged at cycle <n>: work remains but nothing is in flight` | Work remains and nothing will move it. |

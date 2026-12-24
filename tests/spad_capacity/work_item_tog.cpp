@@ -9,7 +9,7 @@
 
 static const int64_t moved[] = {SIZES};
 extern "C" const int32_t togsim_runtime_attribute_count = 0;
-extern "C" const int32_t togsim_runtime_attribute_rank[1] = {0};
+extern "C" const int32_t* const togsim_runtime_attribute_rank = nullptr;
 
 static void tile(EmitCtx* ctx, int64_t* iv, int32_t n_iv) {
   (void)n_iv;

@@ -54,6 +54,16 @@ def scalar_offset_by_key(t):
         run.fail(f"expected the loads at 0x4000 and 0x14000 (key 0, key {KEY1}), got {list(map(hex, issued(run, 'MOVIN')))}")
 
 
+def many_attributes(t):
+    """One work-item reads 3000 scalar attributes, each the element offset of a load of its own."""
+    offsets = [16 * ((7 * i) % 3000) for i in range(3000)]
+    run = replay(t, "many_attributes_tog.cpp", {(0, i): off for i, off in enumerate(offsets)}).expect_ok()
+    got = issued(run, "MOVIN")
+    if got != [4 * off for off in offsets]:
+        run.fail(f"expected 3000 loads at the recorded offsets in id order, got {len(got)} loads, the first at "
+                 f"{list(map(hex, got[:4]))}")
+
+
 def runtime_trip_count(defines):
     """Key 0 walks 3 blocks, 5, 2 and 7, from the trip count and the block table it recorded; key 1 recorded 0
     trips and an empty table, so its work-item issues nothing, and the run still ends."""
@@ -214,7 +224,7 @@ RAW = {
         define="SHORT_OFFSETS", saying="[TOGSim] TOG {tog}: work-item 0 (key 0) gives a DMA 15 element offsets for 16 elements"),
 }
 
-DECLARATIONS = {"BAD_ID": "an attribute id outside 0..127", "GAP": "attribute ids are not 0..n-1 once each",
+DECLARATIONS = {"BAD_ID": "attribute ids are not 0..n-1 once each", "GAP": "attribute ids are not 0..n-1 once each",
                 "TWICE": "attribute ids are not 0..n-1 once each", "BAD_RANK": "an attribute of rank outside 0..8"}
 
 
@@ -339,6 +349,7 @@ def attribute_path_belongs_to_tog_so(t):
 
 CASES = [
     Case("scalar_offset_by_key", scalar_offset_by_key),
+    Case("many_attributes", many_attributes),
     Case("runtime_trip_count", runtime_trip_count(())),
     Case("runtime_trip_count_from_extent", runtime_trip_count(("BY_EXTENT",))),
     Case("gather_offsets", gather_offsets()),

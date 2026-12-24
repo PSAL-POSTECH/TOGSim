@@ -23,15 +23,14 @@ namespace togsim {
 inline constexpr int API_MAJOR = TOGSIM_VERSION_MAJOR, API_MINOR = TOGSIM_VERSION_MINOR, API_PATCH = TOGSIM_VERSION_PATCH;
 inline constexpr char API_VERSION[] = TOGSIM_VERSION_STRING;
 inline constexpr int32_t VERSION = TOGSIM_VERSION;
-inline constexpr int32_t MAX_RUNTIME_ATTRIBUTES = TOGSIM_MAX_RUNTIME_ATTRIBUTES;
 inline constexpr int32_t MAX_ATTRIBUTE_RANK = TOGSIM_MAX_ATTRIBUTE_RANK;
 }  // namespace togsim
 
-// The ABI's attribute table, filled from the TOG's attributes when the .so is loaded. Protected: TOGs load
-// RTLD_GLOBAL, and this .so's writes must land in its own table.
+// The ABI's attribute table, made from the TOG's attributes, as long as their list, when the .so is loaded.
+// Protected: TOGs load RTLD_GLOBAL, and this .so's writes must land in its own symbols.
 extern "C" {
 __attribute__((visibility("protected"))) int32_t togsim_runtime_attribute_count = 0;
-__attribute__((visibility("protected"))) int32_t togsim_runtime_attribute_rank[togsim::MAX_RUNTIME_ATTRIBUTES] = {};
+__attribute__((visibility("protected"))) const int32_t* togsim_runtime_attribute_rank = nullptr;
 }
 
 namespace togsim {
@@ -559,20 +558,23 @@ EntryFn_ entry_ = nullptr;
 
 // A TOG's attribute list: ids exactly 0..n-1, each once, of rank 0 to MAX_ATTRIBUTE_RANK.
 constexpr bool attributes_ok_(const Attribute* attrs, std::size_t n) {
+  bool* seen = new bool[n]{};  // one pass: g++ bounds the steps of a constant expression, and a struct TOG's list is one
   for (std::size_t i = 0; i < n; ++i) {
-    if (attrs[i].id < 0 || attrs[i].id >= MAX_RUNTIME_ATTRIBUTES) fail_("an attribute id outside 0..127");
     if (attrs[i].rank < 0 || attrs[i].rank > MAX_ATTRIBUTE_RANK) fail_("an attribute of rank outside 0..8");
-    if ((std::size_t)attrs[i].id >= n) fail_("attribute ids are not 0..n-1 once each");
-    for (std::size_t j = 0; j < i; ++j)
-      if (attrs[j].id == attrs[i].id) fail_("attribute ids are not 0..n-1 once each");
+    if (attrs[i].id < 0 || (std::size_t)attrs[i].id >= n || seen[attrs[i].id])
+      fail_("attribute ids are not 0..n-1 once each");
+    seen[attrs[i].id] = true;
   }
+  delete[] seen;
   return true;
 }
 
 inline bool register_(EntryFn_ entry, const Attribute* attrs, std::size_t m) {
   if (entry_) fail_("two TOGs registered in one .so");
   entry_ = entry;
-  for (std::size_t i = 0; i < m; ++i) togsim_runtime_attribute_rank[attrs[i].id] = attrs[i].rank;
+  int32_t* ranks = new int32_t[m];  // never freed: TOGSim reads it while the .so is loaded
+  for (std::size_t i = 0; i < m; ++i) ranks[attrs[i].id] = attrs[i].rank;
+  togsim_runtime_attribute_rank = ranks;
   togsim_runtime_attribute_count = (int32_t)m;
   return true;
 }

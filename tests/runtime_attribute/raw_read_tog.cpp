@@ -5,7 +5,8 @@
 #define SPAD_PER_LANE ((64 + 127) / 128)
 
 extern "C" const int32_t togsim_runtime_attribute_count = 1;
-extern "C" const int32_t togsim_runtime_attribute_rank[1] = {0};
+static const int32_t ranks[1] = {0};
+extern "C" const int32_t* const togsim_runtime_attribute_rank = ranks;
 
 static void tile(EmitCtx* ctx, int64_t* iv, int32_t n_iv) {
   (void)iv; (void)n_iv;

@@ -1,6 +1,7 @@
 // A one-compute TOG that states its version itself (TOGSIM_HOST: the header only declares it): -DSTATED_VERSION=<v>
 // states <v>, -DOLD_SYMBOL ABI 15's togsim_producer_abi_version, -DNO_SYMBOL neither; -DNO_KERNEL renames the entry,
 // -DNULL_STRIDES first loads a 4x4 f32 tile with no strides, -DNO_ATTRIBUTE_TABLE drops the attribute table,
+// -DNULL_ATTRIBUTE_TABLE counts one attribute and points at none,
 // -DDMA_DIMS=<a>,<b> first loads a tile of dims {a, b} (-DSTORE: stores it, -DGATHER: gathers it, one element offset
 // per element of a * b).
 #define TOGSIM_HOST
@@ -49,6 +50,10 @@ extern "C" void togsim_kernel(EmitCtx* ctx, int64_t* shape_args, int32_t n_shape
 }
 
 #if !defined(NO_ATTRIBUTE_TABLE)
+#if defined(NULL_ATTRIBUTE_TABLE)
+extern "C" const int32_t togsim_runtime_attribute_count = 1;
+#else
 extern "C" const int32_t togsim_runtime_attribute_count = 0;
-extern "C" const int32_t togsim_runtime_attribute_rank[1] = {0};
+#endif
+extern "C" const int32_t* const togsim_runtime_attribute_rank = nullptr;
 #endif

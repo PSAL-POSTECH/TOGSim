@@ -1,13 +1,13 @@
-# TOGSim API 2.1.0
+# TOGSim API 2.2.0
 
 Every TOG, hand-written or compiler-emitted, includes `include/togsim.hpp`, which lowers each call to
 C ABI of `include/togsim_runtime.h` ([The TOG ABI](tog-abi.md#the-tog-abi)). A TOG is C++20 with
 no API macros and no `extern "C"`; build it with
 `g++ -std=c++20 -shared -fPIC -I<TOGSim>/include my_tog.cpp -o tog.so`. The API and the
-C ABI have one version, 2.1.0 ([version numbers](compatibility.md#version-numbers)), defined once
+C ABI have one version, 2.2.0 ([version numbers](compatibility.md#version-numbers)), defined once
 as `TOGSIM_VERSION_MAJOR`, `_MINOR`, `_PATCH` in `togsim_runtime.h`; togsim.hpp derives
-`togsim::API_MAJOR`, `API_MINOR`, `API_PATCH` (2, 1, 0), `togsim::API_VERSION` (`"2.1.0"`) and
-`togsim::VERSION` (the encoded `TOGSIM_VERSION`, `0x20100`) from it.
+`togsim::API_MAJOR`, `API_MINOR`, `API_PATCH` (2, 2, 0), `togsim::API_VERSION` (`"2.2.0"`) and
+`togsim::VERSION` (the encoded `TOGSIM_VERSION`, `0x20200`) from it.
 
 ## A TOG
 
@@ -135,7 +135,7 @@ program as int64 **records**, keyed by the work-item's dispatch key and the attr
 loads them before it simulates ([files and checks](tog-abi.md#runtime-attributes)).
 
 - Declare each as `Attribute{.id, .rank}` in `attributes` (generated code: the list of
-  `register_tog`). Ids are exactly 0 to n - 1, each once, at most 64; ranks are 0 to 8.
+  `register_tog`). Ids are exactly 0 to n - 1, each once, as many as the TOG needs; ranks are 0 to 8.
 - A TOG with attributes dispatches every work-item with `.key`, the key the run recorded it under;
   a gridless one uses `{.key = 0}`.
 - Read them with `scalar`, `element` and `extent`, which are free functions because generated code
@@ -217,7 +217,7 @@ A rule broken at compile time stops the build; these messages need a word:
 | `a TOG struct has a member void entry(togsim::Kernel&) const` | `entry` missing, or with another signature. |
 | `no matching function for call to 'dispatch<...>(togsim::{anonymous}::Kernel&, <brace-enclosed initializer list>)'` | A dispatch without `.spad` (or a keyed one without `.key`). |
 | `a work-item's arguments are a struct of int64_t fields` | `Args` is not an aggregate, or its size or alignment is not that of `int64_t` fields (an `int32_t` field, say). Field types are not checked: a lone `double` passes. |
-| `non-constant condition for static assertion`, quoting `fail_("an attribute id outside 0..127")`, `fail_("attribute ids are not 0..n-1 once each")` or `fail_("an attribute of rank outside 0..8")` | An `attributes` entry breaks a [declaration rule](#runtime-attributes). Through `register_tog` the same rules are checked when the `.so` is loaded, and print `togsim.hpp: <rule>`. |
+| `non-constant condition for static assertion`, quoting `fail_("attribute ids are not 0..n-1 once each")` or `fail_("an attribute of rank outside 0..8")` | An `attributes` entry breaks a [declaration rule](#runtime-attributes). Through `register_tog` the same rules are checked when the `.so` is loaded, and print `togsim.hpp: <rule>`. |
 
 TOGSim refuses some runs itself: [what gets a run refused](tog-abi.md#what-gets-a-run-refused), and
 [a record that is missing or not the TOG's](tog-abi.md#what-togsim-checks).

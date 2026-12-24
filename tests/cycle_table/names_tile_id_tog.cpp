@@ -29,4 +29,4 @@ extern "C" void togsim_kernel(EmitCtx* ctx, int64_t* shape_args, int32_t n_shape
 }
 
 extern "C" const int32_t togsim_runtime_attribute_count = 0;
-extern "C" const int32_t togsim_runtime_attribute_rank[1] = {0};
+extern "C" const int32_t* const togsim_runtime_attribute_rank = nullptr;
