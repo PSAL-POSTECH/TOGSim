@@ -56,10 +56,21 @@ int Core::max_dispatch(const std::shared_ptr<Tile>& op) const {
   return 2 * op->get_spad() > _spad_capacity ? 1 : 2;
 }
 
-// A work-item enters while fewer than max_dispatch(op) are in flight and its spad fits beside theirs.
+// A kernel's work-item enters while fewer than max_dispatch(op) of them are in flight and its spad fits.
 bool Core::can_issue(const std::shared_ptr<Tile>& op) {
-  if ((int)_tiles.size() >= max_dispatch(op)) return false;
+  return (int)_tiles.size() - _copies < max_dispatch(op) && can_hold(op);
+}
+
+// Its spad fits beside that of the work-items in flight.
+bool Core::can_hold(const std::shared_ptr<Tile>& op) const {
   return !_spad_capacity || _spad_used + op->get_spad() <= _spad_capacity;
+}
+
+// A copy's work-item enters beside the kernel's: it takes spad and turns to issue, and no dispatch slot.
+void Core::issue_copy(std::shared_ptr<Tile> op) {
+  op->is_copy = true;
+  _copies++;
+  issue(std::move(op));
 }
 
 // A work-item takes the spad it states when it enters; release_spad gives it back when it ends.
@@ -308,6 +319,7 @@ void Core::cycle() {
     if ((size_t)(it - _tiles.begin()) < _issue_next) _issue_next--;   // the turn stays with the same work-item
     (*it)->set_status(Tile::Status::FINISH);
     release_spad(*it);
+    _copies -= (*it)->is_copy;
     _finished_tiles.push(std::move(*it));
     it = _tiles.erase(it);
   }

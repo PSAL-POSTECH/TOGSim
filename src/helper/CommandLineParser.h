@@ -21,6 +21,7 @@ class CommandLineParser {
     CommandLineParser() noexcept {
         options_description.add_options()("help,h", "Prints help message");
         options_description.add_options()("version", "Prints TOGSim's version (MAJOR.MINOR.PATCH) and exits");
+        options_description.add_options()("commands", "Prints the commands a trace may hold and exits");
     }
 
     /**

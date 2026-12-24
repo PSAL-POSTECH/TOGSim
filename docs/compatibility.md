@@ -19,7 +19,7 @@ lines that list 4 does not name can change in any commit.
 
 ## Version numbers
 
-TOGSim has one version, `MAJOR.MINOR.PATCH`, today 2.2.0, and tags are `vMAJOR.MINOR.PATCH`. The
+TOGSim has one version, `MAJOR.MINOR.PATCH`, today 2.3.0, and tags are `vMAJOR.MINOR.PATCH`. The
 API of togsim.hpp and the C ABI under it have no number of their own: `TOGSIM_VERSION_MAJOR`,
 `_MINOR` and `_PATCH` in `include/togsim_runtime.h` are its only definition.
 
@@ -29,16 +29,16 @@ API of togsim.hpp and the C ABI under it have no number of their own: `TOGSIM_VE
 
 A TOG embeds the version it was built against in `togsim_abi_version`, and a runtime attribute
 file the version it was recorded at, both as `MAJOR << 16 | MINOR << 8 | PATCH` (`TOGSIM_VERSION`,
-0x20200 for 2.2.0). TOGSim accepts its own MAJOR, no newer than itself, and refuses anything else
+0x20300 for 2.3.0). TOGSim accepts its own MAJOR, no newer than itself, and refuses anything else
 at load, naming both versions, instead of simulating it wrongly: a TOG built against 1.1.0 is
-refused as `built against version 1.1.0, TOGSim is version 2.2.0; rebuild the TOG`. The encoding
+refused as `built against version 1.1.0, TOGSim is version 2.3.0; rebuild the TOG`. The encoding
 is at least 0x10000, so the integer ABIs 1 to 17 of before 1.0.0 never pass for it: a TOG built
-against one is refused as `built against TOG ABI 16, TOGSim is version 2.2.0`
+against one is refused as `built against TOG ABI 16, TOGSim is version 2.3.0`
 ([what changed](#from-the-integer-abis-to-100)).
 
 Two releases do not follow the MAJOR rule: [2.1.0](#changes-in-210) and [2.2.0](#changes-in-220)
 change the C ABI incompatibly and stay in MAJOR 2. TOGSim therefore also refuses a TOG built against
-2.0.0 or 2.1.0, as `built against version 2.1.0, TOGSim is version 2.2.0; rebuild the TOG`.
+2.0.0 or 2.1.0, as `built against version 2.1.0, TOGSim is version 2.3.0; rebuild the TOG`.
 
 ## Using TOGSim from another repository
 
@@ -49,6 +49,15 @@ and the binary `$TOGSIM_DIR/build/bin/Simulator`. TOGSim itself reads one enviro
 
 The binary finds `build/lib/libramulator.so` by an absolute path recorded at link time. Run it from
 the build tree it was built in; a build tree moved to another path does not start.
+
+## Changes in 2.3.0
+
+2.3.0 adds two commands to the command stream. No cycle of a run without them moves, and a TOG built against 2.2.0 runs
+as it is.
+
+- `COPY_START` launches a kernel beside those its stream queues behind it, and `COPY_DONE` holds what is behind it until
+  that kernel has ended ([copies beside the kernels](running.md#copies-beside-the-kernels)).
+- `--commands` prints the commands a stream may hold. TOGSim before 2.3.0 has no such flag and refuses it, exit 1.
 
 ## Changes in 2.2.0
 

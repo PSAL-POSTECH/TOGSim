@@ -41,6 +41,8 @@ class Core {
   // Frozen-state guard report: each work-item's head pc and opcode, and its blocker.
   void print_work_items() const;
   virtual bool can_issue(const std::shared_ptr<Tile>& op);
+  bool can_hold(const std::shared_ptr<Tile>& op) const;
+  void issue_copy(std::shared_ptr<Tile> op);
   int max_dispatch(const std::shared_ptr<Tile>& op) const;
   virtual void issue(std::shared_ptr<Tile> tile);
   virtual std::shared_ptr<Tile> pop_finished_tile();
@@ -148,6 +150,7 @@ class Core {
 
   // A lane's spad: the bytes the work-items in flight state, and the limit (0: none).
   size_t _spad_used = 0;
+  int _copies = 0;   // work-items in flight that are a copy's
   size_t _spad_capacity = 0;
   std::multimap<cycle_type, DueAction> _due_events;
   uint64_t _dma_ready_pending = 0;   // DMAs whose data is done and whose ready latency is still running

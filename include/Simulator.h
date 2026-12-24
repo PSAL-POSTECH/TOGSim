@@ -23,15 +23,14 @@ namespace fs = std::filesystem;
 class Simulator {
  public:
   Simulator(SimulationConfig config, YAML::Node hardware_config_yaml);
-  void enqueue_graph(int partion_id, std::unique_ptr<TileGraph> tile_graph) {
-    if (partion_id < 0 || static_cast<uint32_t>(partion_id) >= _config.num_partition) {
-      spdlog::error("[Enqueue_graph] Invalid partition_id: {} (valid range: 0 to {}). "
-                  "Total partitions: {}", partion_id, _config.num_partition - 1, _config.num_partition);
-      throw std::runtime_error(
-          fmt::format("[Enqueue_graph] Invalid partition_id: {} (valid range: 0 to {}). "
-                    "Total partitions: {}", partion_id, _config.num_partition - 1, _config.num_partition));
-    }
-    _partition_scheduler.at(partion_id)->enqueue_graph(std::move(tile_graph));
+  void enqueue_graph(int partition_id, std::unique_ptr<TileGraph> tile_graph) {
+    stream(partition_id).enqueue_graph(std::move(tile_graph));
+  }
+  void enqueue_copy(int partition_id, std::unique_ptr<TileGraph> copy) {
+    stream(partition_id).enqueue_copy(std::move(copy));
+  }
+  void enqueue_copy_done(int partition_id, unsigned int kernel_id) {
+    stream(partition_id).enqueue_copy_done(kernel_id);
   }
   void run_simulator();
   cycle_type get_core_cycle() { return _core_cycles; }
@@ -61,6 +60,16 @@ class Simulator {
   const SimulationConfig& get_config() const { return _config; }
   const YAML::Node& get_hardware_config_yaml() const { return _hardware_config_yaml; }
  private:
+  Scheduler& stream(int partition_id) {
+    if (partition_id < 0 || static_cast<uint32_t>(partition_id) >= _config.num_partition) {
+      std::string why = fmt::format("[Enqueue_graph] Invalid partition_id: {} (valid range: 0 to {}). "
+                                    "Total partitions: {}", partition_id, _config.num_partition - 1,
+                                    _config.num_partition);
+      spdlog::error("{}", why);
+      throw std::runtime_error(why);
+    }
+    return *_partition_scheduler.at(partition_id);
+  }
   // The cores follow the table's units.
   void joined() {
     for (auto& core : _cores) core->set_unit_table(_unit_table.get());

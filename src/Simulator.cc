@@ -99,6 +99,12 @@ void Simulator::core_cycle() {
       }
     }
   }
+  for (int core_id = 0; core_id < _n_cores; core_id++) {   // a copy takes no kernel's dispatch slot
+    auto& scheduler = get_partition_scheduler(core_id);
+    if (const auto copy = scheduler->peek_copy(core_id);
+        copy->get_status() != Tile::Status::EMPTY && _cores[core_id]->can_hold(copy))
+      _cores[core_id]->issue_copy(scheduler->get_copy(core_id));
+  }
   for (int core_id = 0; core_id < _n_cores; core_id++) {
     while (return_finished_tile(core_id)) {}   // every work-item the core ended in the cycle before
     _cores[core_id]->cycle();
