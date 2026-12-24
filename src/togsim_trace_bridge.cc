@@ -11,6 +11,7 @@
 
 #include "Tile.h"
 #include "Instruction.h"
+#include "togsim_runtime.h"
 
 namespace {
 
@@ -91,6 +92,7 @@ struct BuildState {
   size_t next = 0;               // next work-item to materialize
   size_t spad_per_lane = 0;      // what a lane's spad holds (0: no limit)
   std::shared_ptr<TileSubGraph> sg_out;   // the tile just built
+  KeptTensors* kept = nullptr;   // the run's kept tensors, which this launch's transfers are read against
 
   std::shared_ptr<TileSubGraph> sg;
   std::shared_ptr<Tile> tile;
@@ -149,6 +151,7 @@ struct BuildState {
               "one element on every dim", so_path, i, tog.item_key(i), dma, t.dir == 1 ? "store" : "load", t.arg_id,
               fmt::join(t.dims, ", ")));
         if (t.kind == TraceRec::DMA) dma++;
+        if (t.kind == TraceRec::DMA && kept) kept->add(t);
         if (t.kind == TraceRec::COMPUTE && t.tile_id >= tog.num_tile_ids())
           throw std::runtime_error(fmt::format(
               "[TOGSim] TOG {}: work-item {} (key {}) computes tile id {}, which the cycle table does "
@@ -231,6 +234,7 @@ struct BuildState {
     }
     if (!tile) return;  // defensive: ops before the first TILE_BEGIN
 
+    if (t.kind == TraceRec::DMA && t.dir >= TOGSIM_KEPT_LOAD) return;   // no instruction: index() read it
     if (t.kind == TraceRec::DMA) {
       int64_t uniq = next_tag++;                         // fresh Core tag key per dma record
       auto inst = make_dma(t, uniq);
@@ -292,7 +296,7 @@ std::unique_ptr<TileGraph> tog_to_tilegraph(
     const int32_t* partition_cores, int32_t n_partition_cores,
     const std::string& attribute_path, const std::string& name,
     const std::vector<std::shared_ptr<const TensorTiling>>& tilings, int64_t unit_tile_base,
-    const UnitTable* units, size_t spad_per_lane) {
+    const UnitTable* units, size_t spad_per_lane, KeptTensors* kept) {
   using togsim::TraceRec;
   auto S = std::make_shared<BuildState>();
   S->unit_tile_base = unit_tile_base;
@@ -300,6 +304,7 @@ std::unique_ptr<TileGraph> tog_to_tilegraph(
   S->attribute_path = attribute_path;
   S->tilings = tilings;
   S->spad_per_lane = spad_per_lane;
+  S->kept = kept;
 
   // Index the dispatches (records each work-item's fn/iv/core/spad). Builds no Instruction.
   if (!S->index(so_path, shape_args, n_shape, tensor_base, n_tensors,
@@ -312,5 +317,12 @@ std::unique_ptr<TileGraph> tog_to_tilegraph(
   // valid (if empty) IntervalTree rather than null.
   tg->init_cache_plan({});
   tg->set_tile_source([S]() { return S->build_one_tile(); });
+  if (kept) {
+    const KeptTensors::Move move = kept->end_launch();
+    tg->set_lane_move(move.cycles);
+    if (move.bytes)
+      spdlog::info("[TOGSim] TOG {}: {} bytes of tensors kept in the scratchpad move to other lanes, {} cycles before "
+                   "its first work-item", so_path, move.bytes, move.cycles);
+  }
   return tg;
 }

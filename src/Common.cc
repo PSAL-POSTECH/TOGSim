@@ -51,10 +51,25 @@ static uint64_t spad_bytes_per_lane(ConfigReader& config) {
   return kb_per_lane * 1024;
 }
 
+// The coprocessor block's cross-lane units, all 0 for a machine without them.
+static LaneUnits lane_units(ConfigReader& config) {
+  LaneUnits out;
+  if (config["vpu_num_lanes"]) out.lanes = config["vpu_num_lanes"].as<uint32_t>();
+  if (!config["coprocessor"]) return out;
+  const YAML::Node block = config["coprocessor"];
+  const auto read = [&](const char* key, uint32_t& into) { if (block[key]) into = block[key].as<uint32_t>(); };
+  read("tpu_xlu_units", out.units);
+  read("tpu_xlu_bytes_per_cycle", out.bytes_per_cycle);
+  read("tpu_xlu_exchange_16bit_latency_cycles", out.latency_16bit);
+  read("tpu_xlu_exchange_32bit_latency_cycles", out.latency_32bit);
+  return out;
+}
+
 // Keys of a machine config that other tools read and TOGSim does not: isa (the compiler's, and the frontend's vector
-// length), coprocessor, gem5 (the machine gem5 times a tile on), address_map, compiler, systolic_array_unit (the compiler's and the power model's, and the frontend's
-// array unit), and vpu_num_lanes (the frontend's; TOGSim reads it only to check a core_spad_size_kb). Any other key
-// nothing in initialize_config looks up is named in a warning.
+// length), coprocessor (but for lane_units' keys), gem5 (the machine gem5 times a tile on), address_map, compiler,
+// systolic_array_unit (the compiler's and the power model's, and the frontend's array unit), and vpu_num_lanes (the
+// frontend's; TOGSim reads it for lane_units and to check a core_spad_size_kb). Any other key nothing in
+// initialize_config looks up is named in a warning.
 static const std::set<std::string> kReadElsewhere = {"isa", "coprocessor", "gem5", "address_map", "compiler",
                                                      "systolic_array_unit", "vpu_num_lanes"};
 
@@ -90,6 +105,7 @@ SimulationConfig initialize_config(const YAML::Node& yaml,
 
   parsed_config.core_freq_mhz = get_config_value<uint32_t>(config, "core_freq_mhz");
   parsed_config.spad_bytes_per_lane = spad_bytes_per_lane(config);
+  parsed_config.lane_units = lane_units(config);
   parsed_config.core_print_interval = get_config_value<uint32_t>(config, "core_stats_print_period_cycles");
   if (config["dma_load_latency_cycles"])
     parsed_config.dma_load_latency = config["dma_load_latency_cycles"].as<uint32_t>();

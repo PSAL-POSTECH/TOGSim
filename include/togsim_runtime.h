@@ -13,7 +13,7 @@ extern "C" {
 // as TOGSIM_VERSION (TOGSim's TUs, TOGSIM_HOST, only declare it); MAJOR << 16 | MINOR << 8 | PATCH is at least
 // 0x10000, so it never equals the integer ABIs 1..17 of before, and LazyTog::open refuses those by name.
 #define TOGSIM_VERSION_MAJOR 2
-#define TOGSIM_VERSION_MINOR 3
+#define TOGSIM_VERSION_MINOR 4
 #define TOGSIM_VERSION_PATCH 0
 #define TOGSIM_VERSION ((TOGSIM_VERSION_MAJOR << 16) | (TOGSIM_VERSION_MINOR << 8) | TOGSIM_VERSION_PATCH)
 #define TOGSIM_VERSION_TEXT_(a, b, c) #a "." #b "." #c
@@ -40,6 +40,8 @@ typedef struct EmitCtx EmitCtx;
 typedef enum {
   TOGSIM_DMA_LOAD  = 0,  // DRAM -> SRAM (MOVIN)
   TOGSIM_DMA_STORE = 1,  // SRAM -> DRAM (MOVOUT)
+  TOGSIM_KEPT_LOAD  = 2,  // a load of a tensor the graph keeps in the scratchpad: nothing moves to or from DRAM
+  TOGSIM_KEPT_STORE = 3,  // a store of one
 } togsim_dma_dir;
 
 // The bytes a transfer of `elements` elements of `elem_bits` bits moves, packed and rounded up once per transfer:
@@ -56,6 +58,10 @@ static inline int64_t togsim_bytes(int64_t elements, int32_t elem_bits) {
 // the bytes of the elements it delivered. A store ignores `sem`. `element_offsets` (a gather or scatter): one ELEMENT
 // offset per element of the tile, row-major over `dims`, added to that element's address; `n_offsets` is the tile's
 // element count. Null and 0: a dense tile.
+// A kept transfer (TOGSIM_KEPT_LOAD, TOGSIM_KEPT_STORE) is no instruction: `sem` is unused and no wait covers it. TOGSim
+// reads from it which lane takes or leaves each element (the lanes ride the tile's axis 0; a tile every lane holds whole
+// has an axis of vpu_num_lanes at stride 0), and holds a kernel's first work-item for the cycles the cross-lane units
+// take to move what it loads in lanes that do not hold it (KeptTensors.h).
 
 void togsim_dma(EmitCtx* ctx, int32_t dir, int32_t arg_id,
                 uint64_t offset, int32_t ndim, const int64_t* dims,

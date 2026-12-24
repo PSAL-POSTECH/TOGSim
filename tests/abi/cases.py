@@ -14,7 +14,7 @@ REFUSED = {
     "refused.next_major": dict(
         define="STATED_VERSION=0x30000", saying=f"it was built against version 3.0.0, {REBUILD}"),
     "refused.newer_minor": dict(
-        define="STATED_VERSION=0x20400", saying=f"it was built against version 2.4.0, {REBUILD}"),
+        define="STATED_VERSION=0x20500", saying=f"it was built against version 2.5.0, {REBUILD}"),
     "refused.attribute_array_abi_2_1_0": dict(
         define="STATED_VERSION=0x20100", saying=f"it was built against version 2.1.0, {REBUILD}"),
     "refused.buffer_id_abi_2_0_0": dict(

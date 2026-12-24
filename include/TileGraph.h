@@ -87,6 +87,16 @@ class TileGraph {
   unsigned int get_kernel_id() { return _kernel_id; }
   void set_start_time(cycle_type start_time) { _start_time = start_time; }
   cycle_type get_start_time() { return _start_time; }
+  // The cycles the kernel moves kept tensors between lanes for, from when it is at the front of its stream to its
+  // first work-item; whether they are over at `now`, which starts them.
+  void set_lane_move(cycle_type cycles) { _lane_move = cycles; }
+  bool lanes_moved(cycle_type now) {
+    if (_lane_move && !_lanes_moved_at) {
+      _lanes_moved_at = now + _lane_move;
+      _start_time = now;
+    }
+    return now >= _lanes_moved_at;
+  }
   void init_cache_plan(IntervalTree<unsigned long long, int>::interval_vector it) {
     _cache_plan = std::make_shared<IntervalTree<unsigned long long, int>>(std::move(it));
   }
@@ -161,5 +171,7 @@ class TileGraph {
   std::shared_ptr<KernelProgress> _progress = std::make_shared<KernelProgress>();
   cycle_type _arrival_time;
   cycle_type _start_time = 0;  // First tile issue time, 0 means not started yet
+  cycle_type _lane_move = 0;
+  cycle_type _lanes_moved_at = 0;
   static std::shared_ptr<Tile> null_tile;
 };

@@ -84,7 +84,7 @@ TOGSim accepts these keys without a warning and does not read them.
 |---|---|---|---|
 | `isa` | no | | The ISA the compiler targets, with the accelerator `pytorchsim_<model>`. Read by the compiler and the [frontend](frontend.md) (`zvl<N>b` for the vector length), not by TOGSim. |
 | `systolic_array_unit` | no | | The name of the array's unit (`TPUV3_MXU`). Read by the compiler, the power model and the [frontend](frontend.md) (its unit table's array unit is `<name>.rows`; none without the key), not by TOGSim. |
-| `coprocessor` | no | | The coprocessor model's own keys, passed to it as they are. Read by the compiler, not by TOGSim. |
+| `coprocessor` | no | | The coprocessor model's own keys, passed to it as they are. Read by the compiler. TOGSim reads the cross-lane units' four, `tpu_xlu_units`, `tpu_xlu_bytes_per_cycle`, `tpu_xlu_exchange_16bit_latency_cycles` and `tpu_xlu_exchange_32bit_latency_cycles`, for [kept transfers](tog-abi.md#kept-transfers). |
 | `gem5` | no | | The keys of the gem5 machine a tile is timed on (Coprocessor's `examples/<model>/gem5/machine.py`), passed to it as they are with `core_freq_mhz`. Read by the compiler, not by TOGSim. |
 | `address_map` | no | | Where the spad and DRAM sit in the address space. Read by the compiler, not by TOGSim. |
 | `compiler` | no | | The compiler's own settings (tpuv6e: `spad_scoped_kb_per_lane`, the scratchpad kept for the kernels beside a resident operand). Read by the compiler, not by TOGSim. |

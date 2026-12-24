@@ -16,6 +16,16 @@ enum class IcntType { SIMPLE, BOOKSIM2 };
 
 enum class L2CacheType { NOCACHE, DATACACHE };
 
+// The cross-lane units of the machine's vector unit, together `units` x `bytes_per_cycle`, and the cycles a tile of
+// 16-bit elements, or of any other width, takes through one.
+struct LaneUnits {
+  uint32_t lanes = 0;
+  uint32_t units = 0;
+  uint32_t bytes_per_cycle = 0;
+  uint32_t latency_16bit = 0;
+  uint32_t latency_32bit = 0;
+};
+
 struct SimulationConfig {
   /* Path to the top-level hardware YAML passed to the simulator (empty if not from a file). */
   std::string config_file_path;
@@ -28,6 +38,9 @@ struct SimulationConfig {
   // A lane's spad in bytes (spad_bytes_per_lane in Common.cc), against which a dispatch's .spad is measured: a
   // work-item enters a core while the spad it states fits beside those in flight; 0 = no limit.
   uint64_t spad_bytes_per_lane = 0;
+
+  // The units that move data between lanes, of the coprocessor block.
+  LaneUnits lane_units;
   std::optional<std::vector<uint64_t>> tog_tensor_tile;
   // Core cycles the DMA engine holds a load before its first request; 0 = none.
   uint32_t dma_load_latency = 0;
