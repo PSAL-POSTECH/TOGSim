@@ -124,6 +124,34 @@ def two_copies_at_once(t):
         run.fail(f"expected copy 1 to start before copy 0 ends, and kernel 2 between their ends; got (start, end) {at}")
 
 
+def sent(run):
+    """The cycle of each load's last request, in the order the loads issued."""
+    run.expect_ok()
+    last = {e.inst: e.cycle for e in run.events() if e.tag == "ASYNC_DMA_ISSUE"}
+    return [last[e.inst] for e in run.events() if e.tag == "INST_ISSUED" and e.opcode == "MOVIN"]
+
+
+def a_kernels_dmas_take_turns_with_a_copys(t):
+    """A copy's load of 4096 cycles of requests beside a kernel's load and store of 256 each: the kernel's load goes
+    every other cycle, so its last request goes 510 cycles after its first, and the copy's load ends 512 later than
+    alone."""
+    copy, kernel = node(t, "copy", "ROWS=1024"), node(t, "kernel", "ROWS=64")
+    alone, = sent(session(t, [line("COPY_START", 0, copy)]))
+    run = session(t, [line("COPY_START", 0, copy), line("LAUNCH_KERNEL", 1, kernel)])
+    wanted = [alone - 4096 + 511, alone + 512]
+    if sorted(sent(run)) != wanted:
+        run.fail(f"expected the last requests of the kernel's load and of the copy's at {wanted}, got {sorted(sent(run))}")
+
+
+def two_copies_loads_go_in_turn(t):
+    """The loads of two copies are of one thread: the second sends its first request after the first's last."""
+    large, small = node(t, "large", "ROWS=1024"), node(t, "small", "ROWS=64")
+    run = session(t, [line("COPY_START", 0, large), line("COPY_START", 1, small)])
+    first, second = sent(run)
+    if second != first + 256:
+        run.fail(f"expected the second copy's last request 256 cycles after the first's at {first}, got {second}")
+
+
 def done_of_no_copy_refused(t):
     """COPY_DONE of an id no COPY_START queued: a kernel's, or a copy's of another stream."""
     copy, kernel = node(t, "copy"), node(t, "kernel", "COMPUTE")
@@ -144,4 +172,5 @@ def commands_are_listed(t):
 CASES = [Case(f.__name__, f) for f in (
     runs_beside, done_holds_what_is_behind_it, done_after_the_copy_ended_holds_nothing, without_done_only_the_sync_waits,
     starts_after_what_is_ahead, starts_at_its_timestamp, takes_no_dispatch_slot, two_copies_at_once,
+    a_kernels_dmas_take_turns_with_a_copys, two_copies_loads_go_in_turn,
     commands_are_listed)] + [Case("refused.done_of_no_copy", done_of_no_copy_refused)]

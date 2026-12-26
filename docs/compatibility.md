@@ -66,7 +66,8 @@ than hold it. A TOG built against 2.2.0 or 2.3.0 states no such transfer and run
 as it is.
 
 - `COPY_START` launches a kernel beside those its stream queues behind it, and `COPY_DONE` holds what is behind it until
-  that kernel has ended ([copies beside the kernels](running.md#copies-beside-the-kernels)).
+  that kernel has ended ([copies beside the kernels](running.md#copies-beside-the-kernels)). The DMA engine sends a copy's
+  requests in turns with the kernel's; the DMAs of one kernel are first in, first out, as before.
 - `--commands` prints the commands a stream may hold. TOGSim before 2.3.0 has no such flag and refuses it, exit 1.
 
 ## Changes in 2.2.0

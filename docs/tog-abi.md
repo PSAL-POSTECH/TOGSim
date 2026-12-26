@@ -80,7 +80,8 @@ row `r`, column `c` of a matrix with `W` columns has `offset = r * W + c`, `dims
 **What a DMA costs.** A DMA is one DRAM request for every distinct request-sized block its
 elements touch. A request is 32 bytes on every shipped config (the log's `[Config/DRAM]` line
 states it), so a 64 x 64 x 4-byte data tile is 512 requests. A core's DMA engine sends one
-DMA at a time, in the order they issued, at `icnt_injection_ports_per_core` requests per cycle. A
+DMA at a time, in the order they issued, at `icnt_injection_ports_per_core` requests per cycle
+([a copy's](running.md#copies-beside-the-kernels) take turns with the kernel's). A
 load counts as finished when its last request is sent, and its wait waits for its last response and
 `dma_load_ready_cycles` after it. A store is finished when its last request is
 sent; the end of the run (or a `DEVICE_SYNC`) still waits for DRAM to answer and for
