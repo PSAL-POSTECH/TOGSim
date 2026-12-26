@@ -1,6 +1,6 @@
 # The TOG ABI
 
-`include/togsim_runtime.h`, the C ABI of TOGSim 2.3.0 (`TOGSIM_VERSION`), is what TOGSim loads;
+`include/togsim_runtime.h`, the C ABI of TOGSim 2.4.0 (`TOGSIM_VERSION`), is what TOGSim loads;
 [togsim.hpp](tog-api.md) lowers every call to it. This page says what the calls model, the semaphore
 and scratchpad rules, the files and tables, and the refusals.
 
@@ -92,6 +92,24 @@ store) before its first request, so the DMAs pay it one after another.
 `dma_load_ready_cycles` does not hold the engine: it goes on to the next DMA, so loads in flight
 together wait theirs at the same time.
 
+### Kept transfers
+
+A graph can keep a tensor in the scratchpad from the kernel that writes it to the kernel that reads it. Such a transfer has
+`dir` `TOGSIM_KEPT_LOAD` or `TOGSIM_KEPT_STORE` and is no instruction: it makes no DRAM request, `sem` is unused, and no
+wait covers it. It states which lane takes or leaves each element: lane `l` has the
+elements at coordinate `l`, modulo `vpu_num_lanes`, of the tile's first axis. A tile that every lane holds whole states a
+first axis of `vpu_num_lanes` at stride 0.
+
+TOGSim follows the lane of every kept element, by its address, through the launches of a session. An element that a
+launch loads in a lane that does not hold it moves there once per lane, before the launch's first work-item enters a core:
+
+    cycles = ceil(bytes / (tpu_xlu_units x tpu_xlu_bytes_per_cycle)) + tpu_xlu_exchange_16bit_latency_cycles
+
+(`tpu_xlu_exchange_32bit_latency_cycles` for elements of another width), all keys of the config's `coprocessor` block. The
+cycles count in the launch's own time, and a log line states them with the bytes. An element that no launch stored is
+where its first reader wants it, and one that a DMA through DRAM touches is no longer kept. A config without the two
+unit keys is refused when a launch has something to move. A `--tog_so` run is one launch, so nothing moves in it.
+
 ## Computes
 
 `togsim_compute(ctx, tile_id)` is one compute of the cycle table's row `tile_id`. It blocks its
@@ -159,8 +177,8 @@ directory that holds exactly:
 
 | File | Format (native little-endian) |
 |---|---|
-| `programs.bin` | `u32 magic 0x50415354` (`TSAP`), `u32 version` (`TOGSIM_VERSION`, 0x20300), `u64 n`, then `n` `u64` keys, ascending: the programs that ran. |
-| `attr_<key>_<id>.bin` | `u32 magic 0x41525354` (`TSRA`), `u32 version` (`TOGSIM_VERSION`, 0x20300), `i32 id`, `i32 rank`, `u64 key`, `i64 extents[rank]`, then `i64 values[product of extents]`, row-major. `<key>` and `<id>` are decimal, with no sign and no leading zero. |
+| `programs.bin` | `u32 magic 0x50415354` (`TSAP`), `u32 version` (`TOGSIM_VERSION`, 0x20400), `u64 n`, then `n` `u64` keys, ascending: the programs that ran. |
+| `attr_<key>_<id>.bin` | `u32 magic 0x41525354` (`TSRA`), `u32 version` (`TOGSIM_VERSION`, 0x20400), `i32 id`, `i32 rank`, `u64 key`, `i64 extents[rank]`, then `i64 values[product of extents]`, row-major. `<key>` and `<id>` are decimal, with no sign and no leading zero. |
 
 A record of extent 0 is present and holds no value: 0 trips is not a missing record. A record no
 body reads is allowed (a branch the functional run did not take is not taken in the TOG either).
@@ -185,7 +203,7 @@ the `LAUNCH_KERNEL`.
 | E1 | `it declares <n> runtime attribute(s) and was launched with no attribute_path` | No path, or `-`, for a TOG with attributes. |
 | E2 | `attribute_path <dir> does not open` | The path is no directory. |
 | E3 | `<dir> has no programs.bin: the functional run recorded no program` | |
-| E4 | `<file>: not a runtime attribute file`, `<file> was recorded at version 1.1.0, TOGSim is version 2.3.0` | Another magic or a file shorter than its header; or a version TOGSim does not accept ([the rule](compatibility.md#version-numbers)), here a file recorded at 1.x: record it again. |
+| E4 | `<file>: not a runtime attribute file`, `<file> was recorded at version 1.1.0, TOGSim is version 2.4.0` | Another magic or a file shorter than its header; or a version TOGSim does not accept ([the rule](compatibility.md#version-numbers)), here a file recorded at 1.x: record it again. |
 | E5 | `work-item key <k> was dispatched and <dir>/programs.bin does not list it`, `<dir>/programs.bin lists key <k>, which no work-item was dispatched under`, `<dir>/programs.bin lists key <k> out of ascending order or twice` | The keys the run recorded are not the keys the TOG dispatches. |
 | E6 | `<file> holds key <k> id <i>` | Its header names another record than its name. |
 | E7 | `<file> records attribute <i>, which the TOG does not declare` | |
@@ -330,7 +348,7 @@ checks and a DMA with a dim of 0 or less:
 
 | Message contains | Cause |
 |---|---|
-| `togsim: refusing TOG <so>: it was built against version 1.1.0, TOGSim is version 2.3.0; rebuild the TOG` | The TOG's `togsim_abi_version` is a version TOGSim does not accept (another MAJOR, a newer MINOR, 2.0.0, whose C ABI carried buffer ids, or 2.1.0, whose attribute table was an array), or (`... built against TOG ABI 16 ...`) an integer ABI of before 1.0.0: it was compiled against another version of the header. |
+| `togsim: refusing TOG <so>: it was built against version 1.1.0, TOGSim is version 2.4.0; rebuild the TOG` | The TOG's `togsim_abi_version` is a version TOGSim does not accept (another MAJOR, a newer MINOR, 2.0.0, whose C ABI carried buffer ids, or 2.1.0, whose attribute table was an array), or (`... built against TOG ABI 16 ...`) an integer ABI of before 1.0.0: it was compiled against another version of the header. |
 | `[TOGSim] wait never reached: work-item <n> (key <k>) sem <s> waits for <b> bytes, and the loads before it add <h> that no wait consumed` | The wait asks for more than its semaphore can count: it would hold its work-item forever. |
 | `[TOGSim] wait out of range: work-item <n> (key <k>) sem <s> waits for <b> bytes and consumes <c>: ...` | A wait for 0 bytes or fewer, or a `consume` below 0 or above `bytes`. |
 | `[TOGSim] semaphore not 0 at the end: work-item <n> (key <k>) sem <s> holds <b> bytes its waits did not consume when the work-item ends` | A semaphore the work-item waited holds bytes when it returns: a load after its last wait, or a wait that consumed less than it waited for. |

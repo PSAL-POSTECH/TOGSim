@@ -1,13 +1,13 @@
-# TOGSim API 2.3.0
+# TOGSim API 2.4.0
 
 Every TOG, hand-written or compiler-emitted, includes `include/togsim.hpp`, which lowers each call to
 C ABI of `include/togsim_runtime.h` ([The TOG ABI](tog-abi.md#the-tog-abi)). A TOG is C++20 with
 no API macros and no `extern "C"`; build it with
 `g++ -std=c++20 -shared -fPIC -I<TOGSim>/include my_tog.cpp -o tog.so`. The API and the
-C ABI have one version, 2.3.0 ([version numbers](compatibility.md#version-numbers)), defined once
+C ABI have one version, 2.4.0 ([version numbers](compatibility.md#version-numbers)), defined once
 as `TOGSIM_VERSION_MAJOR`, `_MINOR`, `_PATCH` in `togsim_runtime.h`; togsim.hpp derives
-`togsim::API_MAJOR`, `API_MINOR`, `API_PATCH` (2, 3, 0), `togsim::API_VERSION` (`"2.3.0"`) and
-`togsim::VERSION` (the encoded `TOGSIM_VERSION`, `0x20300`) from it.
+`togsim::API_MAJOR`, `API_MINOR`, `API_PATCH` (2, 4, 0), `togsim::API_VERSION` (`"2.4.0"`) and
+`togsim::VERSION` (the encoded `TOGSIM_VERSION`, `0x20400`) from it.
 
 ## A TOG
 
@@ -53,6 +53,7 @@ A TOG is one struct that derives from `togsim::Tog<itself>`, with an optional
 | `wait(w, {.sem, .bytes, .consume})` | `togsim_memory_barrier` | Blocks the work-item until `.sem` counts `.bytes`, then takes `.consume` from it. `.bytes` defaults to every byte loaded on `.sem` and not yet consumed (the full wait), `.consume` to `.bytes`. |
 | `compute(w, {.node, .variant})` | `togsim_compute` | One compute at [row](#rows-node-and-variant) `node.id + node.count * variant` of the cycle and unit tables. `.variant` defaults to 0. It blocks the work-item: the next call issues once it has finished. |
 | `store(w, {.dst})` | `togsim_dma` | Spad to DRAM: into `dst`. It issues and the work-item goes on; a compute called before it has finished by then. |
+| `kept_load(w, src)`, `kept_store(w, dst)` | `togsim_dma` | A load or a store of a tensor the graph keeps in the scratchpad: no DRAM access and nothing to wait for. It states the lanes of the elements, from which TOGSim times [the move between lanes](tog-abi.md#kept-transfers). |
 | `dispatch<&X::f>(k, {.spad = n, .args = Args{...}})`, `{.spad = n}` | `togsim_dispatch` | One work-item stating `n` bytes per lane of spad, under the next key: 0, 1, ... A negative `n` is refused. |
 | `dispatch<&X::f>(k, {.key = key, .spad = n, .args = Args{...}})`, `{.key = key, .spad = n}` | `togsim_dispatch` | One work-item under `key`. A kernel uses keyed or counted dispatch, not both. |
 | `per_lane(bytes, lanes)` | | `bytes` spread over `lanes` lanes, rounded up: a `.spad` from a byte count. |

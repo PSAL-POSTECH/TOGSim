@@ -49,6 +49,7 @@ const std::shared_ptr<Tile> Scheduler::peek_tile(int core_id, int slot_id, CoreT
   refresh_status();
   TileGraph* kernel = front_kernel();
   if (!kernel || kernel->get_arrival_time() > *_core_cycle || ctype != CoreType::WS_MESH) return no_tile();
+  if (!kernel->lanes_moved(*_core_cycle)) return no_tile();
   return kernel->peek_tile(core_id, slot_id);
 }
 
@@ -67,7 +68,8 @@ std::shared_ptr<Tile> Scheduler::get_tile(int core_id, int slot_id) {
 
 TileGraph* Scheduler::copy_with_work(int core_id) {
   for (const auto& copy : _copies)
-    if (copy->peek_tile(core_id, 0)->get_status() != Tile::Status::EMPTY) return copy.get();
+    if (copy->lanes_moved(*_core_cycle) && copy->peek_tile(core_id, 0)->get_status() != Tile::Status::EMPTY)
+      return copy.get();
   return nullptr;
 }
 

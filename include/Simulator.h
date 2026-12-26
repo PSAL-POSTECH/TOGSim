@@ -9,6 +9,7 @@
 #include "Core.h"
 #include "Dram.h"
 #include "Interconnect.h"
+#include "KeptTensors.h"
 #include "scheduler/Scheduler.h"
 
 namespace fs = std::filesystem;
@@ -58,6 +59,8 @@ class Simulator {
   }
   void cycle();
   const SimulationConfig& get_config() const { return _config; }
+  // The tensors the run's launches keep in the scratchpad.
+  KeptTensors* kept_tensors() { return &_kept; }
   const YAML::Node& get_hardware_config_yaml() const { return _hardware_config_yaml; }
  private:
   Scheduler& stream(int partition_id) {
@@ -88,6 +91,7 @@ class Simulator {
   uint32_t get_reply_node(mem_fetch *access, uint32_t mem_id);
   SimulationConfig _config;
   YAML::Node _hardware_config_yaml;
+  KeptTensors _kept{_config.lane_units};
   uint32_t _n_cores;
   uint32_t _noc_node_per_core;
   uint32_t _n_memories;

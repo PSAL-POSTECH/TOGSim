@@ -371,6 +371,12 @@ struct Store {
 };
 inline void store(Item& w, const Store& s) { dma_(w, TOGSIM_DMA_STORE, s.dst, 0); }
 
+// A load or a store of a tensor the graph keeps in the scratchpad from kernel to kernel: no DRAM access and nothing to
+// wait for. It says which lane takes or leaves each element, the lanes riding the tile's first axis, from which TOGSim
+// times what the kernel must first move between lanes (togsim_runtime.h).
+inline void kept_load(Item& w, const Desc& at) { dma_(w, TOGSIM_KEPT_LOAD, at, 0); }
+inline void kept_store(Item& w, const Desc& at) { dma_(w, TOGSIM_KEPT_STORE, at, 0); }
+
 // Holds the work-item's next call until `sem` counts `bytes`, then takes `consume` from it. `bytes` defaults to every
 // byte loaded on `sem` and not yet consumed (the full wait: every load on `sem` so far has arrived), `consume` to
 // `bytes`; later loads may add to `sem` again. TOGSim does not know what a call reads: a call that uses loaded data
