@@ -24,7 +24,7 @@ kernel       one TOG; its entry runs once
 |---|---|
 | work-items in flight | two, or one when twice the spad its dispatch states (`.spad`, bytes per lane) is more than a lane's scratchpad; a work-item enters only while its spad fits beside those in flight |
 | instructions issued | one per cycle |
-| DMA engine | one DMA at a time, in the order they issued; it sends `icnt_injection_ports_per_core` DRAM requests per cycle (32 on tpuv6e). A load's wait after its data (`dma_load_ready_cycles`) and a store's after its requests (`dma_store_ready_cycles`) do not occupy it. |
+| DMA engine | one DMA at a time, in the order they issued ([a copy beside the kernel](running.md#copies-beside-the-kernels) has a thread of its own); it sends `icnt_injection_ports_per_core` DRAM requests per cycle (32 on tpuv6e). A load's wait after its data (`dma_load_ready_cycles`) and a store's after its requests (`dma_store_ready_cycles`) do not occupy it. |
 | compute | one at a time, for the cycles the cycle table gives it |
 | scratchpad (spad) | `vpu_spad_size_kb_per_lane`; a dispatch whose `.spad` is more is refused, and no instruction waits for spad |
 

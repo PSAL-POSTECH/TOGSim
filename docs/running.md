@@ -61,9 +61,14 @@ waits until that copy has ended, so kernel 9 starts after both. Several copies m
 a `COPY_DONE` holds only the next `DEVICE_SYNC`.
 
 A copy shares its core with the kernel: the DMA engine, DRAM, the turns to issue and the scratchpad, which its work-items'
-`.spad` must fit beside the kernel's. It takes none of the kernel's [dispatch slots](machine.md). Its completion is logged and
-written to the result file as a kernel's is. A `COPY_DONE` whose `kernel_id` no `COPY_START` before it on the stream has is
-refused, exit 1.
+`.spad` must fit beside the kernel's. It takes none of the kernel's [dispatch slots](machine.md). The DMA engine has two
+threads, one for the DMAs of the kernel and one for those of the copies. Each sends its DMAs one at a time, in the order they
+issued. While both have requests to send, they take turns of one cycle; a thread alone sends in every cycle. So a load of the
+kernel does not wait until a large copy that started before it is sent. Nor does it on the v6e, where a load of 4 to 512 KiB
+right behind a copy of 1 to 22 MiB takes at most 0.23 us longer (tpu-perf-archive, `dma_behind_copy`).
+
+A copy's completion is logged and written to the result file as a kernel's is. A `COPY_DONE` whose `kernel_id` no `COPY_START`
+before it on the stream has is refused, exit 1.
 
 **Exit status.**
 
