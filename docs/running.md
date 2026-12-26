@@ -18,6 +18,7 @@ build/bin/Simulator --config <yml> --models_list <file> [--result <json>] [--log
 | `--result <json>` | Write the run's results to `<json>` when it ends: the values of the end-of-run lines, as data a program reads instead of the lines ([the file](output-lines.md#the-result-file)). A path that cannot be written is refused, exit 1. |
 | `--log_level <level>` | `info` (the default), `debug` or `trace`. Any other value is treated as `info`. |
 | `--dram_threads <n>` | Simulate the Ramulator2 DRAM channels on `<n>` threads ([below](#threads)). 2 by default (1 on one processor), or what `TOGSIM_DRAM_THREADS` states; anything but a count of 1 or more is refused, exit 1. |
+| `--commands` | Print the commands a stream may hold, on one line, and exit: for a program that writes streams to ask what this build takes. |
 | `--help`, `-h` | Print the options. |
 
 If both `--tog_so` and `--models_list` are given, the TOG is simulated and the stream ignored.
@@ -37,18 +38,44 @@ and lines that start with `#` are skipped.
 
 `LAUNCH_KERNEL` loads `tog.so`, `tog_tile_cycles.tsv` and `tog_unit_table.tsv` from the kernel's directory;
 the first two are required, and the third is read when it is there.
+`COPY_START` and `COPY_DONE` run a kernel [beside others](#copies-beside-the-kernels).
 `DEVICE_SYNC` simulates until all launched work is done. At the end of the file the simulation runs
 to completion as well. The kernels' unit tables are joined into one: a later table may add units,
 and a unit two tables name must agree. An empty table adds nothing, so a kernel without computes may
 come first; `--unit_table` is refused in this mode. A line with another
 field count or an unknown command is reported and skipped.
 
+<a id="copies-beside-the-kernels"></a>**Copies beside the kernels.** The kernels of a stream run one after another. A copy,
+a kernel that brings data into the scratchpad ahead of the kernel that uses it, can run beside them:
+
+```
+COPY_START,7,0,0,k7/tog.so,-,0
+LAUNCH_KERNEL,8,0,0,k8/tog.so,-,0
+COPY_DONE,7,0,0,-,-,0
+LAUNCH_KERNEL,9,0,0,k9/tog.so,-,0
+```
+
+`COPY_START` takes the fields of `LAUNCH_KERNEL`. Copy 7 starts once what is queued ahead of it on its stream has ended and
+its timestamp has come, and kernel 8 starts with it. `COPY_DONE` names a copy by its `kernel_id`: what is queued behind it
+waits until that copy has ended, so kernel 9 starts after both. Several copies may be under way at once. A copy without
+a `COPY_DONE` holds only the next `DEVICE_SYNC`.
+
+A copy shares its core with the kernel: the DMA engine, DRAM, the turns to issue and the scratchpad, which its work-items'
+`.spad` must fit beside the kernel's. It takes none of the kernel's [dispatch slots](machine.md). The DMA engine has two
+threads, one for the DMAs of the kernel and one for those of the copies. Each sends its DMAs one at a time, in the order they
+issued. While both have requests to send, they take turns of one cycle; a thread alone sends in every cycle. So a load of the
+kernel does not wait until a large copy that started before it is sent. Nor does it on the v6e, where a load of 4 to 512 KiB
+right behind a copy of 1 to 22 MiB takes at most 0.23 us longer (tpu-perf-archive, `dma_behind_copy`).
+
+A copy's completion is logged and written to the result file as a kernel's is. A `COPY_DONE` whose `kernel_id` no `COPY_START`
+before it on the stream has is refused, exit 1.
+
 **Exit status.**
 
 | Status | When |
 |---|---|
 | 0 | The simulation finished (also `--help`). |
-| 1 | A refusal of [the tables above](tog-abi.md#what-gets-a-run-refused), an unknown flag, no `--config`, a config that cannot be read, neither `--tog_so` nor `--models_list`, a `LAUNCH_KERNEL` that fails. |
+| 1 | A refusal of [the tables above](tog-abi.md#what-gets-a-run-refused), an unknown flag, no `--config`, a config that cannot be read, neither `--tog_so` nor `--models_list`, a `LAUNCH_KERNEL` or a `COPY_START` that fails, a `COPY_DONE` of no copy. |
 | 134 | The machine config lacks a required key or has a value TOGSim does not implement. The process aborts with `what():  <reason>` on stderr. |
 | 136 | `--models_list` names a file that cannot be opened. |
 | 255 | `ramulator_config_path` names a file that does not exist. |

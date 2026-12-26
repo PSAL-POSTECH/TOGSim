@@ -1,13 +1,13 @@
-# TOGSim API 2.2.0
+# TOGSim API 2.3.0
 
 Every TOG, hand-written or compiler-emitted, includes `include/togsim.hpp`, which lowers each call to
 C ABI of `include/togsim_runtime.h` ([The TOG ABI](tog-abi.md#the-tog-abi)). A TOG is C++20 with
 no API macros and no `extern "C"`; build it with
 `g++ -std=c++20 -shared -fPIC -I<TOGSim>/include my_tog.cpp -o tog.so`. The API and the
-C ABI have one version, 2.2.0 ([version numbers](compatibility.md#version-numbers)), defined once
+C ABI have one version, 2.3.0 ([version numbers](compatibility.md#version-numbers)), defined once
 as `TOGSIM_VERSION_MAJOR`, `_MINOR`, `_PATCH` in `togsim_runtime.h`; togsim.hpp derives
-`togsim::API_MAJOR`, `API_MINOR`, `API_PATCH` (2, 2, 0), `togsim::API_VERSION` (`"2.2.0"`) and
-`togsim::VERSION` (the encoded `TOGSIM_VERSION`, `0x20200`) from it.
+`togsim::API_MAJOR`, `API_MINOR`, `API_PATCH` (2, 3, 0), `togsim::API_VERSION` (`"2.3.0"`) and
+`togsim::VERSION` (the encoded `TOGSIM_VERSION`, `0x20300`) from it.
 
 ## A TOG
 

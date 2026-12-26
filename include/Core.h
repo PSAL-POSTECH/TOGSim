@@ -41,6 +41,8 @@ class Core {
   // Frozen-state guard report: each work-item's head pc and opcode, and its blocker.
   void print_work_items() const;
   virtual bool can_issue(const std::shared_ptr<Tile>& op);
+  bool can_hold(const std::shared_ptr<Tile>& op) const;
+  void issue_copy(std::shared_ptr<Tile> op);
   int max_dispatch(const std::shared_ptr<Tile>& op) const;
   virtual void issue(std::shared_ptr<Tile> tile);
   virtual std::shared_ptr<Tile> pop_finished_tile();
@@ -91,7 +93,15 @@ class Core {
   // A work-item ended: the spad it took when it entered is free again.
   void release_spad(const std::shared_ptr<Tile>& tile);
   void process_due_events();   // drain _due_events due this cycle
-  void start_dma(std::shared_ptr<Instruction> inst, uint32_t latency);
+  // One of the DMA engine's two threads. It sends the DMAs it was issued one at a time, in the order they issued.
+  struct DmaThread {
+    DMA dma;
+    std::queue<std::shared_ptr<Instruction>> issued;
+    bool empty() { return dma.empty() && issued.empty(); }
+  };
+  bool ready_to_send(DmaThread& thread);
+  bool next_dma(DmaThread& thread);
+  void start_dma(DmaThread& thread, std::shared_ptr<Instruction> inst, uint32_t latency);
   void apply_due(const DueAction& a);
   void release_wait(std::shared_ptr<Instruction>& bar);
 
@@ -100,7 +110,9 @@ class Core {
   const SimulationConfig _config;
 
   /* DMA Unit */
-  DMA _dma;
+  DmaThread _kernel_dmas;
+  DmaThread _copy_dmas;       // of the copies beside the kernels
+  bool _copy_sent = false;    // the last requests sent were a copy's: the kernel's go next, if it has some
 
   /* cycle */
   cycle_type _core_cycle;
@@ -136,7 +148,6 @@ class Core {
   // The compute in the core's compute unit, null when it is idle. One compute at a time per core: a compute with
   // cycles is held at its work-item's head until this one finished; a compute of 0 cycles takes no unit.
   std::shared_ptr<Instruction> _computing;
-  std::queue<std::shared_ptr<Instruction>> _dma_queue;   // issued DMAs, started one at a time in issue order
 
   std::unordered_map<Instruction*, std::shared_ptr<Instruction>> _dma_waiting_queue;
   std::vector<std::shared_ptr<Instruction>> _dma_finished_queue;
@@ -148,6 +159,7 @@ class Core {
 
   // A lane's spad: the bytes the work-items in flight state, and the limit (0: none).
   size_t _spad_used = 0;
+  int _copies = 0;   // work-items in flight that are a copy's
   size_t _spad_capacity = 0;
   std::multimap<cycle_type, DueAction> _due_events;
   uint64_t _dma_ready_pending = 0;   // DMAs whose data is done and whose ready latency is still running

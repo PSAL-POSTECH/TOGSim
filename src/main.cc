@@ -205,7 +205,7 @@ std::unique_ptr<TileGraph> build_tog_tilegraph(Simulator* simulator,
                           (size_t)simulator->get_config().spad_bytes_per_lane);
 }
 
-void launchKernel(Simulator* simulator, unsigned int kernel_id, std::string onnx_path, std::string attribute_path, const YAML::Node& config_yaml, cycle_type request_time=0, int partition_id=0, int device_id=0) {
+void launchKernel(Simulator* simulator, unsigned int kernel_id, std::string onnx_path, std::string attribute_path, const YAML::Node& config_yaml, cycle_type request_time=0, int partition_id=0, int device_id=0, bool copy=false) {
   // The kernel's tog.so / tog_tile_cycles.tsv sit in the directory of the handle it is launched with.
   std::string dir = fs::path(onnx_path).parent_path().string();
   refuse_renamed_sidecars(dir);
@@ -226,7 +226,8 @@ void launchKernel(Simulator* simulator, unsigned int kernel_id, std::string onnx
   tile_graph->set_kernel_id(kernel_id);
   spdlog::info("[Scheduler {}] Enqueued kernel_id: {}, tog_path: {}, operation: {}, request_time_cycles: {}",
                partition_id, kernel_id, tog_so, tile_graph->get_name(), request_time);
-  simulator->enqueue_graph(partition_id, std::move(tile_graph));
+  if (copy) simulator->enqueue_copy(partition_id, std::move(tile_graph));
+  else simulator->enqueue_graph(partition_id, std::move(tile_graph));
 }
 
 void process_trace_file(Simulator* simulator, std::string trace_file_path, const YAML::Node& config_yaml) {
@@ -277,6 +278,10 @@ void process_trace_file(Simulator* simulator, std::string trace_file_path, const
     try {
       if (command_type == "LAUNCH_KERNEL") {
         launchKernel(simulator, kernel_id, tog_path, attribute_path, config_yaml, timestamp, stream_index, device_index);
+      } else if (command_type == "COPY_START") {
+        launchKernel(simulator, kernel_id, tog_path, attribute_path, config_yaml, timestamp, stream_index, device_index, true);
+      } else if (command_type == "COPY_DONE") {   // of the COPY_START with this kernel_id
+        simulator->enqueue_copy_done(stream_index, kernel_id);
       } else if (command_type == "DEVICE_SYNC") {
         simulator->cycle();
         spdlog::info("[Device {}] Device synchronization completed", device_index);
@@ -376,6 +381,10 @@ int main(int argc, char** argv) {
   cmd_parser.print_help_message_if_required();
   if (cmd_parser.is_set("version")) {
     std::cout << TOGSIM_VERSION_STRING << std::endl;
+    return 0;
+  }
+  if (cmd_parser.is_set("commands")) {   // what process_trace_file takes, for whoever writes the trace
+    std::cout << "LAUNCH_KERNEL COPY_START COPY_DONE DEVICE_SYNC" << std::endl;
     return 0;
   }
 

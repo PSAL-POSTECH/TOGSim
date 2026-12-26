@@ -10,7 +10,8 @@ Core::Core(uint32_t id, SimulationConfig config)
       _config(config),
       _core_cycle(0),
       _stat_dma_cycle(0),
-      _dma(id, config.dram_req_size, config.l2d_type != L2CacheType::NOCACHE) {
+      _kernel_dmas{DMA(id, config.dram_req_size, config.l2d_type != L2CacheType::NOCACHE), {}},
+      _copy_dmas{DMA(id, config.dram_req_size, config.l2d_type != L2CacheType::NOCACHE), {}} {
   _stat_inst_count.resize(static_cast<size_t>(Opcode::COUNT), 0);
   _stat_tot_skipped_inst.resize(static_cast<size_t>(Opcode::COUNT), 0);
   _spad_capacity = config.spad_bytes_per_lane;  // 0 = no limit
@@ -56,10 +57,21 @@ int Core::max_dispatch(const std::shared_ptr<Tile>& op) const {
   return 2 * op->get_spad() > _spad_capacity ? 1 : 2;
 }
 
-// A work-item enters while fewer than max_dispatch(op) are in flight and its spad fits beside theirs.
+// A kernel's work-item enters while fewer than max_dispatch(op) of them are in flight and its spad fits.
 bool Core::can_issue(const std::shared_ptr<Tile>& op) {
-  if ((int)_tiles.size() >= max_dispatch(op)) return false;
+  return (int)_tiles.size() - _copies < max_dispatch(op) && can_hold(op);
+}
+
+// Its spad fits beside that of the work-items in flight.
+bool Core::can_hold(const std::shared_ptr<Tile>& op) const {
   return !_spad_capacity || _spad_used + op->get_spad() <= _spad_capacity;
+}
+
+// A copy's work-item enters beside the kernel's: it takes spad and turns to issue, and no dispatch slot.
+void Core::issue_copy(std::shared_ptr<Tile> op) {
+  op->is_copy = true;
+  _copies++;
+  issue(std::move(op));
 }
 
 // A work-item takes the spad it states when it enters; release_spad gives it back when it ends.
@@ -108,13 +120,13 @@ void Core::retire_compute() {
   }
 }
 
-// Hand `inst` to the DMA engine, which holds it `latency` cycles before its first request.
-void Core::start_dma(std::shared_ptr<Instruction> inst, uint32_t latency) {
+// Hand `inst` to a thread of the DMA engine, which holds it `latency` cycles before its first request.
+void Core::start_dma(DmaThread& thread, std::shared_ptr<Instruction> inst, uint32_t latency) {
   if (latency && core_trace_log::trace_enabled())
     core_trace_log::trace_instruction_line(_core_cycle, _id, TraceLogTag::pad15(TraceLogTag::kDmaLatency),
                                            inst->get_global_inst_id(),
                                            core_trace_log::format_dma_latency_line(*inst, latency));
-  _dma.issue_tile(std::move(inst), latency);
+  thread.dma.issue_tile(std::move(inst), latency);
 }
 
 void Core::dma_cycle() {
@@ -148,60 +160,65 @@ void Core::dma_cycle() {
     _dma_finished_queue.erase(_dma_finished_queue.begin());
   }
 
-  if (_dma.is_finished()) {
-    /* Finish instruction when it is DMA store */
-    if (_dma.get_current_inst() != nullptr) {
-      std::shared_ptr<Instruction> finished_inst = std::move(_dma.get_current_inst());
-      if (finished_inst->is_dma_write()) {
-        /* Only DMA write operation is finished! A store is asynchronous: its work-item goes on (and its
-           dispatch slot frees) once the requests are out, and its ready latency only keeps the core running,
-           so it shows at the run's end, not between work-items or kernels. */
-        if (_config.dma_store_ready_cycles) {
-          _dma_ready_pending++;
-          _due_events.emplace(_core_cycle + _config.dma_store_ready_cycles,
-                              DueAction{DueAction::StoreDrained, nullptr});
-        }
-        finish_instruction(finished_inst);
-      } else if (finished_inst->is_dma_read()) {
-        /* A load is done once its requests are sent; see TraceLogTag::kAsyncDmaAllRequestsIssued */
-        finish_instruction(finished_inst, InstFinishTraceTag::DmaIssueComplete);
-      } else {
-        core_trace_log::log_error_dma_instruction_invalid(_core_cycle, _id);
-        exit(EXIT_FAILURE);
-      }
-      /*Pass to waiting queue */
-      _dma_waiting_queue[finished_inst.get()] = std::move(finished_inst);
-    }
-
-    /* Issue new DMA operation */
-    if (!_dma_queue.empty()) {   // DMAs start in the order they issued
-      const bool load = _dma_queue.front()->is_dma_read();
-      start_dma(_dma_queue.front(), load ? _config.dma_load_latency : _config.dma_store_latency);
-      _dma_queue.pop();
-    } else {
-      /* DMA is idle */
-      _stat_dma_idle_cycle++;
-      return;
-    }
+  /* One thread sends in a cycle: the kernel's and the copies' take turns while both have requests */
+  const bool kernel = ready_to_send(_kernel_dmas), copy = ready_to_send(_copy_dmas);
+  if (!kernel && !copy) {
+    _stat_dma_idle_cycle++;
+    return;
   }
-  /* Generate memfetch */
-  const bool holding = _dma.holding();
-  auto access_vec = _dma.get_memory_access(_core_cycle, _config.icnt_injection_ports_per_core);
+  _copy_sent = copy && !(kernel && _copy_sent);
+  auto access_vec = (_copy_sent ? _copy_dmas : _kernel_dmas)
+                        .dma.get_memory_access(_core_cycle, _config.icnt_injection_ports_per_core);
   for (auto access : *access_vec) {
     access->set_start_cycle(_core_cycle);
     _request_queue.push(access);
   }
+  _stat_dma_cycle++;
+}
 
-  /* Increase dma stat cycle */
-  if (holding)
-    _stat_dma_idle_cycle++;
-  else
-    _stat_dma_cycle++;
+// Whether `thread` has requests to send this cycle. A DMA held before its first request has none, and counts its hold.
+bool Core::ready_to_send(DmaThread& thread) {
+  if (thread.dma.is_finished() && !next_dma(thread)) return false;
+  if (!thread.dma.holding()) return true;
+  thread.dma.get_memory_access(_core_cycle, 0);
+  return false;
+}
+
+// Finish the DMA `thread` has sent the requests of, and start the next it was issued. False when there is none.
+bool Core::next_dma(DmaThread& thread) {
+  /* Finish instruction when it is DMA store */
+  if (thread.dma.get_current_inst() != nullptr) {
+    std::shared_ptr<Instruction> finished_inst = std::move(thread.dma.get_current_inst());
+    if (finished_inst->is_dma_write()) {
+      /* Only DMA write operation is finished! A store is asynchronous: its work-item goes on (and its
+         dispatch slot frees) once the requests are out, and its ready latency only keeps the core running,
+         so it shows at the run's end, not between work-items or kernels. */
+      if (_config.dma_store_ready_cycles) {
+        _dma_ready_pending++;
+        _due_events.emplace(_core_cycle + _config.dma_store_ready_cycles,
+                            DueAction{DueAction::StoreDrained, nullptr});
+      }
+      finish_instruction(finished_inst);
+    } else if (finished_inst->is_dma_read()) {
+      /* A load is done once its requests are sent; see TraceLogTag::kAsyncDmaAllRequestsIssued */
+      finish_instruction(finished_inst, InstFinishTraceTag::DmaIssueComplete);
+    } else {
+      core_trace_log::log_error_dma_instruction_invalid(_core_cycle, _id);
+      exit(EXIT_FAILURE);
+    }
+    /*Pass to waiting queue */
+    _dma_waiting_queue[finished_inst.get()] = std::move(finished_inst);
+  }
+  if (thread.issued.empty()) return false;
+  const bool load = thread.issued.front()->is_dma_read();
+  start_dma(thread, thread.issued.front(), load ? _config.dma_load_latency : _config.dma_store_latency);
+  thread.issued.pop();
+  return true;
 }
 
 // In-order issue of one work-item: its head issues when no blocker is pending and its unit
 // takes it. A compute with cycles waits for the compute in flight (another work-item's) and,
-// once issued, blocks its work-item until it finishes; a DMA always goes to its engine queue
+// once issued, blocks its work-item until it finishes; a DMA always goes to its thread's queue
 // and the work-item goes on; a wait issues once its loads have sent their requests, and blocks
 // its work-item until its semaphore counts its bytes (it finishes at once if it does). A zero-cycle compute finishes
 // at issue and does not take the core's issue slot: the next head is tried in the same
@@ -219,7 +236,7 @@ bool Core::issue_head(Tile& tile) {
                                                  inst->get_global_inst_id(),
                                                  core_trace_log::format_dma_inst_issued_trace_line(
                                                      *inst));
-        _dma_queue.push(inst);
+        (tile.is_copy ? _copy_dmas : _kernel_dmas).issued.push(inst);
         break;
       case Opcode::MOVOUT:
         if (core_trace_log::trace_enabled()) core_trace_log::trace_instruction_line(_core_cycle,
@@ -228,7 +245,7 @@ bool Core::issue_head(Tile& tile) {
                                                  inst->get_global_inst_id(),
                                                  core_trace_log::format_dma_inst_issued_trace_line(
                                                      *inst));
-        _dma_queue.push(inst);
+        (tile.is_copy ? _copy_dmas : _kernel_dmas).issued.push(inst);
         break;
       case Opcode::COMP: {
         if (inst->get_compute_cycle() > 0 && _computing) return false;
@@ -308,6 +325,7 @@ void Core::cycle() {
     if ((size_t)(it - _tiles.begin()) < _issue_next) _issue_next--;   // the turn stays with the same work-item
     (*it)->set_status(Tile::Status::FINISH);
     release_spad(*it);
+    _copies -= (*it)->is_copy;
     _finished_tiles.push(std::move(*it));
     it = _tiles.erase(it);
   }
@@ -358,8 +376,7 @@ bool Core::has_inflight() {
     if (dma->get_waiting_request()) return true;
   if (!_dma_finished_queue.empty() || !_delivered.empty()) return true;
   if (_dma_ready_pending) return true;
-  if (!_dma.empty()) return true;
-  if (!_dma_queue.empty()) return true;
+  if (!_kernel_dmas.empty() || !_copy_dmas.empty()) return true;
   return false;
 }
 
@@ -387,8 +404,7 @@ bool Core::running() {
   running = running || _computing;
   running = running || !_dma_waiting_queue.empty() || !_dma_finished_queue.empty() || !_delivered.empty();
   running = running || _dma_ready_pending;
-  running = running || !_dma.empty();
-  running = running || !_dma_queue.empty();
+  running = running || !_kernel_dmas.empty() || !_copy_dmas.empty();
   return running;
 }
 

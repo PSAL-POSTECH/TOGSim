@@ -120,7 +120,7 @@ loads waited together, many work-items, two kinds of compute and sessions.
 
 ## Writing a TOG
 
-A TOG is C++20 against one header, `include/togsim.hpp` (TOGSim 2.2.0), which lowers each call
+A TOG is C++20 against one header, `include/togsim.hpp` (TOGSim 2.3.0), which lowers each call
 to the C ABI of `include/togsim_runtime.h` that TOGSim loads. A body is called twice, so it
 must make the same calls every time, and must call a value's producer before its consumer.
 [docs/tog-api.md](docs/tog-api.md) lists every call and type; [docs/tog-abi.md](docs/tog-abi.md)
