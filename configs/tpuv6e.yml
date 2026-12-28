@@ -52,6 +52,8 @@ isa: [m, a, f, d, c, v, zvfh, zvfbfmin, zvl256b, pytorchsim_tpuv6e, spad-vector-
 # The vector latencies libtpu schedules a v6e by, issue to the reader's issue: a load 1 (vpu_vector_load_latency_cycles),
 # select, move and compare 1 (vpu_valu_latency_cycles), other vector arithmetic, pack and unpack 2
 # (vpu_valu_arith_latency_cycles, tpu_misc_latency_cycles), as Coprocessor's examples/tpuv6e/machine.yml has them.
+# vpu_vset_same_cycle 1: a vector instruction may issue in the cycle of the vset before it. A v6e bundle has no vset: an
+# instruction states its own element type, so the cycle a vset ended was the RISC-V core's own.
 coprocessor:
   tpu_mxu_queue_entries: 512
   tpu_mxu_delay_cycles: 187
@@ -109,6 +111,7 @@ gem5:
   vpu_store_buffer_stores_per_cycle: 8
   vpu_lsq_transfer_entries: 8
   vpu_vset_stall_cycles: 0
+  vpu_vset_same_cycle: 1
   vpu_scalar_units: 2
   vpu_extra_int_units: 2
   vpu_scalar_fp_latency_cycles: 1
