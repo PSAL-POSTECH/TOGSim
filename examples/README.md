@@ -18,7 +18,7 @@ test run.
 | `hello/` | The smallest TOG: one load, its wait, one compute, one store, and the three files a run needs. Its last run prints a whole log. | 2436 |
 | `async_barrier/` | Two loads and the one wait for both. `-DWAIT_EACH` waits for each load before the next, `-DTWO_STEPS` a variant where the two forms differ. | 2450 |
 | `tiles/` | A kernel that dispatches a grid of work-items from `tog_shape_args.txt`: on one, two and four cores, and with half the DRAM channels. | 8282 |
-| `gemm/` | A GEMM-like work-item: two kinds of compute, an accumulator, and the unit table's rows, with and without a unit table. | 6224 |
+| `gemm/` | A GEMM-like work-item: two kinds of compute, an accumulator, and the unit table's rows, with and without a unit table. | 6223 |
 | `session/` | Two kernels launched from a command stream (`--models_list`), on one partition and on two. | 5166 |
 | `mistakes/` | What TOGSim and togsim.hpp refuse, with the message of each of 14 refusals; three mistakes TOGSim only warns about (a load never waited among them); a consumer called before its producer. | 2436 |
 | `minimal.yml` | A machine config that needs no other file. | |

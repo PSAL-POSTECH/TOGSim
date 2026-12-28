@@ -17,7 +17,7 @@
       "write_buffer_size": 256,
       "priority_buffer_size": 1568,
       "scheduler": {
-        "impl": "FRFCFS"
+        "impl": "FRFCFS-RowHit"
       },
       "refresh_manager": {
         "impl": "PerBank"

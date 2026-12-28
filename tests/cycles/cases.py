@@ -14,7 +14,7 @@ GOLDEN = {
         total=316, tog="semaphore/barrier_waits_both_loads_tog.cpp", cycles=[200],
         machine=dict()),
     "piecewise_loads_and_stores": dict(
-        total=1502, tog="cycles/piecewise_fill_tog.cpp", cycles=[200], machine=dict()),
+        total=1486, tog="cycles/piecewise_fill_tog.cpp", cycles=[200], machine=dict()),
     "indirect_store_with_offsets_0": dict(
         total=632, tog="cycles/indirect_store_tog.cpp", cycles=[200],
         machine=dict(), records={(key, 0): [[64 * r + c for c in range(64)] for r in range(64)] for key in (0, 1)}),
@@ -82,7 +82,7 @@ def two_cores_run_side_by_side(t):
 
 
 ONE_COMPUTE_PER_CORE = {
-    "gemm512_one_work_item": dict(total=12353, run=gemm512),
+    "gemm512_one_work_item": dict(total=12139, run=gemm512),
     "gemm512_two_work_items": dict(total=17041, run=gemm512, grid=(2, 1)),
     "independent_computes_of_one_load": dict(total=300807, run=two_computes_one_load, cycles=150000),
 }
