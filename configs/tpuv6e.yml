@@ -47,6 +47,9 @@ isa: [m, a, f, d, c, v, zvfh, zvfbfmin, zvl256b, pytorchsim_tpuv6e, spad-vector-
 # 620 v6e LLO dumps (tpu-perf-archive runs and libtpu 0.0.21 compiles: vmul.f32 and vadd.f32 apart, the only fused
 # one vmac.bf16.f32 of Pallas rms_norm), and XLA's decode multiply-reduce fusions multiply and add apart. Unstated,
 # the compiler takes the machine to have the instruction and fuses.
+# The vector latencies libtpu schedules a v6e by, issue to the reader's issue: a load 1 (vpu_vector_load_latency_cycles),
+# select, move and compare 1 (vpu_valu_latency_cycles), other vector arithmetic, pack and unpack 2
+# (vpu_valu_arith_latency_cycles, tpu_misc_latency_cycles), as Coprocessor's examples/tpuv6e/machine.yml has them.
 coprocessor:
   tpu_mxu_queue_entries: 512
   tpu_mxu_delay_cycles: 187
@@ -66,6 +69,7 @@ coprocessor:
   tpu_sfu_latency_cycles: 10
   tpu_sfu_queue_registers: 16
   tpu_misc_issue_width: 2
+  tpu_misc_latency_cycles: 2
   tpu_vpu_fp8_b11: 1
   tpu_vpu_fp_fma: 0
 
@@ -115,6 +119,8 @@ gem5:
   vpu_vector_load_store_latency_cycles: 1
   vpu_valu_slots: 4
   vpu_valu_latency_cycles: 1
+  vpu_valu_arith_latency_cycles: 2
+  vpu_vector_load_latency_cycles: 1
   vpu_spad_load_ports: 3
   vpu_spad_store_ports: 2
   vpu_spad_access_ports: 4

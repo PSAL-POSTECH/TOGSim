@@ -41,6 +41,7 @@ coprocessor:
   tpu_sfu_latency_cycles: 10
   tpu_sfu_queue_registers: 16
   tpu_misc_issue_width: 2
+  tpu_misc_latency_cycles: 1
 gem5:
   vpu_bus_clock_mhz: 8000
   vpu_bus_width_bytes: 64
@@ -87,6 +88,8 @@ gem5:
   vpu_vector_load_store_latency_cycles: 1
   vpu_valu_slots: 2
   vpu_valu_latency_cycles: 1
+  vpu_valu_arith_latency_cycles: 1
+  vpu_vector_load_latency_cycles: 2
   vpu_spad_load_ports: 1
   vpu_spad_store_ports: 1
   vpu_spad_access_ports: 2

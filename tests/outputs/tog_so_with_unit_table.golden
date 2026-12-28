@@ -32,6 +32,7 @@ coprocessor:
   tpu_sfu_latency_cycles: N
   tpu_sfu_queue_registers: N
   tpu_misc_issue_width: N
+  tpu_misc_latency_cycles: N
   tpu_vpu_fp8_b11: N
   tpu_vpu_fp_fma: N
 gem5:
@@ -80,6 +81,8 @@ gem5:
   vpu_vector_load_store_latency_cycles: N
   vpu_valu_slots: N
   vpu_valu_latency_cycles: N
+  vpu_valu_arith_latency_cycles: N
+  vpu_vector_load_latency_cycles: N
   vpu_spad_load_ports: N
   vpu_spad_store_ports: N
   vpu_spad_access_ports: N
