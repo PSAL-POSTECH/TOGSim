@@ -16,9 +16,10 @@ class DMA {
   DMA(uint32_t id, uint32_t dram_req_size, bool l2_datacache_enabled);
 
   void issue_tile(std::shared_ptr<Instruction> inst, uint32_t latency = 0);
-  bool is_finished() { return _finished; }
-  bool empty() { return _current_inst==nullptr; }
-  bool holding() { return _latency > 0; }
+  bool is_finished() const { return _finished; }
+  bool empty() const { return _current_inst==nullptr; }
+  bool holding() const { return _latency > 0; }
+  void count_hold() { _latency--; }
   std::shared_ptr<Instruction>& get_current_inst() { return _current_inst; }
   std::shared_ptr<std::vector<mem_fetch*>> get_memory_access(cycle_type core_cycle, int nr_req);
   uint32_t generate_mem_access_id();

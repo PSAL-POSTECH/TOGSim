@@ -83,22 +83,30 @@ void Simulator::run_simulator() {
   cycle();
 }
 
+// Issues core `core_id` the next work-item of its partition for dispatch slot `slot_id`, or without one the next that
+// takes no slot. False when there is none or the core cannot take it.
+bool Simulator::issue_next_tile(int core_id, std::optional<int> slot_id) {
+  Core& core = *_cores[core_id];
+  std::shared_ptr<Tile> tile = get_partition_scheduler(core_id)->get_tile(
+      core_id, slot_id, [&core](const std::shared_ptr<Tile>& next) { return core.can_issue(next); });
+  if (tile->get_status() == Tile::Status::EMPTY) return false;
+  if (tile->get_status() != Tile::Status::INITIALIZED) {
+    spdlog::error("[Simulator] issued tile is not valid status...!");
+    exit(EXIT_FAILURE);
+  }
+  core.issue(std::move(tile));
+  return true;
+}
+
 void Simulator::core_cycle() {
   for (int i=0; i<_max_slot; i++, _slot_id=(_slot_id + 1) % _max_slot) {
     // Issue new tile to core
     for (int core_id = 0; core_id < _n_cores; core_id++) {
-      const std::shared_ptr<Tile> tile = get_partition_scheduler(core_id)->peek_tile(core_id, _slot_id, _config.core_type[core_id]);
-      if (tile->get_status() != Tile::Status::EMPTY && _cores[core_id]->can_issue(tile))  {
-        if (tile->get_status() == Tile::Status::INITIALIZED) {
-          _cores[core_id]->issue(std::move(get_partition_scheduler(core_id)->get_tile(core_id, _slot_id)));
-          break;
-        } else {
-          spdlog::error("[Simulator] issued tile is not valid status...!");
-          exit(EXIT_FAILURE);
-        }
-      }
+      get_partition_scheduler(core_id)->refresh_status();
+      if (issue_next_tile(core_id, _slot_id)) break;
     }
   }
+  for (int core_id = 0; core_id < _n_cores; core_id++) issue_next_tile(core_id, std::nullopt);
   for (int core_id = 0; core_id < _n_cores; core_id++) {
     while (return_finished_tile(core_id)) {}   // every work-item the core ended in the cycle before
     _cores[core_id]->cycle();
@@ -218,8 +226,8 @@ void Simulator::check_frozen() {
   }
 }
 
-// Runs until nothing is left to do, then hands back what the cores finished in the last cycle, so that the kernel
-// it ends has ended before the caller (a DEVICE_SYNC, the end of the run) goes on.
+// Runs until nothing is left to do, then hands back what the cores finished in the last cycle and ends the kernel whose
+// last store's latency ran out in it, so that it has ended before the caller (a DEVICE_SYNC, the end of the run) goes on.
 void Simulator::cycle() {
   while (running() || _core_cycles < 1) {
     set_cycle_mask();
@@ -237,8 +245,10 @@ void Simulator::cycle() {
 
     check_frozen();   // spad-too-small guard (errors out if wedged)
   }
-  for (int core_id = 0; core_id < _n_cores; core_id++)
+  for (int core_id = 0; core_id < _n_cores; core_id++) {
     while (return_finished_tile(core_id)) {}
+    get_partition_scheduler(core_id)->refresh_status();
+  }
 }
 
 bool Simulator::running() {

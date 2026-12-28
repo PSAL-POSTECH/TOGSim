@@ -23,11 +23,6 @@ void DMA::issue_tile(std::shared_ptr<Instruction> inst, uint32_t latency) {
 }
 
 std::shared_ptr<std::vector<mem_fetch*>> DMA::get_memory_access(cycle_type core_cycle, int nr_req) {
-  if (_latency) {
-    _latency--;
-    return std::make_shared<std::vector<mem_fetch*>>();
-  }
-
   if (!_generated_once) {
     std::shared_ptr<std::map<addr_type, int64_t>> addr_set =
       _current_inst->get_dram_address(_dram_req_size);

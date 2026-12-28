@@ -5,11 +5,12 @@ a key and without it, on the simple DRAM, and states the difference in core cycl
 import re
 from pathlib import Path
 
-from togtest import MIB, Case
+from togtest import MIB, Case, write_table
 
 TESTS = Path(__file__).resolve().parents[1]
 WORK_ITEM = TESTS / "spad_capacity" / "work_item_tog.cpp"
 BARRIER = TESTS / "semaphore" / "barrier_waits_both_loads_tog.cpp"
+CHAIN = TESTS / "kernel_order" / "chain_tog.cpp"
 L = 1000
 LOAD_READ = "L(1); C()"
 LOAD_COMPUTE_STORE = "L(1); C(); S(2)"
@@ -123,6 +124,35 @@ def async_loads_wait_together(t):
                      f"got @{run.when('ASYNC_DMA_ISSUE', inst)}")
 
 
+def store_ready_holds_the_kernels_end(t):
+    """The kernel chain of kernel_order, three work-items and a store each: the store ready key moves no event of the
+    first kernel, whose end comes at least L after its last store's requests are out, and the next starts after that."""
+    def chain(store):
+        lines = []
+        for k in range(2):
+            home = t.tog(CHAIN, (f"IN={k}",), tensors=(MIB,) * 3, into=f"{store}k{k}").parent
+            write_table(home / "tog_tile_cycles.tsv", [(600, 0)])
+            write_table(home / "tog_unit_table.tsv", [(0, "TPUV6E_MXU.rows", "rows", 1, 256),
+                                                      (0, "Vpu", "cycles", 1, 100)])
+            lines.append(f"LAUNCH_KERNEL,{k},0,0,{home}/kernel,{home}/attributes,0\n")
+        stream = t.work_dir / f"commands{store}.txt"
+        stream.write_text("".join(lines) + "DEVICE_SYNC,0,0,0,-,-,0\n")
+        run = t.execute("Simulator", ["--config", t.machine(**ready(store=store)), "--models_list", stream,
+                                      "--log_level", "trace"]).expect_ok()
+        ends = [int(c) for c in re.findall(r"Kernel \d+ has completed .* finished at cycle (\d+)", run.log)]
+        starts = [int(c) for c in re.findall(r"execution summary - Started at: (\d+)", run.log)]
+        return run, starts, ends
+    base, _, base_ends = chain(0)
+    run, starts, ends = chain(L)
+    first = lambda r, end: [(e.cycle, e.tag, e.inst) for e in r.events() if e.cycle < end]
+    if first(run, base_ends[0]) != first(base, base_ends[0]):
+        run.fail(f"expected kernel 0's events to stay as without the key, up to its end @{base_ends[0]}")
+    out = max(e.cycle for e in run.events() if e.tag == "INST_FINISHED" and e.opcode == "MOVOUT" and e.cycle < ends[0])
+    if not out + L <= ends[0] <= out + L + 2 or not ends[0] <= starts[1] <= ends[0] + 2:
+        run.fail(f"expected kernel 0 to end {L} after its last store @{out} and kernel 1 to start then; got ends {ends}, "
+                 f"starts {starts}")
+
+
 def store_ready_waits_at_the_end(t):
     """A load, its wait, a compute and a store: only the store ready key set, the store finishes as before and the
     run L after it."""
@@ -145,4 +175,5 @@ CASES = [
     Case("one_load_ready", one_load_ready),
     Case("async_loads_wait_together", async_loads_wait_together),
     Case("store_ready_waits_at_the_end", store_ready_waits_at_the_end),
+    Case("store_ready_holds_the_kernels_end", store_ready_holds_the_kernels_end),
 ]

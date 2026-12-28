@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <unordered_set>
 #include <map>
 #include <memory>
@@ -9,6 +10,7 @@
 
 #include "Dram.h"
 #include "Tile.h"
+#include "TileGraph.h"
 #include "SimulationConfig.h"
 #include "DMA.h"
 #include "TraceLogTags.h"
@@ -21,12 +23,23 @@ enum class InstFinishTraceTag {
   DmaRespComplete,
 };
 
-// A timed effect due at a cycle: release a MEMORY_BAR, end a DMA's ready latency, or count a load's `elements` that
-// a response delivered once the ready latency after it ran out.
+// A timed effect due at a cycle: release a MEMORY_BAR, end a DMA's ready latency (a store's counts on its `kernel`,
+// which does not end before it), or count a load's `elements` that a response delivered once the ready latency after
+// it ran out.
 struct DueAction {
   enum Kind { WakeBar, LoadReady, StoreDrained, Delivered } kind;
   std::shared_ptr<Instruction> inst;
   int64_t elements = 0;
+  KernelProgress* kernel = nullptr;
+};
+
+// A thread of the DMA engine: it sends the DMAs it was issued one at a time, in the order they issued.
+struct DmaThread {
+  DMA dma;
+  std::queue<std::shared_ptr<Instruction>> issued;
+  bool empty() const { return dma.empty() && issued.empty(); }
+  // Whether it has requests to send this cycle; a DMA held before its first request has none yet.
+  bool has_pending() const { return !dma.is_finished() && !dma.holding(); }
 };
 
 class Core {
@@ -41,6 +54,7 @@ class Core {
   // Frozen-state guard report: each work-item's head pc and opcode, and its blocker.
   void print_work_items() const;
   virtual bool can_issue(const std::shared_ptr<Tile>& op);
+  bool fits_scratchpad(const std::shared_ptr<Tile>& op) const;
   int max_dispatch(const std::shared_ptr<Tile>& op) const;
   virtual void issue(std::shared_ptr<Tile> tile);
   virtual std::shared_ptr<Tile> pop_finished_tile();
@@ -91,7 +105,10 @@ class Core {
   // A work-item ended: the spad it took when it entered is free again.
   void release_spad(const std::shared_ptr<Tile>& tile);
   void process_due_events();   // drain _due_events due this cycle
-  void start_dma(std::shared_ptr<Instruction> inst, uint32_t latency);
+  void start_dma(DmaThread& thread, std::shared_ptr<Instruction> inst, uint32_t latency);
+  void finish_dma(DmaThread& thread);
+  void advance(DmaThread& thread);
+  DmaThread* grant_dma_thread();
   void apply_due(const DueAction& a);
   void release_wait(std::shared_ptr<Instruction>& bar);
 
@@ -100,7 +117,7 @@ class Core {
   const SimulationConfig _config;
 
   /* DMA Unit */
-  DMA _dma;
+  std::array<DmaThread, 2> _dma_threads;
 
   /* cycle */
   cycle_type _core_cycle;
@@ -133,10 +150,10 @@ class Core {
   size_t _issue_next = 0;   // index in _tiles of the work-item whose turn it is to issue first
   std::queue<std::shared_ptr<Tile>> _finished_tiles;
 
-  // The compute in the core's compute unit, null when it is idle. One compute at a time per core: a compute with
-  // cycles is held at its work-item's head until this one finished; a compute of 0 cycles takes no unit.
-  std::shared_ptr<Instruction> _computing;
-  std::queue<std::shared_ptr<Instruction>> _dma_queue;   // issued DMAs, started one at a time in issue order
+  // The compute under way of each Tile::dma_thread, null when there is none: [0] is in the core's compute unit, [1] is
+  // an asynchronous kernel's, which prepares its DMAs and takes no unit. A compute with cycles is held at its
+  // work-item's head until the one of its thread finished; a compute of 0 cycles is not.
+  std::array<std::shared_ptr<Instruction>, 2> _computing;
 
   std::unordered_map<Instruction*, std::shared_ptr<Instruction>> _dma_waiting_queue;
   std::vector<std::shared_ptr<Instruction>> _dma_finished_queue;
@@ -149,6 +166,7 @@ class Core {
   // A lane's spad: the bytes the work-items in flight state, and the limit (0: none).
   size_t _spad_used = 0;
   size_t _spad_capacity = 0;
+  int _slots_used = 0;
   std::multimap<cycle_type, DueAction> _due_events;
   uint64_t _dma_ready_pending = 0;   // DMAs whose data is done and whose ready latency is still running
 };

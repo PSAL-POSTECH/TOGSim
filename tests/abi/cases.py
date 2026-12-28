@@ -3,7 +3,7 @@ buffer ids, and 2.1.0, whose attribute table was an array), or against an intege
 is refused naming both; the same TOG at this version replays. Raw C ABI breaks that togsim.hpp cannot write: no
 togsim_kernel, no runtime attribute table or a null one of one attribute is refused, a load with no strides replays unstrided. A load, store or gather with a dim of 0 or less (which togsim.hpp's
 extent() can also yield) is refused."""
-from togtest import VERSION, Case
+from togtest import VERSION, Case, Failure
 
 REBUILD = f"TOGSim is version {VERSION}; rebuild the TOG"
 REFUSED = {
@@ -14,7 +14,7 @@ REFUSED = {
     "refused.next_major": dict(
         define="STATED_VERSION=0x30000", saying=f"it was built against version 3.0.0, {REBUILD}"),
     "refused.newer_minor": dict(
-        define="STATED_VERSION=0x20300", saying=f"it was built against version 2.3.0, {REBUILD}"),
+        define="STATED_VERSION=0x20400", saying=f"it was built against version 2.4.0, {REBUILD}"),
     "refused.attribute_array_abi_2_1_0": dict(
         define="STATED_VERSION=0x20100", saying=f"it was built against version 2.1.0, {REBUILD}"),
     "refused.buffer_id_abi_2_0_0": dict(
@@ -49,6 +49,12 @@ def this_version_replays(t):
     run = replay(t).expect_ok()
     if [c.cycles for c in run.computes()] != [100]:
         run.fail(f"expected the TOG's one compute of 100 cycles to finish, got {run.computes()}")
+
+
+def previous_minor_replays(t):
+    """A TOG built against 2.2.0, whose C ABI is this version's, runs as one built against this version."""
+    if replay(t, "STATED_VERSION=0x20200").expect_ok().total_cycles() != replay(t).expect_ok().total_cycles():
+        raise Failure("expected a TOG of 2.2.0 to take the cycles of one of this version")
 
 
 def refused(define, saying):
@@ -90,7 +96,8 @@ def null_strides_replay_unstrided(t):
         run.fail(f"expected one load with stride=[], got {strides}")
 
 
-CASES = [Case("this_version_replays", this_version_replays)] + [
+CASES = [Case("this_version_replays", this_version_replays),
+         Case("previous_minor_replays", previous_minor_replays)] + [
     Case(name, refused(**how)) for name, how in REFUSED.items()] + [
     Case("refused.no_kernel_symbol", no_kernel_refused)] + [
     Case(name, empty_dma_refused(*how)) for name, how in EMPTY_DMAS.items()] + [

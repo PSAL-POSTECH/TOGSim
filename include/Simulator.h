@@ -1,6 +1,7 @@
 #pragma once
 
 #include <map>
+#include <optional>
 #include <queue>
 #include <filesystem>
 #include <string>
@@ -23,15 +24,11 @@ namespace fs = std::filesystem;
 class Simulator {
  public:
   Simulator(SimulationConfig config, YAML::Node hardware_config_yaml);
-  void enqueue_graph(int partion_id, std::unique_ptr<TileGraph> tile_graph) {
-    if (partion_id < 0 || static_cast<uint32_t>(partion_id) >= _config.num_partition) {
-      spdlog::error("[Enqueue_graph] Invalid partition_id: {} (valid range: 0 to {}). "
-                  "Total partitions: {}", partion_id, _config.num_partition - 1, _config.num_partition);
-      throw std::runtime_error(
-          fmt::format("[Enqueue_graph] Invalid partition_id: {} (valid range: 0 to {}). "
-                    "Total partitions: {}", partion_id, _config.num_partition - 1, _config.num_partition));
-    }
-    _partition_scheduler.at(partion_id)->enqueue_graph(std::move(tile_graph));
+  void enqueue_graph(int partition_id, std::unique_ptr<TileGraph> tile_graph, bool blocking = true) {
+    valid_partition(partition_id, "enqueue_graph").enqueue_graph(std::move(tile_graph), blocking);
+  }
+  void enqueue_join(int partition_id, unsigned int kernel_id) {
+    valid_partition(partition_id, "enqueue_join").enqueue_join(kernel_id);
   }
   void run_simulator();
   cycle_type get_core_cycle() { return _core_cycles; }
@@ -61,11 +58,23 @@ class Simulator {
   const SimulationConfig& get_config() const { return _config; }
   const YAML::Node& get_hardware_config_yaml() const { return _hardware_config_yaml; }
  private:
+  // The scheduler of partition `partition_id`; `operation` is refused for one the machine does not have.
+  Scheduler& valid_partition(int partition_id, const char* operation) {
+    if (partition_id < 0 || static_cast<uint32_t>(partition_id) >= _config.num_partition) {
+      const std::string refusal = fmt::format("[{}] Invalid partition_id: {} (valid range: 0 to {}). "
+                                              "Total partitions: {}", operation, partition_id,
+                                              _config.num_partition - 1, _config.num_partition);
+      spdlog::error("{}", refusal);
+      throw std::runtime_error(refusal);
+    }
+    return *_partition_scheduler.at(partition_id);
+  }
   // The cores follow the table's units.
   void joined() {
     for (auto& core : _cores) core->set_unit_table(_unit_table.get());
   }
   void core_cycle();
+  bool issue_next_tile(int core_id, std::optional<int> slot_id);
   bool return_finished_tile(int core_id);
   void dram_cycle();
   void icnt_cycle();
