@@ -205,7 +205,7 @@ std::unique_ptr<TileGraph> build_tog_tilegraph(Simulator* simulator,
                           (size_t)simulator->get_config().spad_bytes_per_lane);
 }
 
-void launchKernel(Simulator* simulator, unsigned int kernel_id, std::string onnx_path, std::string attribute_path, const YAML::Node& config_yaml, cycle_type request_time=0, int partition_id=0, int device_id=0) {
+void launchKernel(Simulator* simulator, unsigned int kernel_id, std::string onnx_path, std::string attribute_path, const YAML::Node& config_yaml, cycle_type request_time=0, int partition_id=0, int device_id=0, bool blocking=true) {
   // The kernel's tog.so / tog_tile_cycles.tsv sit in the directory of the handle it is launched with.
   std::string dir = fs::path(onnx_path).parent_path().string();
   refuse_renamed_sidecars(dir);
@@ -226,8 +226,42 @@ void launchKernel(Simulator* simulator, unsigned int kernel_id, std::string onnx
   tile_graph->set_kernel_id(kernel_id);
   spdlog::info("[Scheduler {}] Enqueued kernel_id: {}, tog_path: {}, operation: {}, request_time_cycles: {}",
                partition_id, kernel_id, tog_so, tile_graph->get_name(), request_time);
-  simulator->enqueue_graph(partition_id, std::move(tile_graph));
+  simulator->enqueue_graph(partition_id, std::move(tile_graph), blocking);
 }
+
+// The fields of a command stream's line behind its command_type.
+struct CommandFields {
+  unsigned int kernel_id;
+  int device_index;
+  int stream_index;
+  std::string tog_path;
+  std::string attribute_path;
+  int timestamp;
+};
+
+using CommandHandler = void (*)(Simulator*, const YAML::Node& config_yaml, const CommandFields&);
+
+template <bool blocking>
+void launch_command(Simulator* simulator, const YAML::Node& config_yaml, const CommandFields& f) {
+  launchKernel(simulator, f.kernel_id, f.tog_path, f.attribute_path, config_yaml, f.timestamp, f.stream_index,
+               f.device_index, blocking);
+}
+
+void join_command(Simulator* simulator, const YAML::Node&, const CommandFields& f) {
+  simulator->enqueue_join(f.stream_index, f.kernel_id);
+}
+
+void sync_command(Simulator* simulator, const YAML::Node&, const CommandFields& f) {
+  simulator->cycle();
+  spdlog::info("[Device {}] Device synchronization completed", f.device_index);
+}
+
+// The commands a stream may hold: process_trace_file dispatches on this table, and --commands prints its names.
+const std::vector<std::pair<std::string, CommandHandler>> kStreamCommands = {
+    {"LAUNCH_KERNEL", launch_command<true>},
+    {"LAUNCH_KERNEL_ASYNC", launch_command<false>},
+    {"JOIN_KERNEL", join_command},
+    {"DEVICE_SYNC", sync_command}};
 
 void process_trace_file(Simulator* simulator, std::string trace_file_path, const YAML::Node& config_yaml) {
   // Open trace file (can be FIFO or regular file)
@@ -266,26 +300,19 @@ void process_trace_file(Simulator* simulator, std::string trace_file_path, const
     }
 
     std::string command_type = tokens[0];
-    unsigned int kernel_id = std::stoul(tokens[1]);
-    int device_index = std::stoi(tokens[2]);
-    int stream_index = std::stoi(tokens[3]);
-    std::string tog_path = tokens[4];
-    std::string attribute_path = tokens[5];
-    int timestamp = std::stoi(tokens[6]);
-    // timestamp (tokens[6]) is available but not used in current implementation
-
+    const CommandFields fields{static_cast<unsigned int>(std::stoul(tokens[1])), std::stoi(tokens[2]),
+                               std::stoi(tokens[3]), tokens[4], tokens[5], std::stoi(tokens[6])};
+    const auto command = std::find_if(kStreamCommands.begin(), kStreamCommands.end(),
+                                      [&](const auto& entry) { return entry.first == command_type; });
+    if (command == kStreamCommands.end()) {
+      spdlog::error("[TOGSim] Unknown command type: {}", command_type);
+      continue;
+    }
     try {
-      if (command_type == "LAUNCH_KERNEL") {
-        launchKernel(simulator, kernel_id, tog_path, attribute_path, config_yaml, timestamp, stream_index, device_index);
-      } else if (command_type == "DEVICE_SYNC") {
-        simulator->cycle();
-        spdlog::info("[Device {}] Device synchronization completed", device_index);
-      } else {
-        spdlog::error("[TOGSim] Unknown command type: {}", command_type);
-      }
+      command->second(simulator, config_yaml, fields);
     } catch (const std::exception& e) {
       throw std::runtime_error(fmt::format("[TOGSim] Error processing command {} (type: {}): {}",
-                                           kernel_id, command_type, e.what()));
+                                           fields.kernel_id, command_type, e.what()));
     }
   }
   trace_file.close();
@@ -376,6 +403,12 @@ int main(int argc, char** argv) {
   cmd_parser.print_help_message_if_required();
   if (cmd_parser.is_set("version")) {
     std::cout << TOGSIM_VERSION_STRING << std::endl;
+    return 0;
+  }
+  if (cmd_parser.is_set("commands")) {
+    std::vector<std::string> names;
+    for (const auto& [name, handler] : kStreamCommands) names.push_back(name);
+    std::cout << fmt::format("{}", fmt::join(names, " ")) << std::endl;
     return 0;
   }
 

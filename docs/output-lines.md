@@ -71,7 +71,7 @@ icnt_latency_cycles: 1
 | `[LoadConfig] ...`, `PyTorchSim config:` and the `key: value` lines | The machine config as TOGSim parsed it. |
 | `[Config/Core]`, `[Config/DRAM]`, `[Config/L2Cache]`, `[Config/Interconnect]` | One summary per component: each core's partition and clock, the DRAM clock, channels and request size, the cache, the interconnect. With Ramulator2 the whole Ramulator2 file is echoed after `[Config/DRAM] Ramulator2 configuration :`. |
 | `======Start Simulation=====` | Printed by a `--tog_so` run before the first cycle. |
-| `[Scheduler p] Kernel k has completed ... finished at cycle N` and the `execution summary` line | Printed by the scheduler of partition `p`. `N` is the cycle the kernel ended: its last work-item had finished and its last write had left the interconnect into a memory partition. Here 1644; the run ends at 1658, once that write is answered. The next kernel of the partition starts after it. |
+| `[Scheduler p] Kernel k has completed ... finished at cycle N` and the `execution summary` line | Printed by the scheduler of partition `p`. `N` is the cycle the kernel ended: its last work-item had finished and its last write had left the interconnect into a memory partition. Here 1644; the run ends at 1658, once that write is answered. The next kernel of the partition starts after it, unless this one was launched [asynchronously](running.md#asynchronous-kernels). |
 | `[TOGSim] Total cycles: N` | The result, printed by a `--tog_so` run. |
 | `Simulation finished` | The end of the simulation; the final statistics follow. |
 | `===== Instructions count =====` and the `inst_count` lines | Per core: the loads (`MOVIN`), stores (`MOVOUT`), computes (`COMP`) and barriers (`MEMORY_BAR`) it ran. A compute of zero cycles is reported as `skipped inst_count`. |
@@ -79,7 +79,7 @@ icnt_latency_cycles: 1
 | `Total execution cycles: N` | The result. The last line of a `--tog_so` run; a `--models_list` run prints one more line after it, `Wall-clock time for simulation: S seconds`. |
 
 This machine has no unit table, so its one unit line is the built-in `Vector unit`: `active` is
-the cycles a compute was running on the core (here the one compute's 600), `idle` the others;
+the cycles a compute was in the core's compute unit (here the one compute's 600), `idle` the others;
 the two add up to `Total_cycles`. With a unit table each unit of the table has its own line instead, `Core [i] : <unit> utilization(%): P, active_cycles: A, idle_cycles: I`.
 
 ## The result file
@@ -225,7 +225,7 @@ The check stays as a guard against a run that would otherwise loop forever.
 | Status | When |
 |---|---|
 | 0 | The simulation finished (also `--help`). |
-| 1 | A refused TOG (another ABI, a broken semaphore contract, a `tile_id` the cycle table does not hold, a compute tile whose unit table rows exceed what a unit takes in its cycles, a dispatch whose `.spad` is negative or more than a lane's spad, a DMA with a dim of 0 or less), no cycle table or one that cannot be opened, a failed check, a rejected unit table, a command-line error, no `--config`, a config file that cannot be opened or is not YAML, neither `--tog_so` nor `--models_list`, a `LAUNCH_KERNEL` that fails, a simulation that is stuck (`[Simulator] simulation wedged at cycle N: ...`). |
+| 1 | A refused TOG (another ABI, a broken semaphore contract, a `tile_id` the cycle table does not hold, a compute tile whose unit table rows exceed what a unit takes in its cycles, a dispatch whose `.spad` is negative or more than a lane's spad, a DMA with a dim of 0 or less), no cycle table or one that cannot be opened, a failed check, a rejected unit table, a command-line error, no `--config`, a config file that cannot be opened or is not YAML, neither `--tog_so` nor `--models_list`, a `LAUNCH_KERNEL` or a `LAUNCH_KERNEL_ASYNC` that fails, a `JOIN_KERNEL` of no asynchronous launch, a simulation that is stuck (`[Simulator] simulation wedged at cycle N: ...`). |
 | 134 | An exception nothing catches ends in `abort`: a config without a required key or with a value TOGSim does not implement, a BookSim2 config that cannot be opened. The reason is on stderr, as `what():  <reason>`. |
 | 136 | `--models_list` names a file that cannot be opened: the log says `[TOGSim] Failed to open trace file: <path>` and the process dies while printing the statistics of a run of zero cycles. |
 | 255 | `ramulator_config_path` names a file that does not exist; Ramulator2 prints `Config file ... does not exist!` on stderr. |

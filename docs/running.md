@@ -18,6 +18,7 @@ build/bin/Simulator --config <yml> --models_list <file> [--result <json>] [--log
 | `--result <json>` | Write the run's results to `<json>` when it ends: the values of the end-of-run lines, as data a program reads instead of the lines ([the file](output-lines.md#the-result-file)). A path that cannot be written is refused, exit 1. |
 | `--log_level <level>` | `info` (the default), `debug` or `trace`. Any other value is treated as `info`. |
 | `--dram_threads <n>` | Simulate the Ramulator2 DRAM channels on `<n>` threads ([below](#threads)). 2 by default (1 on one processor), or what `TOGSIM_DRAM_THREADS` states; anything but a count of 1 or more is refused, exit 1. |
+| `--commands` | Print the commands a stream may hold, on one line, and exit: for a program that writes streams to ask what this build takes. |
 | `--help`, `-h` | Print the options. |
 
 If both `--tog_so` and `--models_list` are given, the TOG is simulated and the stream ignored.
@@ -37,18 +38,68 @@ and lines that start with `#` are skipped.
 
 `LAUNCH_KERNEL` loads `tog.so`, `tog_tile_cycles.tsv` and `tog_unit_table.tsv` from the kernel's directory;
 the first two are required, and the third is read when it is there.
+`LAUNCH_KERNEL_ASYNC` and `JOIN_KERNEL` run a kernel [beside others](#asynchronous-kernels).
 `DEVICE_SYNC` simulates until all launched work is done. At the end of the file the simulation runs
 to completion as well. The kernels' unit tables are joined into one: a later table may add units,
 and a unit two tables name must agree. An empty table adds nothing, so a kernel without computes may
 come first; `--unit_table` is refused in this mode. A line with another
 field count or an unknown command is reported and skipped.
 
+<a id="asynchronous-kernels"></a>**Asynchronous kernels.** The kernels of a stream run one after another. A kernel launched
+asynchronously runs beside them, such as one that brings data into the scratchpad ahead of the kernel that uses it:
+
+```
+LAUNCH_KERNEL_ASYNC,7,0,0,k7/tog.so,-,0
+LAUNCH_KERNEL,8,0,0,k8/tog.so,-,0
+JOIN_KERNEL,7,0,0,-,-,0
+LAUNCH_KERNEL,9,0,0,k9/tog.so,-,0
+```
+
+`LAUNCH_KERNEL_ASYNC` takes the fields of `LAUNCH_KERNEL`. Kernel 7 starts once what is queued ahead of it on its stream has
+ended and its timestamp has come, and kernel 8 starts with it. `JOIN_KERNEL` names an asynchronous kernel by its
+`kernel_id`: what is queued behind it waits until that kernel has ended, so kernel 9 starts after both. Several
+asynchronous kernels may be under way at once. One without a `JOIN_KERNEL` holds only the next `DEVICE_SYNC`.
+
+An asynchronous kernel shares its core with the kernel beside it: the DMA engine, DRAM, the turns to issue and the
+scratchpad, which its work-items' `.spad` must fit beside the others'. Its work-items take no
+[dispatch slot](machine.md). The DMA engine has two threads, thread 0 for the DMAs of the kernels `LAUNCH_KERNEL` launches
+and thread 1 for those of the asynchronous ones. Each sends its DMAs one at a time, in the order they issued. Thread 0 goes
+first: thread 1 sends only in the cycles in which thread 0 has nothing to send. So a kernel's DMA is sent as fast as it is
+without an asynchronous kernel, whose requests go in the cycles left.
+
+The rule follows measurements of prefetch copies on a v6e, which XLA marks `dma_priority: 1`, a field no fusion carries:
+
+- a fusion's load of 25.7 MB with a copy of 16.8 MB issued immediately before it takes 18.98 us, and 18.31 to 18.36 us
+  without one; an equal share of the bandwidth for the copy would add about 11 us;
+- a projection of 50.3 MB with about 19 MB of copies queued takes 34.1 us at all five sequence lengths measured, and the
+  copies get 3 to 7% of the bandwidth meanwhile;
+- a load of 4 to 512 KiB right behind a copy of 1 to 22 MiB takes at most 0.23 us longer (tpu-perf-archive,
+  `dma_behind_copy`).
+
+The order is that of the DMA engine alone. DRAM serves the requests an asynchronous kernel has already sent beside a
+kernel's, so a kernel whose loads leave cycles between them takes longer beside one, as it does on the v6e: there a
+load issued after a copy has been running waits for what the copy has already sent, up to about 3.1 us, and only a
+kernel that keeps more loads in flight than that keeps its time. TOGSim's wait is shorter than the device's (0.35 us
+against about 1.9 us for a load 2.9 us after a 22 MiB copy), since its DMA engine sends little faster than DRAM serves.
+
+The computes of an asynchronous kernel, which prepare its DMAs, take no compute unit: they wait for each other and not for
+the kernel's beside them, whose computes do not wait for them. Their cycles count for the asynchronous kernel alone, not as
+active cycles of the `Vector unit` line. On a v6e too a copy is under way while fusions run.
+
+An asynchronous kernel's completion is logged and written to the result file as any kernel's is. Refused, exit 1:
+
+- a `JOIN_KERNEL` whose `kernel_id` no `LAUNCH_KERNEL_ASYNC` before it on the stream has;
+- a `LAUNCH_KERNEL_ASYNC` with the `kernel_id` of an asynchronous kernel of the stream that neither a `JOIN_KERNEL` nor a
+  `DEVICE_SYNC` between the two waits for;
+- a `LAUNCH_KERNEL_ASYNC` of a TOG with a work-item whose `.spad` is more than a lane's scratchpad, as with
+  `LAUNCH_KERNEL`.
+
 **Exit status.**
 
 | Status | When |
 |---|---|
 | 0 | The simulation finished (also `--help`). |
-| 1 | A refusal of [the tables above](tog-abi.md#what-gets-a-run-refused), an unknown flag, no `--config`, a config that cannot be read, neither `--tog_so` nor `--models_list`, a `LAUNCH_KERNEL` that fails. |
+| 1 | A refusal of [the tables above](tog-abi.md#what-gets-a-run-refused), an unknown flag, no `--config`, a config that cannot be read, neither `--tog_so` nor `--models_list`, a `LAUNCH_KERNEL` or a `LAUNCH_KERNEL_ASYNC` that fails, a `JOIN_KERNEL` of no asynchronous launch. |
 | 134 | The machine config lacks a required key or has a value TOGSim does not implement. The process aborts with `what():  <reason>` on stderr. |
 | 136 | `--models_list` names a file that cannot be opened. |
 | 255 | `ramulator_config_path` names a file that does not exist. |

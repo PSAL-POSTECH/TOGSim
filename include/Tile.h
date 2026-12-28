@@ -39,6 +39,8 @@ class Tile : public std::enable_shared_from_this<Tile> {
   // a compute or a wait that has not finished becomes the blocker, and nothing
   // issues until it finishes.
   size_t pc = 0;
+  bool occupies_slot = true;
+  int dma_thread = 0;
   std::shared_ptr<Instruction> blocker;
   // The head, or null once every instruction has issued.
   Instruction* head() const { return pc < _instructions.size() ? _instructions[pc].get() : nullptr; }

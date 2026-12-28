@@ -68,7 +68,7 @@ what changing one does; this page is the full list.
 | `partition` | no | every core in 0 | A map `core_<i>: <partition id>`. A core it leaves out goes to partition 0, with a warning. |
 
 `--tog_so` runs its TOG on partition 0. In a command stream the `stream_index` field of
-`LAUNCH_KERNEL` is the partition.
+`LAUNCH_KERNEL` or `LAUNCH_KERNEL_ASYNC` is the partition.
 
 ## TOG layout
 
