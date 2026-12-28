@@ -33,6 +33,8 @@ coprocessor:
   tpu_sfu_issue_width: 1
   tpu_misc_issue_width: 2
   tpu_misc_latency_cycles: 1
+  tpu_misc_valu_slots: 0
+  tpu_sfu_push_valu_slots: 0
 gem5:
   vpu_bus_clock_mhz: 8000
   vpu_bus_width_bytes: 64
