@@ -34,7 +34,7 @@ def _dram_standard_name(dram_obj):
 
 
 def make_config(dram_obj, clock_ratio=1, refresh_scope="Channel", addr_mapper=None,
-                hbm_buffer_size=64):
+                hbm_buffer_size=64, hbm_scheduler=None):
     """Wrap a DRAM object in a single-channel GenericDRAM config for PyTorchSim.
 
     PyTorchSim creates one Ramulator2 instance per channel, so each config
@@ -54,7 +54,7 @@ def make_config(dram_obj, clock_ratio=1, refresh_scope="Channel", addr_mapper=No
     if dram_name.startswith("HBM"):
         ctrl = ramulator.controller.HBM(
             dram=dram_obj,
-            scheduler=ramulator.scheduler.FRFCFS(),
+            scheduler=hbm_scheduler or ramulator.scheduler.FRFCFS(),
             refresh_manager=ramulator.refresh_manager.PerBank(),
             row_policy=ramulator.row_policy.Open(),
             addr_mapper=addr_mapper,
@@ -104,7 +104,8 @@ def gen_hbm2_tpuv3():
 
 def gen_hbm3_tpuv6e():
     dram = ramulator.dram.HBM3(org_preset="HBM3_8Gb", timing_preset="HBM3_6400Mbps", column=256)
-    return make_config(dram, clock_ratio=1, addr_mapper=ramulator.addr_mapper.MOP4CLXORF(), hbm_buffer_size=256)
+    return make_config(dram, clock_ratio=1, addr_mapper=ramulator.addr_mapper.MOP4CLXORF(), hbm_buffer_size=256,
+                       hbm_scheduler=ramulator.scheduler.FRFCFSRowHit())
 
 def gen_ddr4():
     # Available timing presets — check python/ramulator/dram/ddr4.py

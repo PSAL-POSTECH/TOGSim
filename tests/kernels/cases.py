@@ -299,7 +299,7 @@ CASES = [Case(f"example.{kernel}", example(kernel)) for kernel in EXAMPLE] + [
         (20, 10, 20, 70, 10, 20, 3, 3, 1, 1, 1, 1, 1, 1, 1, 1), 23893, tile_k=16,
         ids=set(range(0, 16, 2)) | set(range(1, 32, 2)))),
     Case("conv.112_columns_in_tiles_of_32", conv_moves(
-        (64, 16, 224, 64, 8, 112, 3, 3, 2, 2, 1, 1, 1, 1, 0, 0), 12128, tile_m=32, ids={0, 1, 8, 9})),
+        (64, 16, 224, 64, 8, 112, 3, 3, 2, 2, 1, 1, 1, 1, 0, 0), 12767, tile_m=32, ids={0, 1, 8, 9})),
     Case("refused.conv_row_past_the_padded_input", refused(
         (64, 16, 16, 64, 16, 16, 3, 3, 2, 2, 1, 1, 1, 1, 1, 1),
         "kernel conv: output row 15 reads input row 32, and the padded input has 18 rows", "conv")),
