@@ -74,6 +74,9 @@ isa: [m, a, f, d, c, v, zvfh, zvfbfmin, zvl256b, pytorchsim_tpuv6e, spad-vector-
 # tpu_misc_valu_slots 1 for each it writes, and an exponent push, tpu_sfu_push_valu_slots 1 for each it pushes (a pop
 # none). On one v6e four f32 adds take 0.995 cycles a step and five 1.249; four adds and one of these take 1.248 to
 # 1.260 (the same run; the 8-bit conversion and the minimum were not among them).
+# Misc instructions a cycle, tpu_misc_issue_width 4, as many as there are vector slots: in the same run f32 -> bf16 ->
+# f32 and an add take 0.750 cycles a register, two registers through one of bf16 1.249 (conv.h, conv.w), which two
+# conversions a cycle would make 1.00 and 1.50; three a cycle and four are not told apart.
 coprocessor:
   tpu_mxu_queue_entries: 512
   tpu_mxu_delay_cycles: 187
@@ -110,7 +113,7 @@ coprocessor:
   tpu_sfu_latency_cycles: 11
   tpu_sfu_issue_width: 2
   tpu_sfu_queue_registers: 16
-  tpu_misc_issue_width: 2
+  tpu_misc_issue_width: 4
   tpu_misc_latency_cycles: 2
   tpu_misc_valu_slots: 1
   tpu_sfu_push_valu_slots: 1
