@@ -63,10 +63,10 @@ isa: [m, a, f, d, c, v, zvfh, zfbfmin, zvfbfmin, zvfbfwma, zvl256b, pytorchsim_t
 # vpu_vset_same_cycle 1: a vector instruction may issue in the cycle of the vset before it. A v6e bundle has no vset: an
 # instruction states its own element type, so the cycle a vset ended was the RISC-V core's own.
 # The slots of the vector unit (vpu_valu_slots a cycle) that an instruction takes besides its own unit, for each
-# register: a conversion on the Misc unit (between f32 and bfloat16, E4M3B11FNUZ to f32), tpu_misc_valu_slots 1 for each
-# it writes, and an exponent push, tpu_sfu_push_valu_slots 1 for each it pushes (a pop none). On one v6e four f32 adds
-# take 0.995 cycles a step and five 1.249; four adds and one of these take 1.248 to 1.260 (the same run; the 8-bit
-# conversion was not among them).
+# register: a conversion on the Misc unit (between f32 and bfloat16, E4M3B11FNUZ to f32), its minimum and maximum,
+# tpu_misc_valu_slots 1 for each it writes, and an exponent push, tpu_sfu_push_valu_slots 1 for each it pushes (a pop
+# none). On one v6e four f32 adds take 0.995 cycles a step and five 1.249; four adds and one of these take 1.248 to
+# 1.260 (the same run; the 8-bit conversion and the minimum were not among them).
 coprocessor:
   tpu_mxu_queue_entries: 512
   tpu_mxu_delay_cycles: 187
