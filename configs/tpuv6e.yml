@@ -38,7 +38,7 @@ isa: [m, a, f, d, c, v, zvfh, zvfbfmin, zvl256b, pytorchsim_tpuv6e, spad-vector-
 # 127.9 cycles, libtpu's critical paths 142 and 128 with those push -> pop distances). A move's tile takes the move key.
 # 8-bit floats at bfloat16's rate, tpu_mxu_macs_per_pe fp8 1 (two rows a cycle): Pallas runs E4M3 dots on the v6e in 0.85
 # to 1.00 of the bfloat16 time while issuing half the vmatmul (tpu-perf-archive runs/v6e/mxu_f32/probes, PR #30).
-# Two keys the compiler reads and the model does not:
+# Four keys the compiler reads and the model does not:
 # The vector unit's 8-bit floats as the v6e converts them, tpu_vpu_fp8_b11 1: it has no E4M3FN convert. XLA widens an
 # E4M3FN by the E4M3B11FNUZ unpack of its bits (Misc unpack_b11), a multiply by 16 and selects for its -0 and NaN, and
 # narrows to it by integer arithmetic, rounding to nearest even (libtpu 0.0.21 LLO of the dot and quantize fusions
@@ -47,6 +47,10 @@ isa: [m, a, f, d, c, v, zvfh, zvfbfmin, zvl256b, pytorchsim_tpuv6e, spad-vector-
 # 620 v6e LLO dumps (tpu-perf-archive runs and libtpu 0.0.21 compiles: vmul.f32 and vadd.f32 apart, the only fused
 # one vmac.bf16.f32 of Pallas rms_norm), and XLA's decode multiply-reduce fusions multiply and add apart. Unstated,
 # the compiler takes the machine to have the instruction and fuses.
+# The vector unit has no float divide or square root, tpu_vpu_fp_divide 0, and no fold of a register's elements,
+# tpu_vpu_reduce 0: libtpu's v6e opcodes hold neither. It divides by a times vrcp.f32(b) and takes a root by
+# vrsqrt.f32, both the EUP's, and folds a register by three vrot.slane, each followed by the operation. Unstated, the
+# compiler takes the machine to have the instructions.
 # tpu_mxu_single_inputs 1: the matrix unit takes singles (f32), each rounded to bfloat16 as it enters, at bfloat16's
 # rows a cycle. Whether the v6e's unit rounds them at its input is not established: a modelling choice.
 # The vector latencies libtpu schedules a v6e by, issue to the reader's issue: a load 1 (vpu_vector_load_latency_cycles),
@@ -62,21 +66,40 @@ coprocessor:
   tpu_mxu_macs_per_pe: {bf16: 1, int8: 2, fp8: 1}
   tpu_mxu_single_inputs: 1
   tpu_mxu_units: 2
+  # The cycles each vector register of a vmatpush, of a transposed one and of a vpop holds back the next on its MXU, as
+  # libtpu schedules a v6e (compiler values, not measured): one of four registers of bf16, 64 rows, 16.
+  tpu_mxu_push_cycles: {f32: 2, bf16: 4, int8: 4, fp8: 4}
+  tpu_mxu_xpose_push_cycles: {f32: 4, bf16: 8, int8: 8, fp8: 8}
+  tpu_mxu_pop_cycles: {f32: 2, int32: 1}
   tpu_xlu_input_entries: 256
-  tpu_xlu_fold_latency_cycles: 137
-  tpu_xlu_move_latency_cycles: 123
+  # The stages: v6e's push -> pop (137, 123, 123 and 97 cycles) less the 10 the unit's queues and a register's elements
+  # take outside them.
+  tpu_xlu_fold_latency_cycles: 127
+  tpu_xlu_move_latency_cycles: 113
   tpu_xlu_issue_width: 2
   tpu_xlu_units: 2
   tpu_xlu_bytes_per_cycle: 1024
-  tpu_xlu_exchange_32bit_latency_cycles: 123
-  tpu_xlu_exchange_16bit_latency_cycles: 97
+  tpu_xlu_exchange_32bit_latency_cycles: 113
+  tpu_xlu_exchange_16bit_latency_cycles: 87
+  # A reduce takes two elements a cycle of either width: a bf16 register (16) 8 cycles, an f32 one (8) 4.
+  tpu_xlu_fold_elements_per_cycle: {f32: 2, bf16: 2}
+  # The cycles from the last elements into one of a unit's stage lines to the first into another: libtpu's push -> push
+  # conflict table less the 3 cycles a push's later elements take (7 for a bf16 reduce; both give one value). Scheduling
+  # values, seen in no dump and not measured. The two XLUs differ. An 8-bit exchange takes the 32-bit line and its cycles;
+  # libtpu's own are lower.
+  tpu_xlu0_conflict_cycles: {fold_move: 19, fold_exchange32: 42, fold_exchange16: 42, move_fold: 28, move_exchange32: 27, move_exchange16: 27, exchange32_fold: 42, exchange32_move: 38, exchange32_exchange16: 33, exchange16_fold: 10, exchange16_move: 6, exchange16_exchange32: 1}
+  tpu_xlu1_conflict_cycles: {fold_move: 14, fold_exchange32: 48, fold_exchange16: 42, move_fold: 33, move_exchange32: 38, move_exchange16: 32, exchange32_fold: 36, exchange32_move: 27, exchange32_exchange16: 27, exchange16_fold: 10, exchange16_move: 1, exchange16_exchange32: 7}
   tpu_xlu_output_entries: 392
-  tpu_sfu_latency_cycles: 10
+  # The EUP: v6e's push -> pop -> reader is 14 cycles, the stages + 3; a push and a pop start in one cycle.
+  tpu_sfu_latency_cycles: 11
+  tpu_sfu_issue_width: 2
   tpu_sfu_queue_registers: 16
   tpu_misc_issue_width: 2
   tpu_misc_latency_cycles: 2
   tpu_vpu_fp8_b11: 1
   tpu_vpu_fp_fma: 0
+  tpu_vpu_fp_divide: 0
+  tpu_vpu_reduce: 0
 
 gem5:
   vpu_bus_clock_mhz: 8000
