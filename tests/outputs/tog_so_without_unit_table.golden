@@ -19,6 +19,7 @@ coprocessor:
   tpu_mxu_registers: N
   tpu_mxu_issue_slots: N
   tpu_mxu_macs_per_pe: {bf16: N, int8: N, fp8: N}
+  tpu_mxu_single_inputs: N
   tpu_mxu_units: N
   tpu_xlu_input_entries: N
   tpu_xlu_fold_latency_cycles: N

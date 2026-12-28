@@ -47,6 +47,8 @@ isa: [m, a, f, d, c, v, zvfh, zvfbfmin, zvl256b, pytorchsim_tpuv6e, spad-vector-
 # 620 v6e LLO dumps (tpu-perf-archive runs and libtpu 0.0.21 compiles: vmul.f32 and vadd.f32 apart, the only fused
 # one vmac.bf16.f32 of Pallas rms_norm), and XLA's decode multiply-reduce fusions multiply and add apart. Unstated,
 # the compiler takes the machine to have the instruction and fuses.
+# tpu_mxu_single_inputs 1: the matrix unit takes singles (f32), each rounded to bfloat16 as it enters, at bfloat16's
+# rows a cycle. Whether the v6e's unit rounds them at its input is not established: a modelling choice.
 # The vector latencies libtpu schedules a v6e by, issue to the reader's issue: a load 1 (vpu_vector_load_latency_cycles),
 # select, move and compare 1 (vpu_valu_latency_cycles), other vector arithmetic, pack and unpack 2
 # (vpu_valu_arith_latency_cycles, tpu_misc_latency_cycles), as Coprocessor's examples/tpuv6e/machine.yml has them.
@@ -56,6 +58,7 @@ coprocessor:
   tpu_mxu_registers: 2
   tpu_mxu_issue_slots: 2
   tpu_mxu_macs_per_pe: {bf16: 1, int8: 2, fp8: 1}
+  tpu_mxu_single_inputs: 1
   tpu_mxu_units: 2
   tpu_xlu_input_entries: 256
   tpu_xlu_fold_latency_cycles: 137
