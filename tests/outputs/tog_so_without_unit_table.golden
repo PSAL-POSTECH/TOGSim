@@ -21,6 +21,9 @@ coprocessor:
   tpu_mxu_macs_per_pe: {bf16: N, int8: N, fp8: N}
   tpu_mxu_single_inputs: N
   tpu_mxu_units: N
+  tpu_mxu_push_cycles: {f32: N, bf16: N, int8: N, fp8: N}
+  tpu_mxu_xpose_push_cycles: {f32: N, bf16: N, int8: N, fp8: N}
+  tpu_mxu_pop_cycles: {f32: N, int32: N}
   tpu_xlu_input_entries: N
   tpu_xlu_fold_latency_cycles: N
   tpu_xlu_move_latency_cycles: N
@@ -29,13 +32,19 @@ coprocessor:
   tpu_xlu_bytes_per_cycle: N
   tpu_xlu_exchange_32bit_latency_cycles: N
   tpu_xlu_exchange_16bit_latency_cycles: N
+  tpu_xlu_fold_elements_per_cycle: {f32: N, bf16: N}
+  tpu_xlu0_conflict_cycles: {fold_move: N, fold_exchange32: N, fold_exchange16: N, move_fold: N, move_exchange32: N, move_exchange16: N, exchange32_fold: N, exchange32_move: N, exchange32_exchange16: N, exchange16_fold: N, exchange16_move: N, exchange16_exchange32: N}
+  tpu_xlu1_conflict_cycles: {fold_move: N, fold_exchange32: N, fold_exchange16: N, move_fold: N, move_exchange32: N, move_exchange16: N, exchange32_fold: N, exchange32_move: N, exchange32_exchange16: N, exchange16_fold: N, exchange16_move: N, exchange16_exchange32: N}
   tpu_xlu_output_entries: N
   tpu_sfu_latency_cycles: N
+  tpu_sfu_issue_width: N
   tpu_sfu_queue_registers: N
   tpu_misc_issue_width: N
   tpu_misc_latency_cycles: N
   tpu_vpu_fp8_b11: N
   tpu_vpu_fp_fma: N
+  tpu_vpu_fp_divide: N
+  tpu_vpu_reduce: N
 gem5:
   vpu_bus_clock_mhz: N
   vpu_bus_width_bytes: N
