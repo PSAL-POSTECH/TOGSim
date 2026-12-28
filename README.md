@@ -136,7 +136,7 @@ matter; `examples/<name>/expected.txt` is that output.
 | `hello` | One load, its wait, one compute, one store. | 2436 |
 | `async_barrier` | Two loads and the one wait for both. | 2450 |
 | `tiles` | Eight work-items on one, two and four cores. | 8282, 4838, 3102 |
-| `gemm` | Two kinds of compute and the unit table. | 6224 |
+| `gemm` | Two kinds of compute and the unit table. | 6223 |
 | `session` | Two kernels from a command stream, on one partition and on two. | 5166, 2752 |
 | `mistakes` | What TOGSim refuses, what it warns about, and what it does not notice. | |
 

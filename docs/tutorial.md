@@ -353,15 +353,15 @@ examples/run.sh gemm
 ```
 
 The script runs it with that table, with `tog_units_128_rows.tsv` (128 rows of the array) and with
-no unit table. Every run takes 6224 cycles, each compute its table cycles:
+no unit table. Every run takes 6223 cycles, each compute its table cycles:
 
 ```text
 [trace] [2021][Core 0][INST_ISSUED    ][INST_ID=4] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
-[trace] [4650][Core 0][INST_ISSUED    ][INST_ID=9] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
-[trace] [5250][Core 0][INST_ISSUED    ][INST_ID=10] COMP (compute_cycle=150 overlapping_cycle=0 tile=0)
-[info] Core [0] : TPUV6E_MXU.rows utilization(%): 16.45, active_cycles: 1024, idle_cycles: 5200
-[info] Core [0] : Vpu utilization(%): 4.02, active_cycles: 250, idle_cycles: 5974
-[info] Total execution cycles: 6224
+[trace] [4649][Core 0][INST_ISSUED    ][INST_ID=9] COMP (compute_cycle=600 overlapping_cycle=0 tile=0)
+[trace] [5249][Core 0][INST_ISSUED    ][INST_ID=10] COMP (compute_cycle=150 overlapping_cycle=0 tile=0)
+[info] Core [0] : TPUV6E_MXU.rows utilization(%): 16.46, active_cycles: 1024, idle_cycles: 5199
+[info] Core [0] : Vpu utilization(%): 4.02, active_cycles: 250, idle_cycles: 5973
+[info] Total execution cycles: 6223
 ```
 
 All three lines say `tile=0`, the third too although it runs `tile_id` 1: `tile=N` in the log is
