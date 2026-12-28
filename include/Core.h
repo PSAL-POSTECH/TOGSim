@@ -10,6 +10,7 @@
 
 #include "Dram.h"
 #include "Tile.h"
+#include "TileGraph.h"
 #include "SimulationConfig.h"
 #include "DMA.h"
 #include "TraceLogTags.h"
@@ -22,12 +23,14 @@ enum class InstFinishTraceTag {
   DmaRespComplete,
 };
 
-// A timed effect due at a cycle: release a MEMORY_BAR, end a DMA's ready latency, or count a load's `elements` that
-// a response delivered once the ready latency after it ran out.
+// A timed effect due at a cycle: release a MEMORY_BAR, end a DMA's ready latency (a store's counts on its `kernel`,
+// which does not end before it), or count a load's `elements` that a response delivered once the ready latency after
+// it ran out.
 struct DueAction {
   enum Kind { WakeBar, LoadReady, StoreDrained, Delivered } kind;
   std::shared_ptr<Instruction> inst;
   int64_t elements = 0;
+  KernelProgress* kernel = nullptr;
 };
 
 // A thread of the DMA engine: it sends the DMAs it was issued one at a time, in the order they issued.

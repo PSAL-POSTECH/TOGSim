@@ -226,8 +226,8 @@ void Simulator::check_frozen() {
   }
 }
 
-// Runs until nothing is left to do, then hands back what the cores finished in the last cycle, so that the kernel
-// it ends has ended before the caller (a DEVICE_SYNC, the end of the run) goes on.
+// Runs until nothing is left to do, then hands back what the cores finished in the last cycle and ends the kernel whose
+// last store's latency ran out in it, so that it has ended before the caller (a DEVICE_SYNC, the end of the run) goes on.
 void Simulator::cycle() {
   while (running() || _core_cycles < 1) {
     set_cycle_mask();
@@ -245,8 +245,10 @@ void Simulator::cycle() {
 
     check_frozen();   // spad-too-small guard (errors out if wedged)
   }
-  for (int core_id = 0; core_id < _n_cores; core_id++)
+  for (int core_id = 0; core_id < _n_cores; core_id++) {
     while (return_finished_tile(core_id)) {}
+    get_partition_scheduler(core_id)->refresh_status();
+  }
 }
 
 bool Simulator::running() {

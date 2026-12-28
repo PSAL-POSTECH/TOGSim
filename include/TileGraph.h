@@ -8,11 +8,13 @@
 #include "Tile.h"
 #include "IntervalTree.h"
 
-// What a kernel still has in flight: work-items handed to a core and not finished, and writes of its stores that
-// have not yet left the interconnect into a memory partition (mem_fetch::count_until_delivered).
+// What a kernel still has in flight: work-items handed to a core and not finished, writes of its stores that have not
+// yet left the interconnect into a memory partition (mem_fetch::count_until_delivered), and stores whose requests are
+// out and whose ready latency (dma_store_ready_cycles) is still running.
 struct KernelProgress {
   int64_t tiles = 0;
   int64_t writes = 0;
+  int64_t stores = 0;
 };
 
 class TileSubGraph {

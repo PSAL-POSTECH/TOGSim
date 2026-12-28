@@ -65,10 +65,12 @@ bool TileGraph::refill() {
   return true;
 }
 
-// A kernel ends once every work-item has been handed out and finished, and every write of its stores has left the
-// interconnect into a memory partition: the next kernel of its stream reads what it wrote.
+// A kernel ends once every work-item has been handed out and finished, every write of its stores has left the
+// interconnect into a memory partition, and every store's ready latency has run out, as an op of a v6e program waits
+// for its stores before it ends: the next kernel of its stream reads what it wrote.
 bool TileGraph::is_finished() {
-  if (!_subgraph_vec.empty() || (_pull && !_exhausted) || _progress->tiles || _progress->writes)
+  if (!_subgraph_vec.empty() || (_pull && !_exhausted) || _progress->tiles || _progress->writes ||
+      _progress->stores)
     return false;
   for (const auto& core_pair: _cpu_graph_map)
     for (const auto& tile_pair: core_pair.second)

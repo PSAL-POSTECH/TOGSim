@@ -32,8 +32,9 @@ void Core::apply_due(const DueAction& a) {
       _dma_ready_pending--;
       _dma_finished_queue.push_back(a.inst);
       break;
-    case DueAction::StoreDrained:  // a store's ready latency ran out; only the core's end waited for it
+    case DueAction::StoreDrained:  // a store's ready latency ran out; only its kernel's end waited for it
       _dma_ready_pending--;
+      a.kernel->stores--;
       break;
   }
 }
@@ -198,12 +199,14 @@ void Core::finish_dma(DmaThread& thread) {
   std::shared_ptr<Instruction> finished_inst = std::move(thread.dma.get_current_inst());
   if (finished_inst->is_dma_write()) {
     /* Only DMA write operation is finished! A store is asynchronous: its work-item goes on (and its
-       dispatch slot frees) once the requests are out, and its ready latency only keeps the core running,
-       so it shows at the run's end, not between work-items or kernels. */
+       dispatch slot frees) once the requests are out, and its ready latency only holds its kernel's end,
+       so it shows between kernels, not between work-items. */
     if (_config.dma_store_ready_cycles) {
+      KernelProgress& kernel = static_cast<Tile*>(finished_inst->get_owner())->get_owner()->progress();
       _dma_ready_pending++;
+      kernel.stores++;
       _due_events.emplace(_core_cycle + _config.dma_store_ready_cycles,
-                          DueAction{DueAction::StoreDrained, nullptr});
+                          DueAction{DueAction::StoreDrained, nullptr, 0, &kernel});
     }
     finish_instruction(finished_inst);
   } else if (finished_inst->is_dma_read()) {
