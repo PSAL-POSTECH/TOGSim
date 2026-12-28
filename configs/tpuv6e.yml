@@ -22,7 +22,11 @@ dma_store_ready_cycles: 808
 vpu_num_lanes: 128
 vpu_spad_size_kb_per_lane: 1024
 
-isa: [m, a, f, d, c, v, zvfh, zvfbfmin, zvl256b, pytorchsim_tpuv6e, spad-vector-memory]
+# zvfbfwma, with zfbfmin and zvfbfmin, which it requires, is RISC-V's vfwmaccbf16: a product of two bfloat16 added to an
+# f32. One v6e multiplies and adds a register of 2,048 bfloat16 in two vector slots, 0.500 cycles at four a cycle
+# (tpu-perf-archive runs/v6e/hw/vector_slots/2026-12-28_pallas); vfwmaccbf16 takes two for the same 2,048, one a
+# register of f32.
+isa: [m, a, f, d, c, v, zvfh, zfbfmin, zvfbfmin, zvfbfwma, zvl256b, pytorchsim_tpuv6e, spad-vector-memory]
 # The MXU's delay line, tpu_mxu_delay_cycles 187 in place of the model's 511 (width + depth - 1): on one v6e a
 # dependent chain x = dot(x, W), x 8x128 f32, W 128x128, takes 195.8 cycles a step (tpu-perf-archive
 # runs/v6e/mxu_chain/2026-10-19_pallas_mirror, 111.8 ns a step at 1751 MHz). The same chain on libtpuv6e.so, 8 rows
