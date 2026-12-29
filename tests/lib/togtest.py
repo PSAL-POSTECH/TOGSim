@@ -21,7 +21,7 @@ SCHEDULED = re.compile(r"TILE_SCHEDULED *\] spad=(\d+) max_dispatch=(\d+)")
 CORE_LINE = re.compile(r"\[(\d+)\]\[Core (\d+)\]\[(TILE_SCHEDULED) *\] (.*)$", re.M)
 SAID = re.compile(r"^(?:\[[^\]]*\] \[(?:error|critical)\] |\s*what\(\):\s*)(.*)$|^(togsim(?:\.hpp)?: .*)$", re.M)
 WARNED = re.compile(r"^\[[^\]]*\] \[warning\] (.*)$", re.M)
-VERSION, ENCODED_VERSION = "2.4.0", 0x20400
+VERSION, ENCODED_VERSION = "2.5.0", 0x20500
 PROGRAMS_MAGIC, RECORD_MAGIC = 0x50415354, 0x41525354
 _built, _locks, _guard = {}, {}, threading.Lock()
 
@@ -265,7 +265,7 @@ class Ctx:
         the DRAM / BookSim2 paths made absolute, and no DMA hold or ready wait unless `keys` states one."""
         src = REPO / "configs" / base
         lines, left = [], dict(dma_load_latency_cycles=0, dma_store_latency_cycles=0, dma_load_ready_cycles=0,
-                                 dma_store_ready_cycles=0) | keys
+                                 dma_store_ready_cycles=0, dma_scalar_ready_cycles=0) | keys
         for line in src.read_text().splitlines():
             m = re.match(r"([A-Za-z_]\w*):\s*(.*)$", line)
             if m and m[1] in left and left[m[1]] is None:

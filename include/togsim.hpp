@@ -369,6 +369,23 @@ struct Store {
 };
 inline void store(Item& w, const Store& s) { dma_(w, TOGSIM_DMA_STORE, s.dst, 0); }
 
+// The memories of a core: the spad, and the one its scalar instructions read.
+enum Memory : int32_t { SCRATCHPAD, SCALAR };
+
+// `bytes` moved between two memories of the core, added to `sem` as they arrive. As a load, it takes its turn in the
+// DMA engine and does not hold the work-item. The core has one such path: SCRATCHPAD to SCALAR.
+struct Transfer {
+  Memory from;
+  Memory to;
+  int64_t bytes;
+  Semaphore sem;
+};
+inline void transfer(Item& w, const Transfer& t) {
+  if (t.from != SCRATCHPAD || t.to != SCALAR) fail_("a transfer is from SCRATCHPAD to SCALAR");
+  Ops_::add(w, t.sem, t.bytes);
+  togsim_dma_lanes(Ops_::ctx(w), TOGSIM_DMA_SCALAR, -1, 0, 1, &t.bytes, nullptr, 8, Ops_::id(t.sem), nullptr, 0, -1);
+}
+
 // Holds the work-item's next call until `sem` counts `bytes`, then takes `consume` from it. `bytes` defaults to every
 // byte loaded on `sem` and not yet consumed (the full wait: every load on `sem` so far has arrived), `consume` to
 // `bytes`; later loads may add to `sem` again. TOGSim does not know what a call reads: a call that uses loaded data
@@ -550,6 +567,9 @@ void dispatch(Kernel& k, const Keyed<args_of_<F>>& d) {
     dispatch_<F, args_of_<F>>(k, &d.args, true, d.key.value, d.spad.bytes_per_lane);
   }
 }
+
+// Every work-item dispatched before it ends, as at a kernel's end, before one dispatched after it starts.
+inline void barrier(Kernel& k) { togsim_dispatch_barrier(Ops_::ctx(k)); }
 
 using EntryFn_ = void (*)(EmitCtx*, int64_t*, int32_t);
 EntryFn_ entry_ = nullptr;

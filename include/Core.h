@@ -107,6 +107,7 @@ class Core {
   void process_due_events();   // drain _due_events due this cycle
   void start_dma(DmaThread& thread, std::shared_ptr<Instruction> inst, uint32_t latency);
   void finish_dma(DmaThread& thread);
+  void send_scalar_transfer(std::shared_ptr<Instruction> inst);
   void advance(DmaThread& thread);
   DmaThread* grant_dma_thread();
   void apply_due(const DueAction& a);

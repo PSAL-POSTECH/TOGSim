@@ -18,6 +18,12 @@ dma_load_ready_cycles: 890
 #   ready 808 = 24 + 784, the two keys before: one store is unchanged (814 cycles here, 465 ns; the table 462 ns)
 dma_store_latency_cycles: 0
 dma_store_ready_cycles: 808
+# A transfer's from the spad to the scalar memory, from the device traces of tpu-perf-archive
+# runs/v6e/kernel/dsv4_attention/2026-12-23_pallas: of the six ops there whose program is one dma.vmem_to_smem of 512
+# bytes and the wait for it, the median of the cycles past the program's own bundles. Other sizes, and several in
+# flight together, are not measured: the time here does not grow with the bytes, and transfers in flight together pay
+# it once, as loads do.
+dma_scalar_ready_cycles: 630
 
 vpu_num_lanes: 128
 vpu_spad_size_kb_per_lane: 1024

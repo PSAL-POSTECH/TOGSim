@@ -180,9 +180,25 @@ void Core::advance(DmaThread& thread) {
   if (!thread.dma.is_finished()) return;
   if (!thread.dma.empty()) finish_dma(thread);
   if (thread.issued.empty()) return;
-  const bool load = thread.issued.front()->is_dma_read();
-  start_dma(thread, thread.issued.front(), load ? _config.dma_load_latency : _config.dma_store_latency);
+  std::shared_ptr<Instruction> next = std::move(thread.issued.front());
   thread.issued.pop();
+  if (next->is_scalar_transfer()) return send_scalar_transfer(std::move(next));
+  const uint32_t latency = next->is_dma_read() ? _config.dma_load_latency : _config.dma_store_latency;
+  start_dma(thread, std::move(next), latency);
+}
+
+// A transfer to the scalar memory has no request to send: it takes the engine this cycle, and its bytes count on its
+// semaphore dma_scalar_ready_cycles later, waited and not held as a load's ready latency.
+void Core::send_scalar_transfer(std::shared_ptr<Instruction> inst) {
+  int64_t elements = 1;
+  for (size_t extent : inst->get_tile_size()) elements *= (int64_t)extent;
+  finish_instruction(inst);
+  if (_config.dma_scalar_ready_cycles) {
+    _dma_ready_pending++;
+    _due_events.emplace(_core_cycle + _config.dma_scalar_ready_cycles,
+                        DueAction{DueAction::Delivered, std::move(inst), elements});
+  } else
+    _delivered.push_back({std::move(inst), elements});
 }
 
 // The thread that sends requests this cycle: the first that has some, null when none does. So an asynchronous kernel's
@@ -198,8 +214,8 @@ void Core::finish_dma(DmaThread& thread) {
   std::shared_ptr<Instruction> finished_inst = std::move(thread.dma.get_current_inst());
   if (finished_inst->is_dma_write()) {
     /* Only DMA write operation is finished! A store is asynchronous: its work-item goes on (and its
-       dispatch slot frees) once the requests are out, and its ready latency only holds its kernel's end,
-       so it shows between kernels, not between work-items. */
+       dispatch slot frees) once the requests are out, and its ready latency only holds its kernel's end
+       or the barrier behind it, so it shows between kernels, not between the work-items beside it. */
     if (_config.dma_store_ready_cycles) {
       KernelProgress& kernel = static_cast<Tile*>(finished_inst->get_owner())->get_owner()->progress();
       _dma_ready_pending++;
@@ -233,6 +249,7 @@ bool Core::issue_head(Tile& tile) {
     std::shared_ptr<Instruction>& inst = program[tile.pc];
 
     switch (inst->get_opcode()) {
+      case Opcode::MOVSCALAR:
       case Opcode::MOVIN:
         if (core_trace_log::trace_enabled()) core_trace_log::trace_instruction_line(_core_cycle,
                                                  _id,
@@ -472,6 +489,7 @@ void Core::print_stats() {
     auto inst = _stat_inst_count.at(i);
     auto skipped = _stat_tot_skipped_inst.at(i);
     auto name = opcode_to_string(opcode);
+    if (opcode == Opcode::MOVSCALAR && !inst) continue;   // listed only where there is one
 
     if (skipped)
       spdlog::info("Core [{}] : {:8} inst_count: {}, skipped inst_count: {}", _id, name, inst, skipped);

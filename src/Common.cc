@@ -198,6 +198,8 @@ SimulationConfig initialize_config(const YAML::Node& yaml,
     parsed_config.dma_load_ready_cycles = config["dma_load_ready_cycles"].as<uint32_t>();
   if (config["dma_store_ready_cycles"])
     parsed_config.dma_store_ready_cycles = config["dma_store_ready_cycles"].as<uint32_t>();
+  if (config["dma_scalar_ready_cycles"])
+    parsed_config.dma_scalar_ready_cycles = config["dma_scalar_ready_cycles"].as<uint32_t>();
 
   if (config["tog_tensor_tile"])
     parsed_config.tog_tensor_tile = config["tog_tensor_tile"].as<std::vector<uint64_t>>();

@@ -51,9 +51,13 @@ class TileGraph {
   // On-demand construction: `_pull` materializes the NEXT dispatch tile, or returns
   // nullptr once the TOG is exhausted. allocate_subgraph calls it only when a
   // core needs work, so peak memory is O(tiles in flight), not O(dispatches).
-  void set_tile_source(std::function<std::shared_ptr<TileSubGraph>()> pull) {
+  // `at_barrier` says whether the next one waits for those pulled before it to end, as a kernel ends.
+  void set_tile_source(std::function<std::shared_ptr<TileSubGraph>()> pull, std::function<bool()> at_barrier) {
     _pull = std::move(pull);
+    _at_barrier = std::move(at_barrier);
   }
+  // `passed` is called as the dispatches behind a barrier may start: what the scheduler calls at a kernel's end.
+  void set_barrier_passed(std::function<void()> passed) { _barrier_passed = std::move(passed); }
 
   bool empty(int core_id) {
     if (_pull && !_exhausted) return false;    // more tiles can still be made
@@ -73,6 +77,7 @@ class TileGraph {
     return true;
   }
   bool is_finished();
+  bool drained();
   KernelProgress& progress() { return *_progress; }
   const std::shared_ptr<Tile> peek_tile(int core_id, int slot_id);
   std::shared_ptr<Tile> get_tile(int core_id, int slot_id);
@@ -150,6 +155,8 @@ class TileGraph {
  private:
   int _vec_index=0;
   std::function<std::shared_ptr<TileSubGraph>()> _pull;   // empty -> legacy
+  std::function<bool()> _at_barrier;   // see set_tile_source
+  std::function<void()> _barrier_passed;
   bool _exhausted = false;
   bool refill();
   std::string _path;

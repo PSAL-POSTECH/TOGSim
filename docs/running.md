@@ -135,7 +135,7 @@ line. The final statistics of the hello TOG on tpuv6e (the third run of `example
   all work was done. Divide by `core_freq_mhz` for microseconds. It is the last line of a
   `--tog_so` log; a session prints one more line after it, `Wall-clock time for simulation`. A
   `--tog_so` run also prints the same number earlier, as `[TOGSim] Total cycles`.
-- **`Instructions count`** is what each core ran: loads, stores, computes, barriers. A compute of
+- **`Instructions count`** is what each core ran: loads, stores, transfers, computes, barriers. A compute of
   zero cycles is not counted; it is reported as `skipped inst_count`.
 - **`<unit> utilization(%)`**: one line per unit of the unit table. 128 rows at 1 per cycle are 128
   active cycles of 2436, or 5.25%. With more than one core each core prints its block, and a
@@ -185,7 +185,7 @@ build/bin/Simulator --config configs/tpuv6e.yml \
 | `DRAM_NUMA`, `L2CACHE_STAT` | Where a DMA goes: its DRAM partition, and (with the L2 data cache) whether its address is cacheable. |
 
 `INST_ID` numbers instructions in the order TOGSim created them. The opcodes are `MOVIN`,
-`MOVOUT`, `COMP` and `MEMORY_BAR`. [docs/output-lines.md](output-lines.md) explains every
+`MOVOUT`, `MOVSCALAR`, `COMP` and `MEMORY_BAR`. [docs/output-lines.md](output-lines.md) explains every
 field of a trace line, the periodic and DRAM statistics, why a log is long, and which lines a
 script may rely on.
 

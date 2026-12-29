@@ -35,7 +35,9 @@ void warn_once(const std::string& line) {
 
 // `uniq` is a per-DMA-record tag key, unique within its work-item, that names the DMA in the trace.
 std::shared_ptr<Instruction> make_dma(const togsim::TraceRec& t, int64_t uniq) {
-  Opcode op = (t.dir == 1) ? Opcode::MOVOUT : Opcode::MOVIN;
+  const Opcode op = t.dir == TOGSIM_DMA_STORE    ? Opcode::MOVOUT
+                    : t.dir == TOGSIM_DMA_SCALAR ? Opcode::MOVSCALAR
+                                                 : Opcode::MOVIN;
   std::vector<size_t> tile_size(t.dims.begin(), t.dims.end());
   std::vector<int> tile_stride(t.strides.begin(), t.strides.end());
   std::vector<int64_t> tag_idx{0};
@@ -147,7 +149,8 @@ struct BuildState {
         if (t.kind == TraceRec::DMA && std::any_of(t.dims.begin(), t.dims.end(), [](int64_t d) { return d <= 0; }))
           throw std::runtime_error(fmt::format(
               "[TOGSim] TOG {}: work-item {} (key {}) DMA {}, a {} of arg_id {}, has dims [{}]: a DMA moves at least "
-              "one element on every dim", so_path, i, tog.item_key(i), dma, t.dir == 1 ? "store" : "load", t.arg_id,
+              "one element on every dim", so_path, i, tog.item_key(i), dma,
+              t.dir == TOGSIM_DMA_STORE ? "store" : t.dir == TOGSIM_DMA_SCALAR ? "scalar transfer" : "load", t.arg_id,
               fmt::join(t.dims, ", ")));
         if (t.kind == TraceRec::DMA) dma++;
         if (t.kind == TraceRec::COMPUTE && t.tile_id >= tog.num_tile_ids())
@@ -164,7 +167,8 @@ struct BuildState {
             throw std::runtime_error(fmt::format("[TOGSim] TOG {}: work-item {} (key {}) computes tile id {}, {}",
                                                  so_path, i, tog.item_key(i), t.tile_id, over));
         }
-        if (t.kind == TraceRec::DMA && (t.arg_id < 0 || t.arg_id >= n_tensors)) stray_args.insert(t.arg_id);
+        if (t.kind == TraceRec::DMA && t.dir != TOGSIM_DMA_SCALAR && (t.arg_id < 0 || t.arg_id >= n_tensors))
+          stray_args.insert(t.arg_id);
       }
     }
     if (!unitless.empty())
@@ -238,7 +242,7 @@ struct BuildState {
       inst->set_tile_group(cur_tile_group);
       if (t.arg_id >= 0 && (size_t)t.arg_id < tilings.size()) inst->set_tensor_tiling(tilings[t.arg_id]);
       tile->append_instuction(inst);
-      if (t.dir != 1) {                                  // LOAD
+      if (t.dir != TOGSIM_DMA_STORE) {                   // LOAD, or a transfer to the scalar memory
         Sem& sem = sems[t.sem];
         inst->set_semaphore(sem.count);
         sem.held += togsim_bytes((int64_t)rec_numel(t), t.elem_bits);
@@ -312,6 +316,7 @@ std::unique_ptr<TileGraph> tog_to_tilegraph(
   // to each subgraph, and DMA::is_cacheable dereferences it, so it must be a
   // valid (if empty) IntervalTree rather than null.
   tg->init_cache_plan({});
-  tg->set_tile_source([S]() { return S->build_one_tile(); });
+  tg->set_tile_source([S]() { return S->build_one_tile(); },
+                      [S]() { return S->next < S->tog.num_items() && S->tog.item_at_barrier(S->next); });
   return tg;
 }

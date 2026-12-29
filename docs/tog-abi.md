@@ -1,6 +1,6 @@
 # The TOG ABI
 
-`include/togsim_runtime.h`, the C ABI of TOGSim 2.4.0 (`TOGSIM_VERSION`), is what TOGSim loads;
+`include/togsim_runtime.h`, the C ABI of TOGSim 2.5.0 (`TOGSIM_VERSION`), is what TOGSim loads;
 [togsim.hpp](tog-api.md) lowers every call to it. This page says what the calls model, the semaphore
 and scratchpad rules, the files and tables, and the refusals.
 
@@ -117,6 +117,14 @@ cycles a word, and stores of bf16 over 24 lanes do too (tpu-perf-archive
 time is not the HBM's: whole words at that rate would be 1690 GB/s, above the 1640 it gives. Which part of the chip
 between the HBM and the spad spends it is not known.
 
+### The scalar memory
+
+A DMA of `dir` `TOGSIM_DMA_SCALAR` (`MOVSCALAR` in the log) moves the bytes of its elements from the spad to the memory the
+core's scalar instructions read, which cannot read the spad. It names no tensor (`arg_id` -1, `offset` 0, null `strides`) and
+sends DRAM no request. It takes its turn among the DMAs of its thread of the engine, one cycle, and its bytes count on its
+semaphore `dma_scalar_ready_cycles` later; that wait does not hold the engine, so transfers in flight together pay it once.
+The time does not grow with the bytes: the v6e's was measured for one transfer of 512.
+
 ## Computes
 
 `togsim_compute(ctx, tile_id)` is one compute of the cycle table's row `tile_id`. It blocks its
@@ -152,6 +160,21 @@ A **partial wait** (fewer bytes than the full wait) finishes once that many byte
 whichever loads on the semaphore. A semaphore that is never waited is not refused: its loads run,
 and a `[warning]` line says so once per TOG and semaphore id.
 
+## Barriers between dispatches
+
+Work-items run in parallel: a core takes the next while another is in flight, and nothing orders the two.
+`togsim_dispatch_barrier(ctx)` between two dispatches does: a work-item dispatched after it starts only when
+every one dispatched before it has ended and their stores are done as at the end of a kernel (the last write
+has left the interconnect into a memory partition, `dma_store_ready_cycles` have passed), and no load behind it
+enters the DRAM model before those writes are acked. A kernel whose programs all need something done once first
+does it in a work-item of its own, with a barrier behind it:
+
+```text
+    dispatch<&Tog::prologue>(k, {.spad = 0});
+    barrier(k);
+    for (int64_t i = 0; i < n; ++i) dispatch<&Tog::program>(k, {.spad = SPAD, .args = {i}});
+```
+
 ## The scratchpad
 
 TOGSim does not model what the scratchpad holds: no call names a place in it, and no instruction
@@ -184,8 +207,8 @@ directory that holds exactly:
 
 | File | Format (native little-endian) |
 |---|---|
-| `programs.bin` | `u32 magic 0x50415354` (`TSAP`), `u32 version` (`TOGSIM_VERSION`, 0x20400), `u64 n`, then `n` `u64` keys, ascending: the programs that ran. |
-| `attr_<key>_<id>.bin` | `u32 magic 0x41525354` (`TSRA`), `u32 version` (`TOGSIM_VERSION`, 0x20400), `i32 id`, `i32 rank`, `u64 key`, `i64 extents[rank]`, then `i64 values[product of extents]`, row-major. `<key>` and `<id>` are decimal, with no sign and no leading zero. |
+| `programs.bin` | `u32 magic 0x50415354` (`TSAP`), `u32 version` (`TOGSIM_VERSION`, 0x20500), `u64 n`, then `n` `u64` keys, ascending: the programs that ran. |
+| `attr_<key>_<id>.bin` | `u32 magic 0x41525354` (`TSRA`), `u32 version` (`TOGSIM_VERSION`, 0x20500), `i32 id`, `i32 rank`, `u64 key`, `i64 extents[rank]`, then `i64 values[product of extents]`, row-major. `<key>` and `<id>` are decimal, with no sign and no leading zero. |
 
 A record of extent 0 is present and holds no value: 0 trips is not a missing record. A record no
 body reads is allowed (a branch the functional run did not take is not taken in the TOG either).
@@ -210,7 +233,7 @@ the `LAUNCH_KERNEL`.
 | E1 | `it declares <n> runtime attribute(s) and was launched with no attribute_path` | No path, or `-`, for a TOG with attributes. |
 | E2 | `attribute_path <dir> does not open` | The path is no directory. |
 | E3 | `<dir> has no programs.bin: the functional run recorded no program` | |
-| E4 | `<file>: not a runtime attribute file`, `<file> was recorded at version 1.1.0, TOGSim is version 2.4.0` | Another magic or a file shorter than its header; or a version TOGSim does not accept ([the rule](compatibility.md#version-numbers)), here a file recorded at 1.x: record it again. |
+| E4 | `<file>: not a runtime attribute file`, `<file> was recorded at version 1.1.0, TOGSim is version 2.5.0` | Another magic or a file shorter than its header; or a version TOGSim does not accept ([the rule](compatibility.md#version-numbers)), here a file recorded at 1.x: record it again. |
 | E5 | `work-item key <k> was dispatched and <dir>/programs.bin does not list it`, `<dir>/programs.bin lists key <k>, which no work-item was dispatched under`, `<dir>/programs.bin lists key <k> out of ascending order or twice` | The keys the run recorded are not the keys the TOG dispatches. |
 | E6 | `<file> holds key <k> id <i>` | Its header names another record than its name. |
 | E7 | `<file> records attribute <i>, which the TOG does not declare` | |
@@ -355,7 +378,7 @@ checks and a DMA with a dim of 0 or less:
 
 | Message contains | Cause |
 |---|---|
-| `togsim: refusing TOG <so>: it was built against version 1.1.0, TOGSim is version 2.4.0; rebuild the TOG` | The TOG's `togsim_abi_version` is a version TOGSim does not accept (another MAJOR, a newer MINOR, 2.0.0, whose C ABI carried buffer ids, or 2.1.0, whose attribute table was an array), or (`... built against TOG ABI 16 ...`) an integer ABI of before 1.0.0: it was compiled against another version of the header. |
+| `togsim: refusing TOG <so>: it was built against version 1.1.0, TOGSim is version 2.5.0; rebuild the TOG` | The TOG's `togsim_abi_version` is a version TOGSim does not accept (another MAJOR, a newer MINOR, 2.0.0, whose C ABI carried buffer ids, or 2.1.0, whose attribute table was an array), or (`... built against TOG ABI 16 ...`) an integer ABI of before 1.0.0: it was compiled against another version of the header. |
 | `[TOGSim] wait never reached: work-item <n> (key <k>) sem <s> waits for <b> bytes, and the loads before it add <h> that no wait consumed` | The wait asks for more than its semaphore can count: it would hold its work-item forever. |
 | `[TOGSim] wait out of range: work-item <n> (key <k>) sem <s> waits for <b> bytes and consumes <c>: ...` | A wait for 0 bytes or fewer, or a `consume` below 0 or above `bytes`. |
 | `[TOGSim] semaphore not 0 at the end: work-item <n> (key <k>) sem <s> holds <b> bytes its waits did not consume when the work-item ends` | A semaphore the work-item waited holds bytes when it returns: a load after its last wait, or a wait that consumed less than it waited for. |

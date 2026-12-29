@@ -23,6 +23,9 @@ std::string format_dma_inst_issued_detail(Instruction& inst) {
         inst.has_element_offsets(),
         format_tag_key_list_hex(inst.get_tag_id()));
   }
+  if (inst.is_scalar_transfer())
+    return fmt::format("addr_name={} size=[{}] elem_bits={} tile={}", inst.get_addr_name(), fmt::join(ts, ","),
+                       inst.get_elem_bits(), inst.get_tile_group());
   uint64_t tag_hex = 0;
   const auto& tidx = inst.get_tag_idx_list();
   if (!tidx.empty()) {
@@ -71,7 +74,7 @@ std::string format_instruction_detail_line(Instruction& inst) {
                        fmt::join(inst.get_tag_stride_list(), ","),
                        inst.get_tile_group());
   }
-  if (op == Opcode::MOVOUT) {
+  if (op == Opcode::MOVOUT || op == Opcode::MOVSCALAR) {
     return fmt::format("{} (addr_name={} tile={})", opname, inst.get_addr_name(), inst.get_tile_group());
   }
   if (op == Opcode::MEMORY_BAR) {
