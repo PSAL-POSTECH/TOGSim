@@ -18,7 +18,8 @@ what changing one does; this page is the full list.
 | `core_freq_mhz` | yes | | The core clock. `Total execution cycles` counts cycles of this clock. |
 | `core_stats_print_period_cycles` | yes | | Print a `Core stat` block every this many core cycles; 0 prints none. |
 | `core_type` | no | all `ws_mesh` | A list with one entry per core. `ws_mesh` is the only type. |
-| `vpu_num_lanes` | no | | The lanes of a core. Read by the frontend (as `SA`); TOGSim only checks `core_spad_size_kb` against it. |
+| `vpu_num_lanes` | no | | The lanes of a core. Read by the frontend (as `SA`); TOGSim checks `core_spad_size_kb` against it, and takes a word of the spad (`vpu_spad_word_bytes_per_lane`) from that many lanes. |
+| `vpu_spad_word_bytes_per_lane` | no | | The bytes of one lane in a word of the spad. With it, a DMA that states its lane axis holds the DMA engine for the [words it fills or empties](tog-abi.md#what-a-dma-costs), each one whole; without it, every DMA for its DRAM requests alone. It needs `vpu_num_lanes`, and either at 0 aborts. |
 | `vpu_spad_size_kb_per_lane` | no | | The scratchpad of one lane, in KB, what a dispatch's [`.spad`](tog-abi.md#the-scratchpad) (bytes per lane) is measured against: a dispatch that states more is refused, and a core keeps two work-items in flight only when twice the `.spad` fits. Without it (or at 0) the spad is unlimited. |
 | `core_spad_size_kb` | no | | The scratchpad of one core, in KB. It may only restate `vpu_spad_size_kb_per_lane` x `vpu_num_lanes`: another value aborts, and so does `core_spad_size_kb` without `vpu_spad_size_kb_per_lane`, since a dispatch states its spad per lane. |
 | `dma_load_latency_cycles` | no | 0 | Core cycles the DMA engine holds a load before its first request. The engine sends one DMA at a time, so the loads pay it one after another. |
@@ -57,7 +58,7 @@ what changing one does; this page is the full list.
 | `icnt_freq_mhz` | yes | | The interconnect clock. |
 | `icnt_latency_cycles` | with `simple`: set it | none | Cycles a request spends in the interconnect. |
 | `booksim_config_path` | with `booksim2` | | The BookSim2 file. A relative path is relative to the directory of the config file. |
-| `icnt_injection_ports_per_core` | no | 1 | How many DRAM requests a core can send per cycle. |
+| `icnt_injection_ports_per_core` | no | 1 | How many DRAM requests a core can send per cycle, and so the bytes a cycle a DMA's [spad words](tog-abi.md#what-a-dma-costs) take. |
 | `icnt_stats_print_period_cycles` | no | 0 | Print interconnect statistics every this many cycles; 0 prints none. |
 
 ## Partitions

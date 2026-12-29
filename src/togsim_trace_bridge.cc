@@ -46,6 +46,7 @@ std::shared_ptr<Instruction> make_dma(const togsim::TraceRec& t, int64_t uniq) {
       /*accum_tag_idx_list=*/std::vector<int64_t>{});
   inst->set_addr_bit(t.addr_bit);
   inst->set_element_offsets(t.element_offsets);
+  inst->set_lane_dim(t.lane_dim);
   inst->set_addr_name("tag" + std::to_string(uniq), uniq);
   inst->prepare_tag_key();
   return inst;

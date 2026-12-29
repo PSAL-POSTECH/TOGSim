@@ -1,6 +1,6 @@
 # The TOG ABI
 
-`include/togsim_runtime.h`, the C ABI of TOGSim 2.3.0 (`TOGSIM_VERSION`), is what TOGSim loads;
+`include/togsim_runtime.h`, the C ABI of TOGSim 2.4.0 (`TOGSIM_VERSION`), is what TOGSim loads;
 [togsim.hpp](tog-api.md) lowers every call to it. This page says what the calls model, the semaphore
 and scratchpad rules, the files and tables, and the refusals.
 
@@ -65,6 +65,7 @@ void togsim_dma(EmitCtx* ctx, int32_t dir, int32_t arg_id,
                 const int64_t* strides, int32_t elem_bits,
                 uint64_t sem,
                 const int64_t* element_offsets, int64_t n_offsets);
+void togsim_dma_lanes(/* the arguments of togsim_dma */, int32_t lane_dim);
 ```
 
 A DMA's `offset` is **in elements**: an element `s` elements past it (by `strides`, plus its element
@@ -77,7 +78,13 @@ element of the tile, row-major over `dims`, and `n_offsets` is the tile's elemen
 row `r`, column `c` of a matrix with `W` columns has `offset = r * W + c`, `dims = {T, T}` and
 `strides = {W, 1}`.
 
-**What a DMA costs.** A DMA is one DRAM request for every distinct request-sized block its
+`togsim_dma_lanes` is `togsim_dma` of a tile that also states its **lane axis**: the elements along dim `lane_dim` lie one
+on each lane of the spad, starting again at the first lane after the last, and each lane holds its elements packed. -1
+states none, as `togsim_dma` does; any other value that is no dim of the tile is refused.
+
+### What a DMA costs
+
+A DMA is one DRAM request for every distinct request-sized block its
 elements touch. A request is 32 bytes on every shipped config (the log's `[Config/DRAM]` line
 states it), so a 64 x 64 x 4-byte data tile is 512 requests. A core's DMA engine sends one
 DMA at a time, in the order they issued, at `icnt_injection_ports_per_core` requests per cycle
@@ -91,6 +98,24 @@ The engine holds each DMA `dma_load_latency_cycles` (a load) or `dma_store_laten
 store) before its first request, so the DMAs pay it one after another.
 `dma_load_ready_cycles` does not hold the engine: it goes on to the next DMA, so loads in flight
 together wait theirs at the same time.
+
+**Whole spad words.** The requests a cycle are a width in bytes, 32 x 32 = 1024 on tpuv6e. A DMA that states its lane axis,
+on a machine that states the width of a spad word (`vpu_spad_word_bytes_per_lane` x `vpu_num_lanes`, 4 x 128 = 512 bytes on
+tpuv6e), takes that width for every word it fills or empties, a word it fills in part like a full one, and sends its
+requests evenly over that time. Its words are
+
+    ceil(e x elem_bits / 8 / vpu_spad_word_bytes_per_lane),   e = ceil(dims[lane_dim] / vpu_num_lanes) x the other dims
+
+(`e`: the elements of its fullest lane), so 1024 f32 on each of 24 lanes are 1024 words and hold the engine 512 cycles,
+as 1024 on each of all 128 lanes do, where their 3072 requests alone would hold it 96. A DMA whose requests hold more bytes than its words
+(elements far apart in DRAM) is held by its requests, and so is every DMA where the lane axis or the word is not stated, every
+gather and scatter, and every DMA that repeats elements (a dim of stride 0): no measurement says what a word of those costs.
+
+On one v6e, loads of 8192 to 24576 words, bf16 over 8, 16, 24, 32, 48, 64 and 96 lanes and f32 over 24, all take 0.53
+cycles a word, and stores of bf16 over 24 lanes do too (tpu-perf-archive
+`runs/v6e/hw/dma/2026-12-29_pallas_fill_width`); the width above makes it 0.50, and the remaining 6% is not modeled. The
+time is not the HBM's: whole words at that rate would be 1690 GB/s, above the 1640 it gives. Which part of the chip
+between the HBM and the spad spends it is not known.
 
 ## Computes
 
@@ -159,8 +184,8 @@ directory that holds exactly:
 
 | File | Format (native little-endian) |
 |---|---|
-| `programs.bin` | `u32 magic 0x50415354` (`TSAP`), `u32 version` (`TOGSIM_VERSION`, 0x20300), `u64 n`, then `n` `u64` keys, ascending: the programs that ran. |
-| `attr_<key>_<id>.bin` | `u32 magic 0x41525354` (`TSRA`), `u32 version` (`TOGSIM_VERSION`, 0x20300), `i32 id`, `i32 rank`, `u64 key`, `i64 extents[rank]`, then `i64 values[product of extents]`, row-major. `<key>` and `<id>` are decimal, with no sign and no leading zero. |
+| `programs.bin` | `u32 magic 0x50415354` (`TSAP`), `u32 version` (`TOGSIM_VERSION`, 0x20400), `u64 n`, then `n` `u64` keys, ascending: the programs that ran. |
+| `attr_<key>_<id>.bin` | `u32 magic 0x41525354` (`TSRA`), `u32 version` (`TOGSIM_VERSION`, 0x20400), `i32 id`, `i32 rank`, `u64 key`, `i64 extents[rank]`, then `i64 values[product of extents]`, row-major. `<key>` and `<id>` are decimal, with no sign and no leading zero. |
 
 A record of extent 0 is present and holds no value: 0 trips is not a missing record. A record no
 body reads is allowed (a branch the functional run did not take is not taken in the TOG either).
@@ -168,7 +193,7 @@ body reads is allowed (a branch the functional run did not take is not taken in 
 not run.
 
 A gather or scatter is a DMA with `Desc.offsets`: its record holds each tile element's position
-([the formula](tog-api.md#where-a-dma-element-is)), and togsim.hpp passes `togsim_dma` every stride 0,
+([the formula](tog-api.md#where-a-dma-element-is)), and togsim.hpp passes `togsim_dma_lanes` every stride 0,
 and the tile's corner of the record's row `at` as `element_offsets`, row-major over `dims`.
 `tests/cycles/indirect_store_tog.cpp` and `tests/runtime_attribute/gather_tog.cpp` are worked
 examples.
@@ -185,7 +210,7 @@ the `LAUNCH_KERNEL`.
 | E1 | `it declares <n> runtime attribute(s) and was launched with no attribute_path` | No path, or `-`, for a TOG with attributes. |
 | E2 | `attribute_path <dir> does not open` | The path is no directory. |
 | E3 | `<dir> has no programs.bin: the functional run recorded no program` | |
-| E4 | `<file>: not a runtime attribute file`, `<file> was recorded at version 1.1.0, TOGSim is version 2.3.0` | Another magic or a file shorter than its header; or a version TOGSim does not accept ([the rule](compatibility.md#version-numbers)), here a file recorded at 1.x: record it again. |
+| E4 | `<file>: not a runtime attribute file`, `<file> was recorded at version 1.1.0, TOGSim is version 2.4.0` | Another magic or a file shorter than its header; or a version TOGSim does not accept ([the rule](compatibility.md#version-numbers)), here a file recorded at 1.x: record it again. |
 | E5 | `work-item key <k> was dispatched and <dir>/programs.bin does not list it`, `<dir>/programs.bin lists key <k>, which no work-item was dispatched under`, `<dir>/programs.bin lists key <k> out of ascending order or twice` | The keys the run recorded are not the keys the TOG dispatches. |
 | E6 | `<file> holds key <k> id <i>` | Its header names another record than its name. |
 | E7 | `<file> records attribute <i>, which the TOG does not declare` | |
@@ -330,7 +355,7 @@ checks and a DMA with a dim of 0 or less:
 
 | Message contains | Cause |
 |---|---|
-| `togsim: refusing TOG <so>: it was built against version 1.1.0, TOGSim is version 2.3.0; rebuild the TOG` | The TOG's `togsim_abi_version` is a version TOGSim does not accept (another MAJOR, a newer MINOR, 2.0.0, whose C ABI carried buffer ids, or 2.1.0, whose attribute table was an array), or (`... built against TOG ABI 16 ...`) an integer ABI of before 1.0.0: it was compiled against another version of the header. |
+| `togsim: refusing TOG <so>: it was built against version 1.1.0, TOGSim is version 2.4.0; rebuild the TOG` | The TOG's `togsim_abi_version` is a version TOGSim does not accept (another MAJOR, a newer MINOR, 2.0.0, whose C ABI carried buffer ids, or 2.1.0, whose attribute table was an array), or (`... built against TOG ABI 16 ...`) an integer ABI of before 1.0.0: it was compiled against another version of the header. |
 | `[TOGSim] wait never reached: work-item <n> (key <k>) sem <s> waits for <b> bytes, and the loads before it add <h> that no wait consumed` | The wait asks for more than its semaphore can count: it would hold its work-item forever. |
 | `[TOGSim] wait out of range: work-item <n> (key <k>) sem <s> waits for <b> bytes and consumes <c>: ...` | A wait for 0 bytes or fewer, or a `consume` below 0 or above `bytes`. |
 | `[TOGSim] semaphore not 0 at the end: work-item <n> (key <k>) sem <s> holds <b> bytes its waits did not consume when the work-item ends` | A semaphore the work-item waited holds bytes when it returns: a load after its last wait, or a wait that consumed less than it waited for. |

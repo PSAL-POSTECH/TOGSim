@@ -99,7 +99,9 @@ struct Offsets {
 // What a DMA moves: `dims` elements of kernel argument `ptr` (its line of tog_tensor_bytes.txt), of type `type`, from
 // `offset` elements into it. Exactly one of the two places them: `strides` (dense, one per dim: element i at
 // offset + sum_k strides_k * i_k) or `offsets` (indirect: element i at offset + V[at, e_E(i)], V the record of
-// `offsets->values`, E its last dims.n extents and e_E(i) i's row-major number over E).
+// `offsets->values`, E its last dims.n extents and e_E(i) i's row-major number over E). `lane_dim` is the dim whose
+// elements lie one on each lane of the spad, starting again at the first lane after the last: what the DMA engine needs
+// to count the spad words the tile takes (docs/tog-abi.md, "What a DMA costs"). Left out, it counts DRAM requests alone.
 struct Desc {
   int32_t ptr;
   Elem type;
@@ -107,6 +109,7 @@ struct Desc {
   Dims dims;
   Dims strides = Dims();
   std::optional<Offsets> offsets = {};
+  std::optional<int32_t> lane_dim = {};
 };
 
 // Compute node `id` of `count`: the tile id gem5 names its samples with, and how many there are. A compute takes
@@ -335,16 +338,13 @@ inline void dma_(Item& w, int32_t dir, const Desc& at, uint64_t sem) {
   if (!at.offsets && at.strides.n == 0) fail_("a DMA gives neither strides nor offsets");
   if (!at.offsets && at.strides.n != at.dims.n) fail_("a DMA gives another count of strides than of dims");
   if (at.type.bits < 8 || at.type.bits % 8) fail_("a DMA's descriptor has no byte-sized element type");
-  if (!at.offsets) {
-    togsim_dma(Ops_::ctx(w), dir, at.ptr, (uint64_t)at.offset, at.dims.n, at.dims.v, at.strides.v, at.type.bits,
-               sem, nullptr, 0);
-    return;
-  }
+  if (at.lane_dim && (*at.lane_dim < 0 || *at.lane_dim >= at.dims.n)) fail_("a DMA's lane dim is not one of its dims");
   // Indirect: every stride 0, each element's position its offset past `offset`.
-  const std::vector<int64_t> positions = positions_(w, at);
+  const std::vector<int64_t> positions = at.offsets ? positions_(w, at) : std::vector<int64_t>();
   const int64_t zeros[4] = {};
-  togsim_dma(Ops_::ctx(w), dir, at.ptr, (uint64_t)at.offset, at.dims.n, at.dims.v, zeros, at.type.bits, sem,
-             positions.data(), (int64_t)positions.size());
+  togsim_dma_lanes(Ops_::ctx(w), dir, at.ptr, (uint64_t)at.offset, at.dims.n, at.dims.v,
+                   at.offsets ? zeros : at.strides.v, at.type.bits, sem, at.offsets ? positions.data() : nullptr,
+                   (int64_t)positions.size(), at.lane_dim.value_or(-1));
 }
 
 // A new semaphore, at 0: load(w, {..., .sem = s}) adds its bytes to it, wait(w, {.sem = s}) waits for them.

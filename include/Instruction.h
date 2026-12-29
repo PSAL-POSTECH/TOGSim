@@ -66,6 +66,9 @@ class Instruction : public std::enable_shared_from_this<Instruction> {
   void set_tensor_tiling(std::shared_ptr<const TensorTiling> t) { _tiling = std::move(t); }
   // A gather or scatter: element e of the tile (row-major) also moves by offsets[e] elements.
   void set_element_offsets(std::vector<int64_t> offsets) { _element_offsets = std::move(offsets); }
+  // A DMA: the dim of its tile whose elements lie one on each lane, in turn (-1: its TOG states none).
+  void set_lane_dim(int32_t d) { _lane_dim = d; }
+  int32_t get_lane_dim() const { return _lane_dim; }
   // The bit of the base byte (dram_addr) the tile's first element starts at: 0 unless its elements are sub-byte.
   void set_addr_bit(int64_t bit) { _addr_bit = bit; }
   // The dram_req_size-aligned requests of the tile, each with how many of its elements it carries.
@@ -132,6 +135,7 @@ class Instruction : public std::enable_shared_from_this<Instruction> {
   int64_t _addr_id = 0;
   std::vector<int64_t> _element_offsets;   // empty = dense (see set_element_offsets)
   int64_t _addr_bit = 0;                    // see set_addr_bit
+  int32_t _lane_dim = -1;                   // see set_lane_dim
   std::shared_ptr<const TensorTiling> _tiling;   // null = row-major (see set_tensor_tiling)
   int _tile_group = -1;   // trace-only work-item id (see set_tile_group)
   int64_t _tile_id = -1;  // compute tile_id (see set_tile_id)
