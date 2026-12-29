@@ -16,6 +16,7 @@ void Scheduler::enqueue_graph(std::unique_ptr<TileGraph> tile_graph, bool blocki
                                            "join it before its kernel_id is launched again", kernel_id, _id));
     _async_ids.insert(kernel_id);
   }
+  tile_graph->set_barrier_passed(_kernel_ended);
   _queue.push_back({Command::Kind::Launch, kernel_id, std::move(tile_graph), blocking});
   refresh_status();
 }

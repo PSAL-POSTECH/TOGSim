@@ -31,7 +31,7 @@ class Dram {
   virtual void print_cache_stats() {};
   uint32_t get_channels_per_partition() { return _n_ch_per_partition; }
   new_addr_type partition_dram_address(new_addr_type raw_addr) const;
-  // A kernel ended, its writes all in the channels: a barrier enters every channel behind them.
+  // A kernel ended or passed a barrier, its writes all in the channels: a barrier enters every channel behind them.
   void push_barriers();
 
  protected:

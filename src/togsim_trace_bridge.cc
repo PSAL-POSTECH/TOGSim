@@ -312,6 +312,7 @@ std::unique_ptr<TileGraph> tog_to_tilegraph(
   // to each subgraph, and DMA::is_cacheable dereferences it, so it must be a
   // valid (if empty) IntervalTree rather than null.
   tg->init_cache_plan({});
-  tg->set_tile_source([S]() { return S->build_one_tile(); });
+  tg->set_tile_source([S]() { return S->build_one_tile(); },
+                      [S]() { return S->next < S->tog.num_items() && S->tog.item_at_barrier(S->next); });
   return tg;
 }

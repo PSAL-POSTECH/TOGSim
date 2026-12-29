@@ -13,7 +13,7 @@ extern "C" {
 // as TOGSIM_VERSION (TOGSim's TUs, TOGSIM_HOST, only declare it); MAJOR << 16 | MINOR << 8 | PATCH is at least
 // 0x10000, so it never equals the integer ABIs 1..17 of before, and LazyTog::open refuses those by name.
 #define TOGSIM_VERSION_MAJOR 2
-#define TOGSIM_VERSION_MINOR 4
+#define TOGSIM_VERSION_MINOR 5
 #define TOGSIM_VERSION_PATCH 0
 #define TOGSIM_VERSION ((TOGSIM_VERSION_MAJOR << 16) | (TOGSIM_VERSION_MINOR << 8) | TOGSIM_VERSION_PATCH)
 #define TOGSIM_VERSION_TEXT_(a, b, c) #a "." #b "." #c
@@ -103,6 +103,10 @@ typedef void (*togsim_tile_fn)(EmitCtx* ctx, int64_t* iv, int32_t n_iv);
 // while it runs, and all TOGSim knows of its spad.
 void togsim_dispatch(EmitCtx* ctx, togsim_tile_fn fn,
                      int64_t* iv, int32_t n_iv, int64_t key, int64_t spad_bytes_per_lane);
+
+// A barrier between dispatches: every work-item dispatched before it has ended, and its stores have left the core as
+// they have when a kernel ends, before one dispatched after it starts.
+void togsim_dispatch_barrier(EmitCtx* ctx);
 
 // Entry point the loader resolves in the TOG `.so`. `shape_args` carries
 // the runtime values for the kernel's symbolic dimensions (in a kernel-specific

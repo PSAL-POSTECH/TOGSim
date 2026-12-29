@@ -198,8 +198,8 @@ void Core::finish_dma(DmaThread& thread) {
   std::shared_ptr<Instruction> finished_inst = std::move(thread.dma.get_current_inst());
   if (finished_inst->is_dma_write()) {
     /* Only DMA write operation is finished! A store is asynchronous: its work-item goes on (and its
-       dispatch slot frees) once the requests are out, and its ready latency only holds its kernel's end,
-       so it shows between kernels, not between work-items. */
+       dispatch slot frees) once the requests are out, and its ready latency only holds its kernel's end
+       or the barrier behind it, so it shows between kernels, not between the work-items beside it. */
     if (_config.dma_store_ready_cycles) {
       KernelProgress& kernel = static_cast<Tile*>(finished_inst->get_owner())->get_owner()->progress();
       _dma_ready_pending++;

@@ -53,10 +53,14 @@ void TileGraph::append_subgraph(std::shared_ptr<TileSubGraph> subgraph) {
 }
 
 // Materialize the next dispatch tile, on demand. Returns false once the TOG
-// is exhausted. Called only when a core has no work left, so the builder never
-// runs ahead of the simulation.
+// is exhausted, or while the next tile waits at a barrier. Called only when a core has no work left, so the builder
+// never runs ahead of the simulation.
 bool TileGraph::refill() {
   if (!_pull || _exhausted) return false;
+  if (_at_barrier()) {
+    if (!drained()) return false;
+    _barrier_passed();
+  }
   auto sg = _pull();
   if (!sg) { _exhausted = true; return false; }
   sg->init_cache_plan(_cache_plan);
@@ -65,13 +69,14 @@ bool TileGraph::refill() {
   return true;
 }
 
+bool TileGraph::is_finished() { return !(_pull && !_exhausted) && drained(); }
+
 // A kernel ends once every work-item has been handed out and finished, every write of its stores has left the
 // interconnect into a memory partition, and every store's ready latency has run out, as an op of a v6e program waits
-// for its stores before it ends: the next kernel of its stream reads what it wrote.
-bool TileGraph::is_finished() {
-  if (!_subgraph_vec.empty() || (_pull && !_exhausted) || _progress->tiles || _progress->writes ||
-      _progress->stores)
-    return false;
+// for its stores before it ends: the next kernel of its stream reads what it wrote. What follows a barrier waits for
+// the same of the work-items before it.
+bool TileGraph::drained() {
+  if (!_subgraph_vec.empty() || _progress->tiles || _progress->writes || _progress->stores) return false;
   for (const auto& core_pair: _cpu_graph_map)
     for (const auto& tile_pair: core_pair.second)
       if (tile_pair.second != nullptr && !tile_pair.second->is_finished())

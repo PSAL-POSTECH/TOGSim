@@ -551,6 +551,9 @@ void dispatch(Kernel& k, const Keyed<args_of_<F>>& d) {
   }
 }
 
+// Every work-item dispatched before it ends, as at a kernel's end, before one dispatched after it starts.
+inline void barrier(Kernel& k) { togsim_dispatch_barrier(Ops_::ctx(k)); }
+
 using EntryFn_ = void (*)(EmitCtx*, int64_t*, int32_t);
 EntryFn_ entry_ = nullptr;
 

@@ -10,7 +10,7 @@
 
 class Scheduler {
  public:
-  // `kernel_ended` is called as a blocking kernel, ended, lets the stream go on.
+  // `kernel_ended` is called as a blocking kernel, ended, lets the stream go on, and as a kernel passes a barrier.
   Scheduler(SimulationConfig config, const cycle_type* core_cycle, const uint64_t* core_time, int id,
             std::function<void()> kernel_ended);
   // Queues the launch of a kernel; what the stream queues behind it waits until it has ended if it is `blocking`.

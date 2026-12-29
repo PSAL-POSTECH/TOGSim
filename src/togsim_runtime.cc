@@ -35,6 +35,7 @@ struct EmitCtx {
   size_t   cur_item = 0;      // its index in `items`
   bool     in_item = false;   // a work-item body is running
   std::vector<togsim::WorkItem> items;   // every dispatch, recorded by togsim_kernel
+  bool     barrier = false;   // a barrier since the last dispatch
   std::vector<togsim::TraceRec> trace;   // records of the work-item being replayed
   // the runtime attributes: the TOG's declared count, the records loaded at open, and what messages name
   int32_t  n_attributes = 0;
@@ -78,8 +79,11 @@ void togsim_dispatch(EmitCtx* ctx, togsim_tile_fn fn, int64_t* iv, int32_t n_iv,
   if (iv && n_iv > 0) w.iv.assign(iv, iv + n_iv);
   w.key = key;
   w.spad = spad_bytes_per_lane;
+  w.at_barrier = std::exchange(ctx->barrier, false);
   ctx->items.push_back(std::move(w));
 }
+
+void togsim_dispatch_barrier(EmitCtx* ctx) { ctx->barrier = true; }
 
 // An arg_id tog_tensor_bytes.txt does not list is addressed from base 0: the bridge names it in a warning when it
 // indexes the TOG (togsim_trace_bridge.cc).
@@ -399,6 +403,7 @@ size_t LazyTog::num_items() const { return _ctx->items.size(); }
 uint64_t LazyTog::num_tile_ids() const { return _ctx->n_tiles > 0 ? (uint64_t)_ctx->n_tiles : 0; }
 int64_t LazyTog::item_key(size_t i) const { return _ctx->items.at(i).key; }
 int64_t LazyTog::item_spad(size_t i) const { return _ctx->items.at(i).spad; }
+bool LazyTog::item_at_barrier(size_t i) const { return _ctx->items.at(i).at_barrier; }
 
 const std::vector<TraceRec>& LazyTog::run_item(size_t i) {
   _ctx->trace.clear();

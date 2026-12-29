@@ -45,6 +45,7 @@ struct WorkItem {
   int32_t core = 0;             // round-robin binding, fixed when it is registered
   int64_t key = 0;              // its program's key: the records of its runtime attributes (togsim_dispatch)
   int64_t spad = 0;             // the most bytes per lane it holds in the spad at once (togsim_dispatch)
+  bool at_barrier = false;      // a togsim_dispatch_barrier is between the dispatch before it and it
 };
 
 // One record of a runtime attribute: what the functional run stored for one (key, id), row-major.
@@ -77,6 +78,7 @@ class LazyTog {
   uint64_t num_tile_ids() const;
   int64_t item_key(size_t i) const;   // work-item i's togsim_dispatch key
   int64_t item_spad(size_t i) const;  // work-item i's togsim_dispatch spad_bytes_per_lane
+  bool item_at_barrier(size_t i) const;   // whether a barrier is right before work-item i
   // Run work-item `i` and return its record stream (TILE_BEGIN, body,
   // TILE_END). The returned vector is a buffer reused by the next call.
   const std::vector<TraceRec>& run_item(size_t i);
