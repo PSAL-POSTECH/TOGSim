@@ -132,7 +132,6 @@ struct ShortAxis {
 };
 constexpr int64_t short_axis(const ShortAxis& s) { return s.extent < s.tile ? (int64_t)1 << s.axis : 0; }
 
-constexpr int32_t SEMAPHORES = 64;
 uint64_t items_ = 0;
 struct Ops_;
 
@@ -158,8 +157,8 @@ class Item {
   friend struct Ops_;
   explicit Item(EmitCtx* c) : c_(c), serial_(++items_) {}
   Semaphore make_() {
-    if (made_ == SEMAPHORES) fail_("more than 64 semaphores in one work-item");
-    return Semaphore(made_++, serial_);
+    held_.push_back(0);
+    return Semaphore((int32_t)held_.size() - 1, serial_);
   }
   void check_(Semaphore s) const {
     if (s.item_ != serial_)
@@ -179,8 +178,7 @@ class Item {
   }
   EmitCtx* c_;
   uint64_t serial_;
-  int32_t made_ = 0;
-  int64_t held_[SEMAPHORES]{};
+  std::vector<int64_t> held_;
 };
 
 // The kernel scope: its shape and how it keys its dispatches (counted 0, 1, ... or each given).

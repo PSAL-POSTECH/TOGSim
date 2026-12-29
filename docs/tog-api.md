@@ -121,8 +121,7 @@ Later loads may add to `s` again ([example](tutorial.md#2-loads-and-a-wait)).
   semaphore, which may then have no load before it.
 - **At its end a work-item's waited semaphores are at 0:** every byte loaded on a semaphore it waited
   is consumed. A semaphore that is never waited is not refused, and TOGSim warns about it once.
-- A wait for more bytes than the semaphore can still count, or for none, is refused. A work-item
-  makes up to 64 semaphores.
+- A wait for more bytes than the semaphore can still count, or for none, is refused.
 
 TOGSim checks the last three as it builds each work-item, before the work-item runs
 ([the refusals](tog-abi.md#what-gets-a-run-refused)); togsim.hpp computes the defaults.
