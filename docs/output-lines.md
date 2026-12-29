@@ -74,7 +74,7 @@ icnt_latency_cycles: 1
 | `[Scheduler p] Kernel k has completed ... finished at cycle N` and the `execution summary` line | Printed by the scheduler of partition `p`. `N` is the cycle the kernel ended: its last work-item had finished and its last write had left the interconnect into a memory partition. Here 1644; the run ends at 1658, once that write is answered. The next kernel of the partition starts after it, unless this one was launched [asynchronously](running.md#asynchronous-kernels). |
 | `[TOGSim] Total cycles: N` | The result, printed by a `--tog_so` run. |
 | `Simulation finished` | The end of the simulation; the final statistics follow. |
-| `===== Instructions count =====` and the `inst_count` lines | Per core: the loads (`MOVIN`), stores (`MOVOUT`), computes (`COMP`) and barriers (`MEMORY_BAR`) it ran. A compute of zero cycles is reported as `skipped inst_count`. |
+| `===== Instructions count =====` and the `inst_count` lines | Per core: the loads (`MOVIN`), stores (`MOVOUT`), computes (`COMP`) and barriers (`MEMORY_BAR`) it ran, and the transfers to its scalar memory (`MOVSCALAR`) if there were any. A compute of zero cycles is reported as `skipped inst_count`. |
 | `========= Core stat =========` and the `Core [i] :` lines | Per core: unit utilization, DMA activity and DRAM bandwidth, DRAM requests by partition, and the core's cycles. |
 | `Total execution cycles: N` | The result. The last line of a `--tog_so` run; a `--models_list` run prints one more line after it, `Wall-clock time for simulation: S seconds`. |
 
@@ -192,7 +192,7 @@ have no `INST_ID`.
 | `REQ_TO_DRAM`, `DRAM_WRITE_ACK` | One request of a DMA enters the DRAM model of its channel; the ack of a write leaves it. | `MOVIN` or `MOVOUT`, `dram` (the address the DRAM model sees: within the channel's partition on Ramulator2, the request's address on the simple DRAM), `channel`. |
 
 `INST_ID` numbers instructions in the order TOGSim created them, over the whole run. The opcodes
-are `MOVIN` (load), `MOVOUT` (store), `COMP` and `MEMORY_BAR`.
+are `MOVIN` (load), `MOVOUT` (store), `COMP`, `MEMORY_BAR` and `MOVSCALAR` (transfer to the scalar memory).
 
 | Field | On | Meaning |
 |---|---|---|

@@ -38,8 +38,9 @@ typedef struct EmitCtx EmitCtx;
 
 // Direction for togsim_dma.
 typedef enum {
-  TOGSIM_DMA_LOAD  = 0,  // DRAM -> SRAM (MOVIN)
-  TOGSIM_DMA_STORE = 1,  // SRAM -> DRAM (MOVOUT)
+  TOGSIM_DMA_LOAD   = 0,  // DRAM -> SRAM (MOVIN)
+  TOGSIM_DMA_STORE  = 1,  // SRAM -> DRAM (MOVOUT)
+  TOGSIM_DMA_SCALAR = 2,  // SRAM -> the memory the core's scalar instructions read (MOVSCALAR)
 } togsim_dma_dir;
 
 // The bytes a transfer of `elements` elements of `elem_bits` bits moves, packed and rounded up once per transfer:
@@ -56,7 +57,8 @@ static inline int64_t togsim_bytes(int64_t elements, int32_t elem_bits) {
 // the bytes of the elements it delivered. A store ignores `sem`. `element_offsets` (a gather or scatter): one ELEMENT
 // offset per element of the tile, row-major over `dims`, added to that element's address; `n_offsets` is the tile's
 // element count. Null and 0: a dense tile.
-
+// A TOGSIM_DMA_SCALAR moves no DRAM: it names no tensor (`arg_id` -1, `offset` 0), takes its turn in the DMA engine
+// and adds its bytes to `sem` dma_scalar_ready_cycles later.
 void togsim_dma(EmitCtx* ctx, int32_t dir, int32_t arg_id,
                 uint64_t offset, int32_t ndim, const int64_t* dims,
                 const int64_t* strides, int32_t elem_bits,

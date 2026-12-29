@@ -20,7 +20,7 @@ A TOG is one struct that derives from `togsim::Tog<itself>`, with an optional
   `void f(Item&) const` or `void f(Item&, const Args&) const`, or, in generated code, a free
   function `void f(Item&)` or `void f(Item&, Args)`. Members run on a fresh `X{}`, so a member
   holds nothing across calls.
-- A `Kernel` can only shape, dispatch and put a barrier between dispatches. An `Item` can load, store,
+- A `Kernel` can only shape, dispatch and put a barrier between dispatches. An `Item` can load, store, transfer,
   compute and wait, and read
   the runtime attributes the functional run recorded for its key; nothing else reaches it.
 - One TOG per `.so`, in one `.cpp`: the header defines the ABI's symbols, so a second `.cpp` that
@@ -54,6 +54,7 @@ A TOG is one struct that derives from `togsim::Tog<itself>`, with an optional
 | `wait(w, {.sem, .bytes, .consume})` | `togsim_memory_barrier` | Blocks the work-item until `.sem` counts `.bytes`, then takes `.consume` from it. `.bytes` defaults to every byte loaded on `.sem` and not yet consumed (the full wait), `.consume` to `.bytes`. |
 | `compute(w, {.node, .variant})` | `togsim_compute` | One compute at [row](#rows-node-and-variant) `node.id + node.count * variant` of the cycle and unit tables. `.variant` defaults to 0. It blocks the work-item: the next call issues once it has finished. |
 | `store(w, {.dst})` | `togsim_dma_lanes` | Spad to DRAM: into `dst`. It issues and the work-item goes on; a compute called before it has finished by then. |
+| `transfer(w, {.from, .to, .bytes, .sem})` | `togsim_dma_lanes` | `.bytes` from one memory of the core to another, adding them to `.sem` as they arrive. The one path is `.from = SCRATCHPAD`, `.to = SCALAR`, the memory the core's scalar instructions read; another pair is refused. It takes its turn among the work-item's DMAs, sends DRAM no request, and its bytes count `dma_scalar_ready_cycles` after the engine took it. As a load, it issues and the work-item goes on; a wait on `.sem` holds the work-item until the bytes are there. |
 | `dispatch<&X::f>(k, {.spad = n, .args = Args{...}})`, `{.spad = n}` | `togsim_dispatch` | One work-item stating `n` bytes per lane of spad, under the next key: 0, 1, ... A negative `n` is refused. |
 | `dispatch<&X::f>(k, {.key = key, .spad = n, .args = Args{...}})`, `{.key = key, .spad = n}` | `togsim_dispatch` | One work-item under `key`. A kernel uses keyed or counted dispatch, not both. |
 | `barrier(k)` | `togsim_dispatch_barrier` | Every work-item dispatched before it ends, as at a [kernel's end](tog-abi.md#barriers-between-dispatches), before one dispatched after it starts. |

@@ -265,7 +265,7 @@ class Ctx:
         the DRAM / BookSim2 paths made absolute, and no DMA hold or ready wait unless `keys` states one."""
         src = REPO / "configs" / base
         lines, left = [], dict(dma_load_latency_cycles=0, dma_store_latency_cycles=0, dma_load_ready_cycles=0,
-                                 dma_store_ready_cycles=0) | keys
+                                 dma_store_ready_cycles=0, dma_scalar_ready_cycles=0) | keys
         for line in src.read_text().splitlines():
             m = re.match(r"([A-Za-z_]\w*):\s*(.*)$", line)
             if m and m[1] in left and left[m[1]] is None:

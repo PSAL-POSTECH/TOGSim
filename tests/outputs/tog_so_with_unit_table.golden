@@ -10,6 +10,7 @@ dma_load_latency_cycles: N
 dma_load_ready_cycles: N
 dma_store_latency_cycles: N
 dma_store_ready_cycles: N
+dma_scalar_ready_cycles: N
 vpu_num_lanes: N
 vpu_spad_size_kb_per_lane: N
 vpu_spad_word_bytes_per_lane: N

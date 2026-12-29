@@ -117,6 +117,14 @@ cycles a word, and stores of bf16 over 24 lanes do too (tpu-perf-archive
 time is not the HBM's: whole words at that rate would be 1690 GB/s, above the 1640 it gives. Which part of the chip
 between the HBM and the spad spends it is not known.
 
+### The scalar memory
+
+A DMA of `dir` `TOGSIM_DMA_SCALAR` (`MOVSCALAR` in the log) moves the bytes of its elements from the spad to the memory the
+core's scalar instructions read, which cannot read the spad. It names no tensor (`arg_id` -1, `offset` 0, null `strides`) and
+sends DRAM no request. It takes its turn among the DMAs of its thread of the engine, one cycle, and its bytes count on its
+semaphore `dma_scalar_ready_cycles` later; that wait does not hold the engine, so transfers in flight together pay it once.
+The time does not grow with the bytes: the v6e's was measured for one transfer of 512.
+
 ## Computes
 
 `togsim_compute(ctx, tile_id)` is one compute of the cycle table's row `tile_id`. It blocks its

@@ -15,8 +15,9 @@
 
 #include "TensorTiling.h"
 
-// MEMORY_BAR: a wait on a semaphore (togsim_memory_barrier).
-enum class Opcode { MOVIN, MOVOUT, COMP, MEMORY_BAR, COUNT};
+// MEMORY_BAR: a wait on a semaphore (togsim_memory_barrier). MOVSCALAR: a transfer from the spad to the memory the core's
+// scalar instructions read (TOGSIM_DMA_SCALAR).
+enum class Opcode { MOVIN, MOVOUT, COMP, MEMORY_BAR, MOVSCALAR, COUNT};
 
 typedef uint64_t addr_type;
 typedef uint64_t cycle_type;
@@ -50,6 +51,7 @@ class Instruction : public std::enable_shared_from_this<Instruction> {
   const Opcode get_opcode() { return opcode; }
   bool is_dma_read() { return opcode == Opcode::MOVIN; }
   bool is_dma_write() { return opcode == Opcode::MOVOUT; }
+  bool is_scalar_transfer() const { return opcode == Opcode::MOVSCALAR; }
   bool has_element_offsets() const { return !_element_offsets.empty(); }
   size_t get_elem_bits() const { return _elem_bits; }
   void inc_waiting_request();
@@ -85,7 +87,7 @@ class Instruction : public std::enable_shared_from_this<Instruction> {
   std::string get_addr_name() { return _addr_name; }
   int64_t get_addr_id() { return _addr_id; }
   void prepare_tag_key();
-  // MOVIN: the semaphore it adds its bytes to; MEMORY_BAR: the semaphore it waits.
+  // MOVIN, MOVSCALAR: the semaphore it adds its bytes to; MEMORY_BAR: the semaphore it waits.
   void set_semaphore(std::shared_ptr<Semaphore> s) { _semaphore = std::move(s); }
   Semaphore& semaphore() { return *_semaphore; }
   // MOVIN: `elements` more of its elements arrived; returns the bytes that adds, togsim_bytes of the elements

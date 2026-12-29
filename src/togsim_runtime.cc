@@ -100,6 +100,9 @@ void togsim_dma_lanes(EmitCtx* ctx, int32_t dir, int32_t arg_id,
   if ((element_offsets || n_offsets) && n_offsets != elements)
     refuse(ctx->so_path, item_name(ctx) + " gives a DMA " + std::to_string(n_offsets) + " element offsets for " +
                              std::to_string(elements) + " elements");
+  if (dir == TOGSIM_DMA_SCALAR && (arg_id != -1 || offset || strides || element_offsets || lane_dim != -1))
+    refuse(ctx->so_path, item_name(ctx) + " gives a transfer to the scalar memory a tensor: it takes arg_id -1, " +
+                             "offset 0 and no strides");
   if (lane_dim < -1 || lane_dim >= ndim)
     refuse(ctx->so_path, item_name(ctx) + " gives a DMA of " + std::to_string(ndim) + " dims the lane dim " +
                              std::to_string(lane_dim));

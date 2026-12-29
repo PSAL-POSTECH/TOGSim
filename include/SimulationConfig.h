@@ -43,6 +43,9 @@ struct SimulationConfig {
   // Core cycles a store keeps the core running after its requests are out; only the end of the run or of a
   // DEVICE_SYNC waits; 0 = none.
   uint32_t dma_store_ready_cycles = 0;
+  // Core cycles from the DMA engine taking a transfer to the scalar memory to its bytes being there, waited, not held;
+  // 0 = none.
+  uint32_t dma_scalar_ready_cycles = 0;
 
   /* DRAM config */
   DramType dram_type;

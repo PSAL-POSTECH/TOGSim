@@ -52,11 +52,14 @@ the build tree it was built in; a build tree moved to another path does not star
 
 ## Changes in 2.5.0
 
-2.5.0 adds a call. No cycle of a run without them moves, and a TOG built against 2.2.0, 2.3.0
+2.5.0 adds two calls and one machine config key. No cycle of a run without them moves, and a TOG built against 2.2.0, 2.3.0
 or 2.4.0 runs as it is.
 
 - `barrier(k)`, `togsim_dispatch_barrier`, holds the dispatches behind it until those before it have ended
   ([barriers between dispatches](tog-abi.md#barriers-between-dispatches)).
+- `transfer(w, {.from = SCRATCHPAD, .to = SCALAR, .bytes, .sem})`, a DMA of `dir` `TOGSIM_DMA_SCALAR` (2), moves bytes
+  from the spad to the memory the core's scalar instructions read ([the scalar memory](tog-abi.md#the-scalar-memory)).
+- `dma_scalar_ready_cycles` is what such a transfer takes, 0 without the key.
 
 ## Changes in 2.4.0
 
