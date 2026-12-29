@@ -29,6 +29,7 @@ struct TraceRec {
   std::vector<int64_t> dims;     // tile extents (DMA)
   std::vector<int64_t> strides;  // tile strides (DMA)
   std::vector<int64_t> element_offsets;  // DMA, a gather or scatter: each element's extra offset (empty: dense)
+  int32_t  lane_dim = -1; // DMA: the dim its elements lie on the lanes along (-1: not stated)
   // COMPUTE
   uint64_t tile_id;
   int64_t  cycle;         // looked up from the cycle table

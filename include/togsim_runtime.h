@@ -13,7 +13,7 @@ extern "C" {
 // as TOGSIM_VERSION (TOGSim's TUs, TOGSIM_HOST, only declare it); MAJOR << 16 | MINOR << 8 | PATCH is at least
 // 0x10000, so it never equals the integer ABIs 1..17 of before, and LazyTog::open refuses those by name.
 #define TOGSIM_VERSION_MAJOR 2
-#define TOGSIM_VERSION_MINOR 3
+#define TOGSIM_VERSION_MINOR 4
 #define TOGSIM_VERSION_PATCH 0
 #define TOGSIM_VERSION ((TOGSIM_VERSION_MAJOR << 16) | (TOGSIM_VERSION_MINOR << 8) | TOGSIM_VERSION_PATCH)
 #define TOGSIM_VERSION_TEXT_(a, b, c) #a "." #b "." #c
@@ -62,6 +62,16 @@ void togsim_dma(EmitCtx* ctx, int32_t dir, int32_t arg_id,
                 const int64_t* strides, int32_t elem_bits,
                 uint64_t sem,
                 const int64_t* element_offsets, int64_t n_offsets);
+
+// togsim_dma of a tile that states its lane axis, dim `lane_dim` of `dims`: the elements along it lie one on each lane,
+// starting again at the first lane after the last, and a lane holds its elements packed. On a machine that states the
+// width of a spad word, the DMA engine is taken by the words such a DMA fills or empties, each word whole. -1: none
+// stated, as togsim_dma.
+void togsim_dma_lanes(EmitCtx* ctx, int32_t dir, int32_t arg_id,
+                      uint64_t offset, int32_t ndim, const int64_t* dims,
+                      const int64_t* strides, int32_t elem_bits,
+                      uint64_t sem,
+                      const int64_t* element_offsets, int64_t n_offsets, int32_t lane_dim);
 
 // The record of runtime attribute `id` for the work-item being run, as the functional run left
 // it under the work-item's dispatch key: returns its values (row-major), sets *rank and points

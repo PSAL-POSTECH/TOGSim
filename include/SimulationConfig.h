@@ -28,6 +28,10 @@ struct SimulationConfig {
   // A lane's spad in bytes (spad_bytes_per_lane in Common.cc), against which a dispatch's .spad is measured: a
   // work-item enters a core while the spad it states fits beside those in flight; 0 = no limit.
   uint64_t spad_bytes_per_lane = 0;
+  // A word of the spad: one from each of `spad_word_lanes` lanes, `spad_word_bytes_per_lane` wide; 0 = not stated, and
+  // the DMA engine then counts DRAM requests alone.
+  uint32_t spad_word_lanes = 0;
+  uint32_t spad_word_bytes_per_lane = 0;
   std::optional<std::vector<uint64_t>> tog_tensor_tile;
   // Core cycles the DMA engine holds a load before its first request; 0 = none.
   uint32_t dma_load_latency = 0;

@@ -1,13 +1,13 @@
-# TOGSim API 2.3.0
+# TOGSim API 2.4.0
 
 Every TOG, hand-written or compiler-emitted, includes `include/togsim.hpp`, which lowers each call to
 C ABI of `include/togsim_runtime.h` ([The TOG ABI](tog-abi.md#the-tog-abi)). A TOG is C++20 with
 no API macros and no `extern "C"`; build it with
 `g++ -std=c++20 -shared -fPIC -I<TOGSim>/include my_tog.cpp -o tog.so`. The API and the
-C ABI have one version, 2.3.0 ([version numbers](compatibility.md#version-numbers)), defined once
+C ABI have one version, 2.4.0 ([version numbers](compatibility.md#version-numbers)), defined once
 as `TOGSIM_VERSION_MAJOR`, `_MINOR`, `_PATCH` in `togsim_runtime.h`; togsim.hpp derives
-`togsim::API_MAJOR`, `API_MINOR`, `API_PATCH` (2, 3, 0), `togsim::API_VERSION` (`"2.3.0"`) and
-`togsim::VERSION` (the encoded `TOGSIM_VERSION`, `0x20300`) from it.
+`togsim::API_MAJOR`, `API_MINOR`, `API_PATCH` (2, 4, 0), `togsim::API_VERSION` (`"2.4.0"`) and
+`togsim::VERSION` (the encoded `TOGSIM_VERSION`, `0x20400`) from it.
 
 ## A TOG
 
@@ -33,7 +33,7 @@ A TOG is one struct that derives from `togsim::Tog<itself>`, with an optional
 |---|---|---|
 | `Elem` | `.bits`, `.kind` | An element type: `u8 i8 i16 f16 bf16 i32 f32 i64 f64`. The ABI sees only `bits`; `kind` tells f16 from bf16 and i32 from f32. `f32(64, 64)` is the bytes of 64 x 64 of them. |
 | `Dims` | | One to four extents or strides: `{64, 64}`, or `Dims(64, 64)`, the form generated code builds. |
-| `Desc` | `.ptr`, `.type`, `.offset`, `.dims`, `.strides`, `.offsets` | A DMA descriptor: `dims` elements of `type` from kernel argument `ptr` (its line of `tog_tensor_bytes.txt`), from `offset` elements in, placed by exactly one of `strides` (a dense tile, one stride per dim) and `offsets` (a gather or scatter); both default to none. [Where each element is](#where-a-dma-element-is). |
+| `Desc` | `.ptr`, `.type`, `.offset`, `.dims`, `.strides`, `.offsets`, `.lane_dim` | A DMA descriptor: `dims` elements of `type` from kernel argument `ptr` (its line of `tog_tensor_bytes.txt`), from `offset` elements in, placed by exactly one of `strides` (a dense tile, one stride per dim) and `offsets` (a gather or scatter); both default to none. [Where each element is](#where-a-dma-element-is). `lane_dim` (default none) is the dim whose elements lie one on each lane of the spad, by which TOGSim counts the [spad words](tog-abi.md#what-a-dma-costs) the DMA takes. |
 | `Attribute` | `.id`, `.rank` | A [runtime attribute](#runtime-attributes): an `int64_t` scalar (`rank` 0) or array the functional run recorded per work-item key. Its extents are in each record, not here. |
 | `Offsets` | `.values`, `.at`, `.from` | The positions of a gather or scatter, one per tile element (of a box at least the tile): `values` is the [runtime attribute](#runtime-attributes) the functional run recorded them in, `at` (default none) the leading coordinates of the row this DMA takes, e.g. `Dims(j)` for the `j`-th call in a loop, `from` (default none: 0 on every dim) the tile's first entry on each dim of the box, so the box holds at least `from` plus the tile on every dim. |
 | `Node` | `.id`, `.count` | A compute node: node `id` of the kernel's `count`. |
@@ -48,11 +48,11 @@ A TOG is one struct that derives from `togsim::Tog<itself>`, with an optional
 
 | Call | Lowers to | What it does |
 |---|---|---|
-| `load(w, {.src, .sem})` | `togsim_dma` | DRAM to spad: `src`, adding its [bytes](#loads-and-waits) to `.sem` (no default) as its data arrives. It issues and the work-item goes on: the next call issues while its data is on the way. A full wait on `.sem` holds the work-item until it has arrived. |
+| `load(w, {.src, .sem})` | `togsim_dma_lanes` | DRAM to spad: `src`, adding its [bytes](#loads-and-waits) to `.sem` (no default) as its data arrives. It issues and the work-item goes on: the next call issues while its data is on the way. A full wait on `.sem` holds the work-item until it has arrived. |
 | `Semaphore s = semaphore(w)` | | A new semaphore at 0, ABI sem id 1, 2, ... in the work-item's creation order. |
 | `wait(w, {.sem, .bytes, .consume})` | `togsim_memory_barrier` | Blocks the work-item until `.sem` counts `.bytes`, then takes `.consume` from it. `.bytes` defaults to every byte loaded on `.sem` and not yet consumed (the full wait), `.consume` to `.bytes`. |
 | `compute(w, {.node, .variant})` | `togsim_compute` | One compute at [row](#rows-node-and-variant) `node.id + node.count * variant` of the cycle and unit tables. `.variant` defaults to 0. It blocks the work-item: the next call issues once it has finished. |
-| `store(w, {.dst})` | `togsim_dma` | Spad to DRAM: into `dst`. It issues and the work-item goes on; a compute called before it has finished by then. |
+| `store(w, {.dst})` | `togsim_dma_lanes` | Spad to DRAM: into `dst`. It issues and the work-item goes on; a compute called before it has finished by then. |
 | `dispatch<&X::f>(k, {.spad = n, .args = Args{...}})`, `{.spad = n}` | `togsim_dispatch` | One work-item stating `n` bytes per lane of spad, under the next key: 0, 1, ... A negative `n` is refused. |
 | `dispatch<&X::f>(k, {.key = key, .spad = n, .args = Args{...}})`, `{.key = key, .spad = n}` | `togsim_dispatch` | One work-item under `key`. A kernel uses keyed or counted dispatch, not both. |
 | `per_lane(bytes, lanes)` | | `bytes` spread over `lanes` lanes, rounded up: a `.spad` from a byte count. |

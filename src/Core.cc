@@ -10,8 +10,7 @@ Core::Core(uint32_t id, SimulationConfig config)
       _config(config),
       _core_cycle(0),
       _stat_dma_cycle(0),
-      _dma_threads{DmaThread{DMA(id, config.dram_req_size, config.l2d_type != L2CacheType::NOCACHE), {}},
-                   DmaThread{DMA(id, config.dram_req_size, config.l2d_type != L2CacheType::NOCACHE), {}}} {
+      _dma_threads{DmaThread{DMA(id, config), {}}, DmaThread{DMA(id, config), {}}} {
   _stat_inst_count.resize(static_cast<size_t>(Opcode::COUNT), 0);
   _stat_tot_skipped_inst.resize(static_cast<size_t>(Opcode::COUNT), 0);
   _spad_capacity = config.spad_bytes_per_lane;  // 0 = no limit

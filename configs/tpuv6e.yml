@@ -21,6 +21,11 @@ dma_store_ready_cycles: 808
 
 vpu_num_lanes: 128
 vpu_spad_size_kb_per_lane: 1024
+# VMEM's word is 512 B, 32 bits of each of the 128 lanes, and the DMA engine counts a DMA by the words it fills, each one
+# whole. On one v6e a load over 8, 24, 64 or 96 lanes takes the cycles of its words, 0.53 each whatever a word holds,
+# float32 or bfloat16, and so does a store over 24 (tpu-perf-archive runs/v6e/hw/dma/2026-12-29_pallas_fill_width);
+# here 0.50, the two words of a cycle that icnt_injection_ports_per_core's 1024 B are.
+vpu_spad_word_bytes_per_lane: 4
 
 isa: [m, a, f, d, c, v, zvfh, zvfbfmin, zvl256b, pytorchsim_tpuv6e, spad-vector-memory]
 # The MXU's delay line, tpu_mxu_delay_cycles 187 in place of the model's 511 (width + depth - 1): on one v6e a

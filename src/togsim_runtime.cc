@@ -83,11 +83,11 @@ void togsim_dispatch(EmitCtx* ctx, togsim_tile_fn fn, int64_t* iv, int32_t n_iv,
 
 // An arg_id tog_tensor_bytes.txt does not list is addressed from base 0: the bridge names it in a warning when it
 // indexes the TOG (togsim_trace_bridge.cc).
-void togsim_dma(EmitCtx* ctx, int32_t dir, int32_t arg_id,
-                uint64_t offset, int32_t ndim, const int64_t* dims,
-                const int64_t* strides, int32_t elem_bits,
-                uint64_t sem,
-                const int64_t* element_offsets, int64_t n_offsets) {
+void togsim_dma_lanes(EmitCtx* ctx, int32_t dir, int32_t arg_id,
+                      uint64_t offset, int32_t ndim, const int64_t* dims,
+                      const int64_t* strides, int32_t elem_bits,
+                      uint64_t sem,
+                      const int64_t* element_offsets, int64_t n_offsets, int32_t lane_dim) {
   uint64_t base = (arg_id >= 0 && arg_id < ctx->n_tensors)
                       ? ctx->tensor_base[arg_id] : 0;
   const uint64_t bit = offset * (uint64_t)elem_bits;   // where the element at `offset` starts, in bits past base
@@ -96,7 +96,11 @@ void togsim_dma(EmitCtx* ctx, int32_t dir, int32_t arg_id,
   if ((element_offsets || n_offsets) && n_offsets != elements)
     refuse(ctx->so_path, item_name(ctx) + " gives a DMA " + std::to_string(n_offsets) + " element offsets for " +
                              std::to_string(elements) + " elements");
+  if (lane_dim < -1 || lane_dim >= ndim)
+    refuse(ctx->so_path, item_name(ctx) + " gives a DMA of " + std::to_string(ndim) + " dims the lane dim " +
+                             std::to_string(lane_dim));
   togsim::TraceRec r = blank(togsim::TraceRec::DMA, ctx->cur_core);
+  r.lane_dim = lane_dim;
   r.dir = dir; r.arg_id = arg_id; r.elem_bits = elem_bits;
   r.addr = base + bit / 8; r.addr_bit = (int32_t)(bit % 8); r.sem = sem;
   if (element_offsets) r.element_offsets.assign(element_offsets, element_offsets + n_offsets);
@@ -107,6 +111,14 @@ void togsim_dma(EmitCtx* ctx, int32_t dir, int32_t arg_id,
     if (strides) r.strides.push_back(strides[i]);
   }
   emit_rec(ctx, r);
+}
+
+void togsim_dma(EmitCtx* ctx, int32_t dir, int32_t arg_id,
+                uint64_t offset, int32_t ndim, const int64_t* dims,
+                const int64_t* strides, int32_t elem_bits,
+                uint64_t sem,
+                const int64_t* element_offsets, int64_t n_offsets) {
+  togsim_dma_lanes(ctx, dir, arg_id, offset, ndim, dims, strides, elem_bits, sem, element_offsets, n_offsets, -1);
 }
 
 // A tile_id the cycle table does not hold is recorded with no cycles, never looked up: the bridge
