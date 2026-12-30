@@ -43,6 +43,8 @@ coprocessor:
   tpu_sfu_queue_registers: N
   tpu_misc_issue_width: N
   tpu_misc_latency_cycles: N
+  tpu_misc_valu_slots: N
+  tpu_sfu_push_valu_slots: N
   tpu_vpu_fp8_b11: N
   tpu_vpu_fp_fma: N
   tpu_vpu_fp_divide: N
